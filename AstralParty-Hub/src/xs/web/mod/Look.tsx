@@ -36,6 +36,7 @@ const ENGLISH_CREDITS: Record<string, string> = {
   'fps-unlock': 'Made by 南瓜马车.',
   'room-record-helper': 'Inspired by AutoDifficulty and NoBotMod.',
   'popup-skip-boost': 'Inspired by AutoDismiss.',
+  'bring-to-front': 'Inspired by Astral Party Toys.',
 };
 
 const same = (a: string, b: string) => a.replace(/[^\p{L}\p{N}]+/gu, '') === b.replace(/[^\p{L}\p{N}]+/gu, '');

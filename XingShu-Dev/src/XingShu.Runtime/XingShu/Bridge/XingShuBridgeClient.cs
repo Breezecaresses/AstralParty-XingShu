@@ -96,6 +96,7 @@ namespace XingShu.Bridge
         private volatile bool _isConnected;
         private volatile bool _isHandshakeComplete;
         private volatile bool _hubHasFeedbackForm;
+        private volatile bool _hubCanBringToFront;
 
         private string _currentSessionChallenge;
         private long? _currentSessionGeneration;
@@ -116,6 +117,8 @@ namespace XingShu.Bridge
         public bool IsHandshakeComplete => _isHandshakeComplete;
         /// <summary>The launcher is open, and new enough to know xingshu://feedback.</summary>
         public bool HubHasFeedbackForm => _isConnected && _isHandshakeComplete && _hubHasFeedbackForm;
+        /// <summary>The launcher is open, and new enough to bring the window of the game to the front.</summary>
+        public bool HubCanBringToFront => _isConnected && _isHandshakeComplete && _hubCanBringToFront;
         public long LastHeartbeatTimestamp => _lastHeartbeatTimestamp;
         public long LastLatencyMs => _lastLatencyMs;
         public long TotalMessagesSent => _totalMessagesSent;
@@ -794,6 +797,7 @@ namespace XingShu.Bridge
                     }
 
                     _hubHasFeedbackForm = HubCan(env, "feedback_form");
+                    _hubCanBringToFront = HubCan(env, "game_front");
                     _isHandshakeComplete = true;
 
                     // 提取可能存在的 generation 与 Hub 校验后的权威 platformId
@@ -904,6 +908,7 @@ namespace XingShu.Bridge
                     break;
 
                 case BridgeProtocol.TypeCloudHandStatus:
+                case BridgeProtocol.TypeGameFrontResult:
                     lock (_mainThreadMessages)
                     {
                         if (_mainThreadMessages.Count >= 128) _mainThreadMessages.Dequeue();

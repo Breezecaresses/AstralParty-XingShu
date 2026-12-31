@@ -71,6 +71,7 @@ internal static class CenterPictures
         ["auto-screenshot"] = Moment(230, 110, 500, AutoScreenshot),
         ["lobby-background"] = Lobby(180, 60, 600, LobbyBackground),
         ["popup-skip-boost"] = Lobby(150, 60, 660, PopupSkip),
+        ["bring-to-front"] = Lobby(150, 60, 660, BringToFront),
         ["lazy-helper"] = Lobby(150, 60, 660, LazyHelper),
         ["credit-guard"] = Lobby(150, 60, 660, CreditGuard),
         ["friend-watch"] = Lobby(150, 60, 660, FriendWatch),
@@ -869,6 +870,26 @@ internal static class CenterPictures
         s.Line(630f, 166f, 650f, 186f, 6f, OnYellow);
         s.Line(650f, 166f, 630f, 186f, 6f, OnYellow);
         s.Words("公告", 510f, 208f, 24f, White);
+    }
+
+    private static void BringToFront(CenterSketch s)
+    {
+        // Another program, pale and with its text running on behind the game.
+        s.Box(428f, 104f, 300f, 206f, 0xC2BDCF, 12f, 4f);
+        s.Rect(430f, 106f, 296f, 32f, 10f, 0x8D869F);
+        s.Rect(430f, 122f, 296f, 16f, 0f, 0x8D869F);
+        for (int i = 0; i < 4; i++) s.Rect(604f, 158f + i * 30f, i % 2 == 0 ? 104f : 76f, 12f, 6f, White);
+        // The game in front of it, and why it came.
+        s.Box(232f, 168f, 352f, 214f, Plate, 14f, 5f, Yellow);
+        s.Rect(236f, 172f, 344f, 34f, 11f, CenterInk.Cell);
+        s.Words("吉星派对", 252f, 197f, 21f, White, Left);
+        s.Box(262f, 232f, 292f, 60f, Yellow, 12f, 4f);
+        s.Words("轮到你行动", 408f, 272f, 30f, OnYellow);
+        for (int i = 0; i < 4; i++)
+        {
+            s.Box(262f + i * 76f, 316f, 64f, 42f, CenterInk.Cell, 8f, 3f);
+            s.Tick(284f + i * 76f, 337f, 5f, Yellow);
+        }
     }
 
     private static void LazyHelper(CenterSketch s)

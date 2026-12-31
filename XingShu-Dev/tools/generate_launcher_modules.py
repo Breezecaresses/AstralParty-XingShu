@@ -6,6 +6,10 @@ import re
 import sys
 
 
+# A game in the background stands still on a phone, so there is no window to bring to the front.
+DESKTOP_ONLY = {'bring-to-front'}
+
+
 def render_catalog(root: Path) -> str:
     catalog = json.loads((root / 'AstralParty-Hub/src/shared/launcherModules.json').read_text('utf-8'))
     ids, types = set(), set()
@@ -18,7 +22,8 @@ def render_catalog(root: Path) -> str:
             assert re.fullmatch('[A-Za-z][A-Za-z0-9]{1,60}', name) and name not in types
             types.add(name)
         values = ', '.join(json.dumps(value) for value in [key, *mod['types']])
-        rows.append('            new[] { ' + values + ' },')
+        row = '            new[] { ' + values + ' },'
+        rows.append('#if !XINGSHU_ANDROID_PREVIEW\n' + row + '\n#endif' if key in DESKTOP_ONLY else row)
     return '''// Generated from launcherModules.json.
 namespace XingShuRuntime.Core
 {

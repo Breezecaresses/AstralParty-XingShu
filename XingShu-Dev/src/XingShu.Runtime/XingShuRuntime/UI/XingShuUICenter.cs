@@ -358,6 +358,7 @@ namespace XingShuRuntime.UI
             24, // 懒人助手 (lazy-helper)
             39, // 房间记录助手 (room-record-helper)
             40, // 弹窗跳过加速 (popup-skip-boost)
+            47, // 自动置前 (bring-to-front)
             38, // 帧率解锁 (fps-unlock)
             5,  // 自由镜头 (free-camera)
             4,  // 录像回放 (replay-player)
@@ -417,7 +418,8 @@ namespace XingShuRuntime.UI
             "跳过动画",       // 43
             "立绘版本",       // 44
             "自定义手牌",     // 45
-            "筹码价格"        // 46
+            "筹码价格",        // 46
+            "自动置前"        // 47
         };
 
         internal static void Install(GameObject host)
@@ -2221,6 +2223,11 @@ namespace XingShuRuntime.UI
                 case 44: return LauncherModules.CanLoad("PortraitChoiceRuntime");
                 case 45: return LauncherModules.CanLoad("CardArtChoiceRuntime");
                 case 46: return LauncherModules.CanLoad("ChipPriceRuntime");
+#if XINGSHU_ANDROID_PREVIEW
+                case 47: return false;
+#else
+                case 47: return LauncherModules.CanLoad("AutoFrontRuntime");
+#endif
                 default: return true;
             }
         }

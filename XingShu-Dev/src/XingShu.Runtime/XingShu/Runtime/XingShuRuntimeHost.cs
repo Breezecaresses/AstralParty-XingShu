@@ -304,6 +304,7 @@ namespace XingShu.Runtime
                 else if (message.messageType == BridgeProtocol.TypeWatchTarget) NativeSpectatorFollow.Execute(message);
                 else if (message.messageType == BridgeProtocol.TypeHandTruthMirror) XingShuBridgeClient.Instance.HandleHandTruthMirror(message);
                 else if (message.messageType == BridgeProtocol.TypeCloudHandStatus) XingShuBridgeClient.Instance.HandleCloudHandStatus(message);
+                else if (message.messageType == BridgeProtocol.TypeGameFrontResult) XingShuRuntime.Utilities.AutoFrontRuntime.Answered(message);
                 else if (message.messageType == "GAME_LIBRARY_REQUEST") GameLibraryExporter.Request();
                 else if (message.messageType == "GAME_LIBRARY_MATCH_REQUEST") GameLibraryExporter.RequestMatch(message);
                 else if (message.messageType == "GAME_REPLAY_REQUEST") HubReplayController.Execute(message);

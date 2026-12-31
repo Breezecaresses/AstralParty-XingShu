@@ -11,8 +11,8 @@ import { SearchBox } from '../SearchBox';
 import { usePhone, type Phone, type PhoneChannel, type PhoneInspection } from './usePhone';
 import './android.css';
 
-/** 手机上没有这两项，后端也不让从电脑上开。 */
-const PHONE_ONLY = new Set(['original-artwork', 'native-anti-censor']);
+/** 手机上没有这几项：前两项后端也不让从电脑上开；手机游戏切到后台就停住，没有“置前”可做。 */
+const PHONE_ONLY = new Set(['original-artwork', 'native-anti-censor', 'bring-to-front']);
 const MODULES = officialModules.filter((item) => !PHONE_ONLY.has(item.id));
 
 const shortVersion = (value?: string | null) => (value || '').replace(/^1\.0\.0-android-/, '');

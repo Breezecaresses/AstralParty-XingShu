@@ -80,10 +80,28 @@ private static void BindAuto(CenterStore s)
     s.Switch("popup-skip-boost/gifts", () => PopupSkipRuntime.SkipPromoAndGift, PopupSkipRuntime.SetSkipPromoAndGift,
         XingShuConfigKeys.PopupSkipPromoAndGiftDefault);
 
+    s.Switch("bring-to-front/on", () => AutoFrontRuntime.IsEnabled, AutoFrontRuntime.SetEnabled, XingShuConfigKeys.AutoFrontEnabledDefault);
+    s.Note("bring-to-front/state", () => AutoFrontRuntime.Status);
+    s.Many("bring-to-front/turn", Front(FrontMoment.Turn), Front(FrontMoment.Fight), Front(FrontMoment.Pick));
+    s.Many("bring-to-front/ready", Front(FrontMoment.Ready2), Front(FrontMoment.Ready3), Front(FrontMoment.Ready4));
+    s.Press("bring-to-front/try", () =>
+    {
+        if (AutoFrontRuntime.CanTry) AutoFrontRuntime.Try();
+        XingShuUICenter.TellBoard(AutoFrontRuntime.CanTry ? "请在 5 秒内切到别的窗口" : "没有连上可用的星枢启动器，暂时不能试");
+    });
+    s.Many("bring-to-front/room", Front(FrontMoment.OnlyMe), Front(FrontMoment.Host), Front(FrontMoment.Call), Front(FrontMoment.Out),
+        Front(FrontMoment.Team));
+    s.Many("bring-to-front/flow", Front(FrontMoment.Choose), Front(FrontMoment.Swap), Front(FrontMoment.Enter), Front(FrontMoment.Result),
+        Front(FrontMoment.Back));
+    s.Many("bring-to-front/else", Front(FrontMoment.Invite), Front(FrontMoment.Dialog));
+
     s.Switch("action-guard/on", () => AutoResetActionTimeGUI.IsEnabled, AutoResetActionTimeGUI.SetEnabled,
         XingShuConfigKeys.AutoReconnectEnabledDefault);
     s.Note("action-guard/state", GuardSays);
 }
+
+private static CenterBinding Front(FrontMoment moment) => CenterStore.SwitchOf(() => AutoFrontRuntime.Wants(moment),
+    v => AutoFrontRuntime.SetWants(moment, v), AutoFrontPolicy.Wants(AutoFrontPolicy.DefaultMoments, moment));
 
 private static CenterBinding LazyPart(string part, bool normal)
 {

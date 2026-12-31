@@ -1908,6 +1908,7 @@ impl BridgeServer {
                 "events".to_string(),
                 // `xingshu://feedback` opens the form in this launcher; without it the game opens the website.
                 "feedback_form".to_string(),
+                crate::game_front::CAPABILITY.to_string(),
             ]),
         };
         let ack_envelope = BridgeEnvelope::with_request_id(
@@ -2172,6 +2173,20 @@ impl BridgeServer {
                         store.accept(&session, result);
                     }
                 }
+            }
+            crate::game_front::REQUEST => {
+                // The process that was verified for this connection, never one the message names.
+                let Some(connection) = self.connection_manager.get(connection_id) else { return; };
+                if connection.generation != generation || connection.platform_id != platform_id { return; }
+                let pid = connection.game_pid;
+                let outcome = tokio::task::spawn_blocking(move || crate::game_front::bring(pid)).await
+                    .unwrap_or(crate::game_front::Outcome::NoWindow);
+                info!("Game window of PID {} brought to the front on request: {:?}", pid, outcome);
+                self.send_envelope_to(connection_id, &BridgeEnvelope::with_request_id(
+                    crate::game_front::RESULT,
+                    envelope.request_id.clone(),
+                    serde_json::json!({ "outcome": outcome }),
+                ));
             }
             "GAME_REPLAY_STATUS" => {
                 if self.connection_manager.get_generation(connection_id)!=Some(generation){return;}
@@ -4890,6 +4905,42 @@ mod tests {
         assert_eq!(ack.protocol_version, "0.1");
         assert_eq!(ack.generation, Some(1));
 
+        server.stop();
+    }
+
+    /// The whole way a game goes that wants its window in front. A test runner has no window to bring.
+    #[tokio::test]
+    async fn a_connected_game_gets_an_answer_when_it_asks_for_its_window() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        let server = BridgeServer::new_test();
+        let address = server.start_tcp("127.0.0.1:0").await.expect("start_tcp succeeds");
+        let (r, mut w) = tokio::net::TcpStream::connect(address).await.unwrap().into_split();
+        let mut lines = BufReader::new(r).lines();
+        let hello = HelloPayload {
+            component: Some("XingShu_Runtime".into()),
+            runtime_version: Some("1.0.0".into()),
+            game_pid: Some(std::process::id()),
+            game_version: Some("1.3.8".into()),
+            capabilities: Some(vec!["status".into(), "events".into()]),
+            session_challenge: Some(server.session_challenge()),
+            ..Default::default()
+        };
+        let mut say = serde_json::to_string(&BridgeEnvelope::new(message_types::HELLO, serde_json::to_value(&hello).unwrap())).unwrap();
+        w.write_all(format!("{say}\n").as_bytes()).await.unwrap();
+        let ack: serde_json::Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        assert!(ack["payload"]["capabilities"].as_array().unwrap().iter().any(|one| one == crate::game_front::CAPABILITY), "{ack}");
+
+        say = serde_json::to_string(&BridgeEnvelope::new(crate::game_front::REQUEST, serde_json::json!({}))).unwrap();
+        w.write_all(format!("{say}\n").as_bytes()).await.unwrap();
+        let answer = tokio::time::timeout(tokio::time::Duration::from_secs(5), async {
+            loop {
+                let line = lines.next_line().await.unwrap().unwrap();
+                if line.contains(crate::game_front::RESULT) { break line; }
+            }
+        }).await.expect("the game is told what came of it");
+        let answer: serde_json::Value = serde_json::from_str(&answer).unwrap();
+        assert_eq!(answer["payload"]["outcome"], "no_window", "{answer}");
         server.stop();
     }
 
