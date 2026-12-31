@@ -508,11 +508,59 @@ internal static class BallTests
         Whole(() => new BallLion(0), new double[0]);
         Whole(() => new BallLion(0), new double[] { 1000, 1500, 2000 });
 
-        foreach (bool drink in new[] { false, true })
+        for (int k = 0; k < BallTreat.Kinds; k++)
+        for (int s = 0; s < (k == 2 ? 24 : 1); s++)
         {
-            var treat = new BallTreat(0, drink);
-            Check(treat.Small && treat.Seat(1000) == 0 && !treat.Click(1000) && treat.Reach(1000) == 0, "a small thing takes nothing from the player");
-            Whole(() => new BallTreat(0, drink), new double[0]);
+            int kind = k, seed = s;
+            var treat = BallTreat.Get(0, kind, seed);
+            Check(treat.Small && treat.Length <= 8000 && treat.Told == treat.Length, "a small thing");
+            for (double t = 0; t < treat.Length; t += 50) Check(treat.Seat(t) == 0 && !treat.Click(t) && treat.Reach(t) == 0, "it takes nothing from the player");
+            Whole(() => BallTreat.Get(0, kind, seed), new double[0]);
+        }
+
+        // Once in a blue moon it turns into something else, which nobody can tell before.
+        for (int k = 0; k < BallTreat.Kinds; k++)
+        {
+            int kind = k;
+            var rare = BallTreat.GetRare(0, kind);
+            Check(rare.Rare && rare.Small && rare.Length >= 7000 && rare.Length <= 10500, "it is longer than the others");
+            for (double t = 0; t < rare.Length; t += 50) Check(rare.Seat(t) == 0 && !rare.Click(t) && rare.Reach(t) == 0, "it takes nothing from the player either");
+            Whole(() => BallTreat.GetRare(0, kind), new double[0]);
+            foreach (int room in new[] { 100, 30, 0 }) AlikeAtFirst(kind, room);
+        }
+        int rares = 0;
+        for (int i = 0; i < 100000; i++) if (BallTreat.IsRare(i * 7919 - 300000000)) rares++;
+        Check(rares > 900 && rares < 1100, "one in a hundred");
+
+        // None of them again before all the others were there.
+        int left = 0, last = -1;
+        for (int round = 0, chance = 7; round < 200; round++)
+        {
+            var seen = new System.Collections.Generic.HashSet<int>();
+            int before = last, many = left == 0 && last >= 0 ? BallTreat.Kinds - 1 : BallTreat.Kinds;
+            for (int i = 0; i < many; i++)
+            {
+                last = BallTreat.Next(ref left, last, chance = chance * 1103515245 + 12345);
+                Check(last >= 0 && last < BallTreat.Kinds && seen.Add(last) && last != before, "each of them once");
+            }
+            Check(left == 0, "then they begin anew");
+        }
+    }
+
+    private static void AlikeAtFirst(int kind, int room)
+    {
+        BallTreat plain = BallTreat.Get(0, kind, 0), rare = BallTreat.GetRare(0, kind);
+        BallScene small = new BallScene(plain.Wide, plain.High), large = new BallScene(rare.Wide, rare.High);
+        for (double t = 0; t < 1000; t += 33)
+        {
+            plain.Paint(small, t, false, room);
+            rare.Paint(large, t, false, room);
+            Check(plain.Hops(t) == rare.Hops(t) && plain.Kicks(t) == rare.Kicks(t), "it moves the ball alike");
+            for (int i = 0; i < small.Ink.Length; i++)
+            {
+                int x = small.Left + i % small.Wide - large.Left, y = small.Top + i / small.Wide - large.Top;
+                if (y >= 0 && y < large.High) Check(small.Ink[i] == large.Ink[y * large.Wide + x], "it begins like the ordinary one");
+            }
         }
     }
 

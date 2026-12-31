@@ -52,6 +52,7 @@ internal abstract class BallShow
     private readonly List<int> _cells = new List<int>(1024);
     private BallScene _into;
     private bool _turned;
+    private int _room;
 
     /// <summary>How far everything but the ball is moved down, as there is too little room above it.</summary>
     protected int Down { get; private set; }
@@ -84,6 +85,9 @@ internal abstract class BallShow
     /// <summary>It is only a small thing by the way: the ball stays as faint as it is.</summary>
     internal virtual bool Small => false;
 
+    /// <summary>It is seen once in a blue moon: the ball is not faint for it, although it is small.</summary>
+    internal virtual bool Rare => false;
+
     /// <summary>The ball was clicked. Answers whether the click was for the show.</summary>
     internal virtual bool Click(double at) => false;
 
@@ -98,12 +102,26 @@ internal abstract class BallShow
     {
         _into = into;
         _turned = turned;
-        Down = Math.Max(0, Math.Min(_above, _above - room));
+        _room = room;
+        Down = Lack;
         into.Clear(turned ? BallLook.Parts - 1 - _behind : _behind - Wide + 1, Down - _above);
         if (at >= 0 && at < Length) Draw(at);
     }
 
     protected abstract void Draw(double at);
+
+    // How many of the cells above the ball there is no room for.
+    private int Lack => Math.Max(0, Math.Min(_above, _above - _room));
+
+    /// <summary>Has another show drawn here as it would be by itself.</summary>
+    protected void Lend(BallShow other, double at)
+    {
+        other._into = _into;
+        other._turned = _turned;
+        other._room = _room;
+        other.Down = other.Lack;
+        if (at >= 0 && at < other.Length) other.Draw(at);
+    }
 
     // ── Cells ──
 

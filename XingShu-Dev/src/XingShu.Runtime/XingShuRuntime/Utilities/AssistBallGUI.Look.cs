@@ -123,7 +123,7 @@ internal sealed partial class AssistBallGUI
 		TickGreeting();
 		DrawBall();
 
-		bool greets = _ballView.Greeting != null && !_ballView.Greeting.Small, lit = (_isDragging || _isHoveringUGUI || BallOpen || greets) && Time.unscaledTime >= _ballSolidUntil;
+		bool greets = _ballView.Greeting != null && (!_ballView.Greeting.Small || _ballView.Greeting.Rare), lit = (_isDragging || _isHoveringUGUI || BallOpen || greets) && Time.unscaledTime >= _ballSolidUntil;
 		float solid = lit ? 1f : _ballAlpha;
 		if (_ballCg.alpha != solid) _ballCg.alpha = Mathf.MoveTowards(_ballCg.alpha, solid, Time.unscaledDeltaTime / FadeTime);
 

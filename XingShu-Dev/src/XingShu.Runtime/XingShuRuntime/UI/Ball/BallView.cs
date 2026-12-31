@@ -205,7 +205,7 @@ internal sealed class BallView
             };
             _greet.texture = _greetPicture;
         }
-        double step = System.Math.Floor(at / (Greeting.Small ? 2 * GreetStep : GreetStep));
+        double step = System.Math.Floor(at / (Greeting.Small && !Greeting.Rare ? 2 * GreetStep : GreetStep));
         if (!_greet.enabled || step != _greetDrawn || Greeting != _greetShown)
         {
             Greeting.Paint(_scene, at, turned, Mathf.FloorToInt((Screen.height - top) / cell));

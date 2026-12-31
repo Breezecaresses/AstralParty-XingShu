@@ -35,7 +35,8 @@ internal sealed partial class AssistBallGUI
 
 	private int _greetClicks, _greetDay, _birthdayDay, _today, _showDay;
 
-	private bool _greetRead, _greetOn, _won, _drinks;
+	private bool _greetRead, _greetOn, _won;
+	private int _treat = -1, _treatsLeft;
 
 	private void TickGreeting()
 	{
@@ -211,8 +212,9 @@ internal sealed partial class AssistBallGUI
 			return;
 		}
 		if (now - _treatFrom < (_lobbySince >= 0 ? TreatAgain : TreatInMatch) || _isHoveringUGUI || BallAway || MyTurnNow) return;
-		_drinks = !_drinks;
-		_ballView.Greeting = new BallTreat(now * 1000.0, _drinks);
+		int seed = Guid.NewGuid().GetHashCode();
+		_treat = BallTreat.Next(ref _treatsLeft, _treat, seed);
+		_ballView.Greeting = BallTreat.IsRare(Guid.NewGuid().GetHashCode()) ? BallTreat.GetRare(now * 1000.0, _treat) : BallTreat.Get(now * 1000.0, _treat, seed);
 	}
 
 	private static int DayNumber(DateTime day) => day.Year * 10000 + day.Month * 100 + day.Day;
