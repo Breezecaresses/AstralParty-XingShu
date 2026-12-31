@@ -39,7 +39,7 @@ const WORDS: Record<string, Words> = {
   'player-star-buffs': w('看清角色的增益', 'see every buff', '减益 状态 疾行 图标'),
   'friend-watch': w('去看好友的对局', 'watch a friend’s match', '观战 围观 直播 房号 观战码 一键观战'),
 
-  'action-assist': w('算准落在哪一格', 'know where you will land', '遥控骰子 点数 走几步 路线 寻路 自动走 目的地 自动过商店 放过怪物'),
+  'action-assist': w('算准落在哪一格', 'know where you will land', '遥控骰子 点数 走几步 路线 寻路 自动走 目的地 自动过商店 放过怪物 买不起 星币不够 跳过商店'),
   'landing-threat-count': w('避开挨打的格子', 'avoid the squares that hurt', '危险 安全 被怪物打 受击'),
   'defense-hint': w('算准该出哪张牌', 'know which card to play', '挡 存活率 防御 闪避 保命 进攻 攻击牌 出牌'),
   'combat-card-points': w('看清双方的点数', 'see the points on both sides', '骰子 出牌 战斗牌 对拼'),
@@ -48,6 +48,7 @@ const WORDS: Record<string, Words> = {
   'monster-route': w('算准怪物往哪走', 'know where monsters go', '仇恨 追谁 路径 索敌 怪物会往哪走'),
   'monster-fork-arrows': w('算准怪物拐哪边', 'know which way monsters turn', '怪物岔路 箭头 路口 分叉 岔路走哪边'),
   'monster-status': w('看清怪物的冷却', 'see the monsters’ cooldowns', '头像 编号 主动技能 反击 还手 击飞奖励'),
+  'chip-price': w('看清筹码的价钱', 'know what a chip costs', '筹码商店 多少星币 涨价 买筹码 差多少'),
   'event-spawn-preview': w('算准哪里会刷怪', 'know where monsters appear', '出怪 怪物刷新 事件'),
   'megath-damage': w('算准技能的伤害', 'work out a skill’s damage', '伤害计算 轰炸 焚决 标靶 美工刀'),
 
@@ -173,6 +174,7 @@ const OFFICIAL_EN: Record<string, Two> = {
   'monster-route': ['Monster Route', 'Who each monster goes after and the way it takes'],
   'monster-fork-arrows': ['Fork Arrows', 'Marks which way monsters prefer at every fork'],
   'monster-status': ['Monster Status', 'Portrait, skill cooldown, knockout reward and counterattack marks above every monster'],
+  'chip-price': ['Chip Prices', 'What your next chip costs at every chip shop, and how many coins you are short'],
   'event-spawn-preview': ['Spawn Warning', 'Where event monsters will appear in the next 2 rounds'],
   'megath-damage': ['Skill Damage', 'Works out skill effects and stacked damage'],
   'credit-guard': ['Credit and Rooms', 'Credit score and disconnect rate; block players or follow them into rooms'],

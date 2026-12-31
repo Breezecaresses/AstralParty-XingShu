@@ -334,6 +334,7 @@ namespace XingShuRuntime.UI
             34, // 分叉路口箭头 (monster-fork-arrows)
             12, // 怪物状态 (monster-status)
             28, // 事件刷怪预警 (event-spawn-preview)
+            46, // 筹码价格 (chip-price)
             13, // 防御闪避提示助手 (defense-hint)
             14, // 战斗牌点数 (combat-card-points)
             41, // 更详细的进战数据 (combat-detail-hud)
@@ -415,7 +416,8 @@ namespace XingShuRuntime.UI
             "局内查看主页",   // 42
             "跳过动画",       // 43
             "立绘版本",       // 44
-            "自定义手牌"      // 45
+            "自定义手牌",     // 45
+            "筹码价格"        // 46
         };
 
         internal static void Install(GameObject host)
@@ -2218,6 +2220,7 @@ namespace XingShuRuntime.UI
                 case 43: return LauncherModules.CanLoad("SkipAnimationRuntime");
                 case 44: return LauncherModules.CanLoad("PortraitChoiceRuntime");
                 case 45: return LauncherModules.CanLoad("CardArtChoiceRuntime");
+                case 46: return LauncherModules.CanLoad("ChipPriceRuntime");
                 default: return true;
             }
         }

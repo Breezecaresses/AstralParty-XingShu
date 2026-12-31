@@ -1288,6 +1288,8 @@ internal sealed class SharedPart
         // Answer "is this window open" or "is the interface hidden" for panels that step aside. Without an answer they stay where they are.
         Of("NativeHideUiHelper ShownNativeWindows HandCardVisibility MonsterHudToggle", "", false),
         Of("MonsterHeadBadgeHost MonsterBadgeView", "monster-status monster-route knockback-preview", true),
+        // The questions of the shops, read for these two.
+        Of("OwnShops", "chip-price action-assist", false),
         Of("PlayerCardBadgeHost", "party-detector", true),
         Of("StatsReportView", "battle-stats", false),
         Of("SideColumn", "battle-stats megath-damage", false),
@@ -1298,7 +1300,7 @@ internal sealed class SharedPart
     };
 
     // Methods that only look where the game shows something of its own, to keep a panel off it. What is gone is in nobody's way.
-    private static readonly HashSet<string> Surroundings = new HashSet<string>(("LandingThreatRuntime::NoteBlocked EventMonsterSpawnRuntime::Opened EventMonsterSpawnRuntime::PresentBar " +
+    private static readonly HashSet<string> Surroundings = new HashSet<string>(("LandingThreatRuntime::NoteBlocked EventMonsterSpawnRuntime::Opened EventMonsterSpawnRuntime::PresentBar EventMonsterSpawnRuntime::Occupied LandingThreatRuntime::Occupied " +
         "PlayerCombatStatusHud::CollectHeadCovers ScreenReader::Windows ScreenReader::KeepQuiet InsightView::ListTop RightEdge::Tiles").Split(' '));
 
     internal static bool OnlyLooksAround(MethodDefinition method) { return Surroundings.Contains(method.DeclaringType.Name + "::" + method.Name); }
@@ -1310,13 +1312,14 @@ internal sealed class SharedPart
     private const string Observer = "MatchProtocolObserver", Choices = "SelectionShowcaseOverlay";
     private static readonly string[][] Topics =
     {
-        new[] { Observer, "PredictAction", "shop-tracker chip-tracker skill-choice-showcase megath-damage battle-stats landing-threat-count friend-watch" },
+        new[] { Observer, "PredictAction", "shop-tracker chip-tracker skill-choice-showcase megath-damage battle-stats landing-threat-count friend-watch chip-price action-assist" },
         new[] { Observer, "SelectCardC2S", "skill-choice-showcase battle-stats" },
         new[] { Observer, "SelectRewardCard", "skill-choice-showcase" },
         new[] { Observer, "SelectCard", "skill-choice-showcase" },
-        new[] { Observer, "SelectEvent", "skill-choice-showcase" },
+        new[] { Observer, "SelectEvent", "skill-choice-showcase chip-price" },
+        new[] { Observer, "TriggerEvent", "chip-price" },
         new[] { Observer, "SelectRelic", "chip-tracker megath-damage" },
-        new[] { Observer, "BuyRelic", "chip-tracker megath-damage" },
+        new[] { Observer, "BuyRelic", "chip-tracker megath-damage chip-price" },
         new[] { Observer, "SyncRelics", "chip-tracker megath-damage" },
         new[] { Observer, "PVEShopBuy", "shop-tracker battle-stats" },
         new[] { Observer, "ShopBuy", "shop-tracker" },
@@ -1327,7 +1330,7 @@ internal sealed class SharedPart
         new[] { Observer, "BattleS2C", "friend-watch" },
         new[] { Observer, "BattleUseCard", "friend-watch" },
         new[] { Observer, "StopOrContinue", "friend-watch" },
-        new[] { Observer, "", "shop-tracker chip-tracker skill-choice-showcase megath-damage battle-stats landing-threat-count friend-watch combat-card-points" },
+        new[] { Observer, "", "shop-tracker chip-tracker skill-choice-showcase megath-damage battle-stats landing-threat-count friend-watch combat-card-points chip-price action-assist" },
         new[] { Choices, "LandBuildShop", "shop-tracker" },
         new[] { Choices, "LandRBuildShop", "shop-tracker" },
         new[] { Choices, "LandVendor", "shop-tracker" },

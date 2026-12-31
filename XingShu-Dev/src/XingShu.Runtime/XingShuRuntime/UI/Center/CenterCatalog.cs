@@ -37,6 +37,8 @@ internal sealed class CenterFeature
     internal bool Go;
     // Without a switch of its own: on while any of these items is on.
     internal string[] SumOf;
+    // Those of them that its switch never turns on by itself, only back on after it has turned them off.
+    internal string[] ByHand = new string[0];
     internal CenterItem[] First = new CenterItem[0], More = new CenterItem[0];
     // The parts of it that can be put somewhere else on the screen, under Feature/Id.
     internal string[] Places = new string[0];
@@ -199,6 +201,12 @@ internal static class CenterCatalog
                 R("size", "名牌大小", 70, 180, 5, "%", true, "怪物旁边的目标和击飞概率也一起变"),
             },
             Thanks = "灵感来源与致谢：原作者 一路走来（Glyceryl6），github.com/Glyceryl6/AstralParty-MonsterRoutePreview-Cesium.git",
+        },
+        new CenterFeature
+        {
+            Group = "walk", Id = "chip-price", Tab = 46, Title = "筹码|价格", Old = "筹码商店 买筹码 多少星币 价钱 涨价",
+            What = "在地图的筹码商店上，标出你现在买一枚筹码要多少星币。星币不够时，写出还差多少。每买一枚，下一枚贵 5 星币。只在有筹码商店的地图里有。",
+            First = new[] { R("size", "价格牌大小", 70, 160, 5) },
         },
         new CenterFeature
         {
@@ -429,12 +437,20 @@ internal static class CenterCatalog
         // ── 自动处理 ──
         new CenterFeature
         {
-            Group = "auto", Id = "auto-skip", Tab = 26, Title = "自动|跳过", Old = "行动辅助 自动跳过商店 放怪 逛店", SumOf = new[] { "shop", "monster" },
-            What = "经过商店，或碰到可以不打的怪物时，自动选择离开。会一直有效，直到你关掉。对局里会出现一个小标签，点它也能关。",
+            Group = "auto", Id = "auto-skip", Tab = 26, Title = "自动|跳过", Old = "行动辅助 自动跳过商店 放怪 逛店 星币不足 买不起 筹码商店 糖果商店 植物商店", SumOf = new[] { "cards", "chips", "candy", "plants", "shop", "monster" },
+            ByHand = new[] { "shop", "monster" },
+            What = "走进商店却什么都买不起时，自动离开。按商店给你的实际价格算，打折和免费的都算在内；只要有一样买得起，商店照常打开。",
             First = new[]
             {
-                S("shop", "自动离开商店", "什么也不买。糖果商店和植物商店不会跳过", "ActionAssistSkipShop"),
-                S("monster", "自动放过怪物", "只对怪物有效。不能拒绝的战斗照常进行", "ActionAssistSkipMonster"),
+                S("cards", "买不起就跳过卡牌商店", "还能给队友转账时也不跳过"),
+                S("chips", "买不起就跳过筹码商店"),
+                S("candy", "买不起就跳过糖果商店"),
+                S("plants", "买不起就跳过植物商店"),
+            },
+            More = new[]
+            {
+                S("shop", "总是离开卡牌商店", "买得起也不停留，什么也不买"),
+                S("monster", "总是放过怪物", "碰到可以不打的怪物时，自动选择不打"),
             },
         },
         new CenterFeature
@@ -681,8 +697,7 @@ internal static class CenterCatalog
     {
         new[] { "Center", "打开或关闭功能中心" }, new[] { "AssistVisibility", "显示或隐藏悬浮球" }, new[] { "Acceleration", "开关加速" },
         new[] { "SpeedPanel", "打开加速页" }, new[] { "SkipAnimationToggle", "开关跳过动画" }, new[] { "ReplayPanel", "打开看回放" }, new[] { "HandCardDebug", "打开队友手牌的设置" },
-        new[] { "HandOrganizerToggle", "展开手牌面板第二排" }, new[] { "ActionAssistSkipShop", "开关自动离开商店" },
-        new[] { "ActionAssistSkipMonster", "开关自动放过怪物" }, new[] { "StatsBoardHold", "按住展开对局统计" },
+        new[] { "HandOrganizerToggle", "展开手牌面板第二排" }, new[] { "StatsBoardHold", "按住展开对局统计" },
         new[] { "CameraUp", "镜头向上" }, new[] { "CameraDown", "镜头向下" }, new[] { "CameraLeft", "镜头向左" }, new[] { "CameraRight", "镜头向右" },
         new[] { "CameraCancelDrag", "按住时不拖动镜头" },
     };

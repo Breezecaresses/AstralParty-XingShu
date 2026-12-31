@@ -1090,6 +1090,14 @@ namespace XingShuRuntime.Targeting
         private static bool IsOnScreen(PanelBox box) =>
             box.X >= 4f && box.Y >= 4f && box.Right <= GRoot.inst.width - 4f && box.Bottom <= GRoot.inst.height - 4f;
 
+        // For other plates on the board: where the notes are.
+        internal static void Occupied(List<PanelBox> boxes)
+        {
+            if (_instance == null || !_instance._shown) return;
+            foreach (LandingMark mark in _instance._marks)
+                if (mark.Seen && mark.HasNote) boxes.Add(mark.Note);
+        }
+
         // The board takes every click, so the notes only look where the pointer is.
         private LandingMark Pointed(bool window)
         {

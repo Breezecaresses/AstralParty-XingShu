@@ -75,7 +75,12 @@ internal sealed partial class CenterWindow
         if (feature.SumOf != null)
         {
             foreach (string id in feature.SumOf)
-                if (_world.Store.Item(feature.Id, id)?.On == true) return true;
+            {
+                if (_world.Store.Item(feature.Id, id)?.On != true) continue;
+                // They have been set anew since, here or in a match. What was on before that is no longer of interest.
+                _parted.Remove(feature.Id);
+                return true;
+            }
             return false;
         }
         CenterBinding on = _world.Store.Item(feature.Id, "on");
@@ -98,7 +103,8 @@ internal sealed partial class CenterWindow
                 CenterBinding part = _world.Store.Item(feature.Id, id);
                 if (part == null) continue;
                 if (!on && part.On) before.Add(id);
-                if (!on || before == null || before.Count == 0 || before.Contains(id)) part.Write(on ? 1f : 0f);
+                bool first = (before == null || before.Count == 0) && Array.IndexOf(feature.ByHand, id) < 0;
+                if (!on || first || before != null && before.Contains(id)) part.Write(on ? 1f : 0f);
             }
         }
         else
@@ -307,6 +313,7 @@ internal sealed partial class CenterWindow
 
     private void Reset(CenterFeature feature)
     {
+        _parted.Remove(feature.Id);
         var back = new List<Action>();
         CenterBinding on = feature.SumOf == null ? _world.Store.Item(feature.Id, "on") : null;
         bool was = on != null && on.On;

@@ -86,6 +86,7 @@ const MODULE_SPECS: Record<string, { group: ModSubGroup; Icon: LucideIcon }> = {
   'battle-stats': { group: 'info', Icon: BarChart3 },
   'shop-tracker': { group: 'info', Icon: Store },
   'chip-tracker': { group: 'info', Icon: Coins },
+  'chip-price': { group: 'combat', Icon: Coins },
   'party-detector': { group: 'info', Icon: Users },
   'battle-profile': { group: 'info', Icon: Users },
   'skill-choice-showcase': { group: 'info', Icon: Sparkles },

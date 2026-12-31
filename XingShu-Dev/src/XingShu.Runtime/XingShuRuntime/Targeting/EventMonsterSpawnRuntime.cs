@@ -821,6 +821,20 @@ namespace XingShuRuntime.Targeting
             return null;
         }
 
+        // For other plates on the board: where the bar, the figures and their plates are.
+        internal static void Occupied(List<PanelBox> boxes)
+        {
+            if (_instance == null) return;
+            if (_instance._bar != null && _instance._bar.Visible) boxes.Add(_instance._bar.Box);
+            if (!_instance._shown) return;
+            foreach (SpawnTileMark mark in _instance._marks)
+            {
+                if (!mark.Seen) continue;
+                if (!mark.Taken && _instance._look.Figure > 0f) boxes.Add(mark.Figure);
+                if (mark.HasTag) boxes.Add(mark.Tag);
+            }
+        }
+
         // Somebody stands there, or walks over it right now.
         internal static bool IsTaken(Vector3 at)
         {

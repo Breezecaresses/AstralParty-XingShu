@@ -16,6 +16,14 @@ private static void BindAuto(CenterStore s)
         XingShuConfigKeys.ActionAssistAutoSkipShopDefault);
     s.Switch("auto-skip/monster", () => ActionAssistRuntime.AutoSkipMonsterEnabled, ActionAssistRuntime.SetAutoSkipMonsterEnabled,
         XingShuConfigKeys.ActionAssistAutoSkipMonsterDefault);
+    s.Switch("auto-skip/cards", () => ActionAssistRuntime.SkipsPoor(ShopKind.Cards), v => ActionAssistRuntime.SetSkipsPoor(ShopKind.Cards, v),
+        XingShuConfigKeys.ActionAssistSkipPoorDefault);
+    s.Switch("auto-skip/chips", () => ActionAssistRuntime.SkipsPoor(ShopKind.Chips), v => ActionAssistRuntime.SetSkipsPoor(ShopKind.Chips, v),
+        XingShuConfigKeys.ActionAssistSkipPoorDefault);
+    s.Switch("auto-skip/candy", () => ActionAssistRuntime.SkipsPoor(ShopKind.Candy), v => ActionAssistRuntime.SetSkipsPoor(ShopKind.Candy, v),
+        XingShuConfigKeys.ActionAssistSkipPoorDefault);
+    s.Switch("auto-skip/plants", () => ActionAssistRuntime.SkipsPoor(ShopKind.Plants), v => ActionAssistRuntime.SetSkipsPoor(ShopKind.Plants, v),
+        XingShuConfigKeys.ActionAssistSkipPoorDefault);
 
     s.Switch("auto-thanks/on", () => XingShuAutoThanks.IsEnabled, v => XingShuAutoThanks.IsEnabled = v,
         XingShuConfigKeys.AutoThanksEnabledDefault);

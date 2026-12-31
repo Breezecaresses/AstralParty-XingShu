@@ -988,10 +988,23 @@ internal static class XingShuConfigKeys
 	internal const bool ActionAssistAutoSkipShopDefault = false;
 	internal const string ActionAssistAutoSkipMonster = "XINGSHU_ACTION_ASSIST_AUTO_SKIP_MONSTER";
 	internal const bool ActionAssistAutoSkipMonsterDefault = false;
-	// Whether the two above have been separated from the switch of the assistant.
-	internal const string ActionAssistSkipSeparate = "XINGSHU_ACTION_ASSIST_SKIP_SEPARATE";
-	internal const string ActionAssistSkipShopHotkey = "XINGSHU_ACTION_ASSIST_SKIP_SHOP_HOTKEY";
-	internal const string ActionAssistSkipMonsterHotkey = "XINGSHU_ACTION_ASSIST_SKIP_MONSTER_HOTKEY";
+	// The two above used to have a key each, and many had turned them on by accident. Whether they have been turned off once since.
+	internal const string ActionAssistSkipAskedAgain = "XINGSHU_ACTION_ASSIST_SKIP_ASKED_AGAIN";
+	// Leaving a shop in which nothing can be bought: cards, chips, candy, plants, in the order of ShopKind.
+	internal static readonly string[] ActionAssistSkipPoor =
+	{
+		"XINGSHU_ACTION_ASSIST_SKIP_POOR_CARDS", "XINGSHU_ACTION_ASSIST_SKIP_POOR_CHIPS",
+		"XINGSHU_ACTION_ASSIST_SKIP_POOR_CANDY", "XINGSHU_ACTION_ASSIST_SKIP_POOR_PLANTS"
+	};
+	internal const bool ActionAssistSkipPoorDefault = true;
+
+	// Chip price (chip-price): what the next chip costs, below the chip shops of the board.
+	internal const string ChipPriceEnabled = "XINGSHU_CHIP_PRICE_ENABLED";
+	internal const bool ChipPriceEnabledDefault = true;
+	internal const string ChipPriceScale = "XINGSHU_CHIP_PRICE_SCALE";
+	internal const float ChipPriceScaleDefault = 1.0f;
+	internal const float ChipPriceScaleMin = 0.70f;
+	internal const float ChipPriceScaleMax = 1.60f;
 
 	// 角色语音字幕独立模块（voice-subtitle：对局中显示角色语音中文字幕与可选日文对照）
 	internal const string VoiceSubtitleEnabled = "XINGSHU_VOICE_SUBTITLE_ENABLED";
