@@ -79,6 +79,18 @@ export function errorText(error: unknown, zh: boolean): string {
       return zh
         ? '无法读取游戏的设置文件，没有做任何更改。请启动一次游戏再退出，然后重试；也可以直接在游戏设置里更改“直播模式”。'
         : 'The game settings file could not be read, so nothing was changed. Start the game once, quit it, then try again. You can also change Live Mode in the game settings.';
+    case 'LOADER_DENIED':
+      return zh ? message : 'A file in the game folder could not be moved. Quit the game, run XingShu as administrator, then try again.';
+    case 'LOADER_MOVE':
+      return zh ? message : 'A file in the game folder could not be moved. Another program may be using it. Close that program, then try again.';
+    case 'LOADER_BACKUPS':
+      return zh ? message : 'There are too many backups of this file in “.xingshu-backup/loaders”. Clear some of them first.';
+    case 'LOADER_UNFINISHED':
+      return zh ? message : 'The game folder could not be checked. Try again.';
+    case 'LOADER_CHANGED':
+      return zh ? message : 'The file is no longer where it was. Check again.';
+    case 'LOADER_TAKEN':
+      return zh ? message : 'The game folder already has another file with that name, so nothing was changed.';
     case 'INSUFFICIENT_DISK_SPACE':
       return zh ? '磁盘空间不足，请先清理出一些空间，然后重试。' : 'Not enough disk space. Free up some space, then try again.';
     case 'ORIGINAL_MISSING':

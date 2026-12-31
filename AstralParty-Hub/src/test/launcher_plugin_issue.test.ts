@@ -205,7 +205,7 @@ const controller = page('modsController.tsx');
 const inspect = controller.slice(controller.indexOf('const inspectCore = async'), controller.indexOf('const installCore = async'));
 assert.ok(inspect.indexOf("report.targetState === 'incompatible'") > 0, '文件损坏要单独说');
 assert.ok(inspect.indexOf("report.targetState === 'incompatible'") < inspect.indexOf('report.hasConflicts'), '先排除文件损坏，再说冲突');
-assert.ok(inspect.includes('星枢插件要用的游戏文件不是游戏原版，可能已损坏或被改过。') && inspect.includes('if (report.canReplace) await showCoreConflict(report, false, broken)'), '后端没说能修好的，不给“备份后安装”');
+assert.ok(inspect.includes('星枢插件要用的游戏文件不是游戏原版，可能已损坏或被改过。') && inspect.includes('if (report.canReplace) await showCoreConflict(report, batch, broken)'), '后端没说能修好的，不给“备份后安装”');
 assert.ok(!home.includes('installCore(true)'), '主页不直接备份安装，先让人看到是哪些文件');
 
 // 8. 游戏版本变了，星枢自己把插件适配过去：能做、做好了、没做成，各说各的。

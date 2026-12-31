@@ -18,6 +18,7 @@ import { CORE_KEY, useMods } from './modsController';
 import { someNames } from './ModPresets';
 import { HelpBlock } from './HelpBlock';
 import { adaptFailed, adaptText, conflictIssue, fileWarnings, installedNote, pausedNote, pausedOff, pausedTitle, readaptWords, skippedNote } from './pluginIssue';
+import { fileNames, type Loader } from './otherLoaders';
 import { useWindowReturn } from './useWindowReturn';
 import './upkeep.css';
 
@@ -54,6 +55,8 @@ interface Check {
   hint?: string;
   /** main：现在最该点的就是它，用重的那种按钮。 */
   action?: (main: boolean) => ReactNode;
+  /** 没有问题、但还能改主意的，右边清单那一行后面的按钮。 */
+  side?: ReactNode;
   /** 刚在这一行处理好的，留在原处说完结果，不立刻收走。 */
   stay?: boolean;
 }
@@ -338,6 +341,59 @@ export function DiagnosticsPage() {
     };
   };
 
+  /** 其他插件的加载文件：没问过玩家的算问题，玩家说过保留的只说一声。 */
+  const loaderCheck = (): Check => {
+    const active = mods.loaders?.active ?? [];
+    const aside = mods.loaders?.aside ?? [];
+    const moved = mods.notice?.start === 'loaders' ? mods.notice : null;
+    const failed = moved?.kind === 'error' ? moved.text : '';
+    const locked = running || Boolean(mods.pendingKey) || launch.busy;
+    const move = (words: string, list: Loader[], restore: boolean) => (
+      <button
+        type="button"
+        className="xs-btn xs-btn--quiet xs-btn--sm"
+        aria-disabled={locked || undefined}
+        title={running ? (zh ? '请先退出游戏。' : 'Quit the game first.') : undefined}
+        onClick={() => !locked && void mods.moveLoaders(list, restore)}
+      >
+        {words}
+      </button>
+    );
+    if (!active.length && aside.length) {
+      return {
+        key: 'loader',
+        state: 'ok',
+        title: zh ? '已停用其他插件' : 'Other plugins are off',
+        note: failed || (zh ? `文件是 ${fileNames(aside, true)}，需要时可以恢复。` : `The file is ${fileNames(aside, false)}. You can put it back.`),
+        side: move(zh ? '恢复' : 'Put back', aside, true),
+      };
+    }
+    if (!active.length) return { key: 'loader', state: 'ok', title: zh ? '未发现其他插件加载器' : 'No other plugin loader found' };
+    const names = fileNames(active, zh);
+    if (!mods.loadersToAsk.length) {
+      return { key: 'loader', state: 'idle', title: zh ? '游戏还会加载其他插件' : 'Another plugin loads with the game', note: failed || (zh ? `已选择保留 ${names}。` : `You chose to keep ${names}.`), side: move(zh ? '停用' : 'Turn off', active, false) };
+    }
+    return {
+      key: 'loader',
+      state: 'warn',
+      title: zh ? '游戏还会加载其他插件' : 'Another plugin loads with the game',
+      note: failed || (zh ? `文件是 ${names}。与星枢同时使用，可能导致功能重复或闪退。` : `The file is ${names}. Using it with XingShu can double up features or crash the game.`),
+      action: (main) => {
+        return (
+          <button
+            type="button"
+            className={button(main)}
+            aria-disabled={locked || undefined}
+            title={running ? (zh ? '请先退出游戏。' : 'Quit the game first.') : undefined}
+            onClick={() => !locked && void mods.moveLoaders(mods.loadersToAsk, false)}
+          >
+            {zh ? '停用' : 'Turn off'}
+          </button>
+        );
+      },
+    };
+  };
+
   const checks: Check[] = [];
   const startFailed = Boolean(launch.activeError) && launch.activeError !== launch.checkProblem;
   // 开着星枢时游戏被移走了：各处读出来的都是同一句，合成一行说，后面几件也都无从检查。
@@ -453,7 +509,7 @@ export function DiagnosticsPage() {
               // 插件那一行已经给了去看冲突文件的按钮时，这里不再放一个。
               action: issue ? undefined : seeFiles,
             }
-          : { key: 'loader', state: 'ok', title: zh ? '未发现其他插件加载器' : 'No other plugin loader found' },
+          : loaderCheck(),
       );
     }
 
@@ -527,7 +583,7 @@ export function DiagnosticsPage() {
                 <CheckMark state={check.state} />
                 <div>
                   <h2>{check.title}</h2>
-                  {check.note && <p aria-live={check.key === 'plugin' ? 'polite' : undefined}>{check.note}</p>}
+                  {check.note && <p aria-live={check.key === 'plugin' || check.key === 'loader' ? 'polite' : undefined}>{check.note}</p>}
                   {check.action?.(check.key === first)}
                 </div>
               </li>
@@ -576,8 +632,9 @@ export function DiagnosticsPage() {
                 <div>
                   <strong>{check.title}</strong>
                   {/* 要处理的，说明和办法在左边，不写两遍。 */}
-                  {check.note && !todo.includes(check) && <span>{check.note}</span>}
+                  {check.note && !todo.includes(check) && <span aria-live={check.side ? 'polite' : undefined}>{check.note}</span>}
                 </div>
+                {check.side}
                 {check.key === 'game' && check.state === 'ok' && (
                   <button type="button" className="xs-btn xs-btn--quiet xs-btn--sm" onClick={() => launch.setLocationOpen(true)}>
                     {zh ? '更改游戏位置' : 'Change folder'}
@@ -592,9 +649,10 @@ export function DiagnosticsPage() {
   );
 }
 
-/** 后端说的“同定位冲突插件文件（A、B）”和别处说的冲突是一回事，换成同样的说法，留下是哪些文件。 */
+/** 后端说的“同定位冲突插件文件（A、B）”和别处说的冲突是一回事，换成同样的说法，留下是哪些文件（只留文件名，别的说法不照抄）。 */
 function conflictWords(text: string, zh: boolean) {
-  const names = /（(.+?)）/.exec(text)?.[1];
+  const files = (/（(.+)）/.exec(text)?.[1] ?? '').split('、').filter((name) => /^[\w./-]+$/.test(name));
+  const names = files.join(zh ? '、' : ', ');
   const { title, note } = conflictIssue(zh);
   return { title: names ? (zh ? `${title}（${names}）` : `${title} (${names})`) : title, note };
 }

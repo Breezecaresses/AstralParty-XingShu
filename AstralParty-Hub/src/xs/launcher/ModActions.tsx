@@ -3,15 +3,15 @@ import { Swap } from './controls';
 import { useLaunch } from './launchController';
 import type { LaunchNote } from './launchNotes';
 import { useLasting } from './ModRows';
-import { applyingText, CORE_KEY, useMods, type ModItem, type ModsController } from './modsController';
+import { applyingText, BATCH_KEY, CORE_KEY, LOADERS_KEY, useMods, type ModItem, type ModsController } from './modsController';
 
 /**
- * 主页左边“需要你处理”里点出来的事：星枢插件、更新模组。它们的进度和结果也显示在左边，
+ * 主页左边点出来的事：星枢插件、更新模组、第一次使用的几步。它们的进度和结果也显示在左边，
  * 其余的（开关、方案）显示在棋盘下面。
  */
 export function fromTodos({ progress, pendingKey, notice, mine }: ModsController): boolean {
-  if (progress) return pendingKey === CORE_KEY || mine.some((item) => item.key === pendingKey && item.hasUpdate);
-  return notice?.about?.key === CORE_KEY || Boolean(notice?.update);
+  if (progress) return [CORE_KEY, LOADERS_KEY, BATCH_KEY].includes(pendingKey) || mine.some((item) => item.key === pendingKey && item.hasUpdate);
+  return notice?.about?.key === CORE_KEY || Boolean(notice?.update || notice?.start);
 }
 
 /**
@@ -78,7 +78,6 @@ export function ModsNotices({ about, brief = false, quiet = false }: { about?: M
           {files.map((file) => (
             <li key={file.path}>
               <span>
-                {file.owner}
                 <code>{file.path}</code>
               </span>
               {file.open && (

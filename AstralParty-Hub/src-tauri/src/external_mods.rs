@@ -459,6 +459,10 @@ fn fingerprint(path: &Path) -> HubResult<String> {
         Ok(String::new())
     }
 }
+/// 早先能和星枢配合的加速文件，不算其他插件。
+pub(crate) fn is_coordinated_speed(raw: &[u8]) -> bool {
+    compute_sha256_bytes(raw).eq_ignore_ascii_case(COORDINATED_SPEED)
+}
 fn classify_dll(name: &str, digest: &str) -> (&'static str, &'static str, &'static str) {
     if name.eq_ignore_ascii_case("version.dll") && digest == LEGACY_SPEED {
         (
