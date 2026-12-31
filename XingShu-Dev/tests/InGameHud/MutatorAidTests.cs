@@ -17,6 +17,12 @@ internal static class MutatorAidTests
     {
         Check(Enum.GetValues(typeof(MutatorAid)).Length == MutatorAidPolicy.Count, "one name for each");
         Check(Enum.GetValues(typeof(MutatorAid)).Cast<MutatorAid>().Select(MutatorAidPolicy.Term).Distinct().Count() == MutatorAidPolicy.Count, "each has its own mutator");
+        foreach ((MutatorAid aid, int term) in new[]
+        {
+            (MutatorAid.Fee, 60253), (MutatorAid.Steal, 60158), (MutatorAid.Seasick, 60014), (MutatorAid.Wind, 60006), (MutatorAid.Copy, 60155),
+            (MutatorAid.Vote, 60203), (MutatorAid.Boss, 60015), (MutatorAid.Rain, 60007), (MutatorAid.Barrel, 60008), (MutatorAid.Gift, 60154),
+            (MutatorAid.Interest, 60156), (MutatorAid.Baton, 60157), (MutatorAid.Homework, 60251)
+        }) Check(MutatorAidPolicy.Term(aid) == term, "the number of " + aid);
         Fee();
         Ways();
         Falls();
@@ -24,6 +30,10 @@ internal static class MutatorAidTests
         Copy();
         Votes();
         Boss();
+        Rain();
+        Coins();
+        Baton();
+        Homework();
         Slips();
         Console.WriteLine("PASS: " + _checks + " mutator aid checks");
     }
@@ -126,6 +136,59 @@ internal static class MutatorAidTests
             Check(MutatorAidPolicy.Boss(-1, 3, brief) == null && MutatorAidPolicy.Boss(2, 3, brief) == null && MutatorAidPolicy.Boss(0, 0, brief) == null, "not soon");
             Check(MutatorAidPolicy.Boss(0, 3, brief).Contains("3") && MutatorAidPolicy.Boss(1, 3, brief).Contains("下轮"), "soon");
         }
+    }
+
+    private static void Rain()
+    {
+        Check(!MutatorAidPolicy.Rain(1, 1, new MutatorHurt { Health = 4 }, out _), "plenty of health");
+        Check(MutatorAidPolicy.Rain(1, 1, new MutatorHurt { Health = 3 }, out MutatorSaying say) && say.Number == "-1" && say.Tone == SlipTone.Warn, "not much left");
+        Check(MutatorAidPolicy.Rain(1, 1, new MutatorHurt { Health = 1 }, out say) && say.Tone == SlipTone.Danger && say.Words.Contains("可能"), "the last one");
+        Check(MutatorAidPolicy.Rain(1, 1, new MutatorHurt { Health = 5, More = 4 }, out say) && say.Tone == SlipTone.Danger, "marks count too");
+        Check(!MutatorAidPolicy.Rain(1, 1, new MutatorHurt { Health = 1, Immune = true }, out _) && !MutatorAidPolicy.Rain(1, 1, default, out _), "nothing happens");
+        foreach (bool brief in new[] { false, true })
+            Check(MutatorAidPolicy.Barrel(0, brief) == null && MutatorAidPolicy.Barrel(4, brief).Contains("4 次"), "as many hits as it has health");
+    }
+
+    private static void Coins()
+    {
+        Check(MutatorAidPolicy.Gift(300, 8, out MutatorSaying say) && say.When == "30%" && say.Number == "+8" && say.Words.Contains("30%"), "a gift may come back");
+        Check(!MutatorAidPolicy.Gift(0, 8, out _) && !MutatorAidPolicy.Gift(300, 0, out _), "or not at all");
+        Check(!MutatorAidPolicy.Interest(9, 100, 0, out _), "nine give nothing");
+        Check(MutatorAidPolicy.Interest(10, 100, 0, out say) && say.Number == "+1", "ten give one");
+        Check(MutatorAidPolicy.Interest(29, 100, 0, out say) && say.Number == "+2" && !say.Words.Contains("会费"), "rounded down");
+        Check(MutatorAidPolicy.Interest(20, 100, -2, out say) && say.Number == "+1" && say.Words.Contains("会费"), "after the fee");
+        Check(!MutatorAidPolicy.Interest(1, 100, -2, out _), "the fee takes all");
+    }
+
+    private static void Baton()
+    {
+        MutatorSaying say = MutatorAidPolicy.Baton(null, true, 2);
+        Check(say.Tail == "你" && say.Words.Contains("传给你") && say.Words.Contains("+2") && say.Tone == SlipTone.Good, "it comes to the player");
+        say = MutatorAidPolicy.Baton("邦妮", true, 2);
+        Check(say.Tail == "邦妮" && say.Words.EndsWith("传给邦妮") && !say.Words.Contains("可能"), "it goes to somebody else");
+        say = MutatorAidPolicy.Baton("邦妮", false, 2);
+        Check(say.Tail == "邦妮?" && say.Words.Contains("可能传给"), "who has been knocked down");
+    }
+
+    private static void Homework()
+    {
+        var cards = new TurnedCards();
+        cards.See(1, false);
+        cards.See(2, true);
+        Check(!cards.Has(1) && !cards.Has(2), "it was temporary when it came");
+        cards.See(1, true);
+        cards.See(2, true);
+        Check(cards.Has(1) && !cards.Has(2), "that one has turned");
+        cards.See(1, true);
+        Check(cards.Has(1), "and stays so");
+        cards.See(1, false);
+        Check(!cards.Has(1), "until it is an ordinary card again");
+        cards.See(1, true);
+        cards.Forget();
+        cards.See(1, true);
+        Check(!cards.Has(1), "nothing is known from before");
+        Check(MutatorAidPolicy.Homework(1, "快跑").Words.StartsWith("“快跑”") && MutatorAidPolicy.Homework(1, null).Words.StartsWith("1 张牌"), "one, with or without a name");
+        Check(MutatorAidPolicy.Homework(2, "快跑") is { Number: "-2", When: null } two && two.Words.StartsWith("2 张牌"), "two");
     }
 
     private static void Slips()

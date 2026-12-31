@@ -34,7 +34,7 @@ const WORDS: Record<string, Words> = {
   'party-detector': w('知道谁和谁组队', 'know who teamed up', '开黑 双排 一伙 车队'),
   'battle-profile': w('局内看个人主页', 'open player profiles mid-match', '个人主页 主页 加好友 好友 拉黑 黑名单 备注 查战绩 UID'),
   'mission-panel': w('知道任务差多少', 'see how far your missions are', '任务进度 活动任务 极限学院 刷任务 还差几次 奖励 完成没有'),
-  'mutator-aid': w('看清畸变的后果', 'know what a mutator will do', '畸变提醒 词条 强制会费 抢断 晕船 谜之物体 狂风 复制卡牌 竞选募款 选举 海盗王的号令'),
+  'mutator-aid': w('看清畸变的后果', 'know what a mutator will do', '畸变提醒 词条 强制会费 抢断 晕船 谜之物体 狂风 复制卡牌 竞选募款 选举 海盗王的号令 暴雨 神秘宝藏 宝藏桶 意外之财 套利 接力棒 检查作业 临时牌'),
   'skill-choice-showcase': w('看清队友选哪张', 'see what a teammate picks', '三选一 可能性 潜能激发 选牌'),
   'select-map-name': w('知道是哪张地图', 'know which map it is', '什么地图 模式 选人'),
   'player-combat-hud': w('看清角色的血量', 'see everyone’s health', '血条 生命 冷却 攻防 移速 头顶'),

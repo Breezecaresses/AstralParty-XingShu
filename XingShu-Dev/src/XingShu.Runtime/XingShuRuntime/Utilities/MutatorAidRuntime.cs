@@ -62,12 +62,18 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
         }
     }
 
-    // A card in the hand, with its corner.
+    // A card in the hand, with what is on its corner.
     private sealed class Corner
     {
         internal UIHandCard_Button_Card Card;
-        internal readonly MutatorSlipView Slip = new MutatorSlipView();
+        internal readonly List<MutatorSlipView> Slips = new List<MutatorSlipView>(2);
         internal bool Kept;
+
+        internal void Drop()
+        {
+            foreach (MutatorSlipView slip in Slips) slip.Drop();
+            Slips.Clear();
+        }
     }
 
     private static readonly FieldInfo Ways = typeof(RoadLineManager).GetField("_SearchPossiblePaths", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -79,25 +85,33 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
     private readonly RepeatedField<int>[] _terms = new RepeatedField<int>[MutatorAidPolicy.Count];
     private readonly string[] _icons = new string[MutatorAidPolicy.Count];
     private readonly List<PanelBox> _taken = new List<PanelBox>(), _around = new List<PanelBox>();
-    private readonly Spot _fee = new Spot();
+    // In the window of a shop, beside the button that matters there.
+    private readonly Spot _till = new Spot();
     // Those on the board, in this order: a later one makes room for those before it.
     private readonly Spot _hand = new Spot(), _roll = new Spot(), _vote = new Spot();
     private readonly Spot[] _spots;
     private readonly List<Stop> _stops = new List<Stop>();
     private readonly List<Corner> _corners = new List<Corner>();
     private readonly CopyRound _copy = new CopyRound();
+    private readonly TurnedCards _turned = new TurnedCards();
+    private readonly List<BattlePlayerData> _order = new List<BattlePlayerData>(4);
     private readonly MonsterHeadBadgeProvider _badge;
 
     private bool _enabled, _brief, _active, _voteLeft;
     private float _scale, _again, _rollUntil;
-    private int _stopCount, _points, _offered;
+    // _forEffects: how many of the sayings about the hand are about every effect card. After them comes the one about single cards.
+    private int _stopCount, _points, _offered, _forEffects;
     private long _room, _started, _self;
     private BattleLogic _battle;
     private RoomInfo _info;
     private Signal<long, int, int, bool> _throw;
-    private LandShopWindow _shop;
+    // _placed: the one for which the slips have made room.
+    private Window _shop, _placed;
+    private GObject _button;
     // In full and in brief: with the skill ready, and one round before.
     private readonly string[] _bossTexts = new string[4];
+    // By its health, doubled, and one more in brief.
+    private readonly Dictionary<int, string> _barrelTexts = new Dictionary<int, string>();
 
     public MutatorAidRuntime()
     {
@@ -267,7 +281,7 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
             }
             if (!_active || GRoot.inst == null || GRoot.inst.isDisposed) return;
             float scale = _scale * (XingShuMobileUIHelper.IsMobile ? Phone : 1f);
-            PresentFee(scale);
+            PresentTill(scale);
             bool covered = MonsterHeadBadgeHost.BadgesCovered() || Fighting();
             PresentHand(scale, covered);
             PresentVote(scale, covered);
@@ -316,9 +330,9 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
         }
         _active = true;
         Hear(logic.battle.signal?.ThrowDice);
-        LookFee(self);
+        LookTill(self);
         LookHand(logic, self);
-        LookRoll(self);
+        LookRoll(logic, self);
         LookVote();
         LookStops(logic, self);
     }
@@ -344,6 +358,7 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
         }
         // Nobody follows the hand meanwhile.
         if (!_on[(int)MutatorAid.Copy]) _copy.Forget();
+        if (!_on[(int)MutatorAid.Homework]) _turned.Forget();
         return any;
     }
 
@@ -361,32 +376,74 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
         return fight != null && !fight.isEnd || ShownNativeWindows.Find<FightWindow>(SimpleSingletonProvider<UIManager>.inst) != null;
     }
 
-    // ── leaving a shop without a card ──
+    // ── what a shop costs, and what is left ──
 
-    private void LookFee(BattlePlayerData self)
+    private void LookTill(BattlePlayerData self)
     {
-        _fee.Sayings.Clear();
-        _shop = On(MutatorAid.Fee) ? ShownNativeWindows.Find<LandShopWindow>(SimpleSingletonProvider<UIManager>.inst) : null;
-        ShopOffer offer = _shop != null ? OwnShops.Get(ShopKind.Cards) : null;
-        // The window of somebody else's shop is the same one. Then there is no offer for us.
-        if (offer == null || offer.Remote || _battle.curPlayerId != _self || OwnShops.Answered(offer.Sn)) return;
-        int cheapest = offer.Prices.Count == 0 ? NoCards : offer.Cheapest;
-        if (MutatorAidPolicy.Fee(Param(MutatorAid.Fee, 0, -2), self.Property.gold.Value, cheapest, offer.Bought, out MutatorSaying say)) _fee.Sayings.Add(say);
-    }
-
-    private void PresentFee(float scale)
-    {
-        GObject leave = _fee.Sayings.Count > 0 && _shop != null && !_shop.isDisposed && _shop.isShowing ? (_shop.contentPane as UILandShopWindow)?.btn_Leave : null;
-        if (leave == null || !PanelParts.OnScreen(leave) || NativeHideUiHelper.IsWindowInHideUi(_shop))
+        _till.Sayings.Clear();
+        _shop = null;
+        _button = null;
+        bool fee = On(MutatorAid.Fee), gift = On(MutatorAid.Gift), interest = On(MutatorAid.Interest);
+        if (!fee && !gift && !interest || _battle.curPlayerId != _self) return;
+        UIManager ui = SimpleSingletonProvider<UIManager>.inst;
+        int gold = self.Property.gold.Value;
+        // The bank is opened from the card shop, which goes on behind it.
+        ShopOffer offer = OwnShops.Get(ShopKind.Cards);
+        if (ShownNativeWindows.Find<ATMWindow>(ui) is ATMWindow bank)
         {
-            _fee.Hide();
+            if (!gift || !Open(offer) || offer.GiftFrom < 0) return;
+            if (MutatorAidPolicy.Gift(Param(MutatorAid.Gift, 0, 300), Param(MutatorAid.Gift, 1, 8), out MutatorSaying more)) _till.Sayings.Add(more);
+            At(bank, (bank.contentPane as UIATMWindow)?.btn_ATM);
             return;
         }
-        PanelBox button = Box(leave);
-        _fee.Slips.Write(_fee.Sayings, _shop.sortingOrder + 1, _brief, scale);
+        int owed = 0;
+        if (ShownNativeWindows.Find<LandShopWindow>(ui) is LandShopWindow cards)
+        {
+            // The window of somebody else's shop is the same one. Then there is no offer for us.
+            if (!Open(offer)) return;
+            At(cards, (cards.contentPane as UILandShopWindow)?.btn_Leave);
+            int cheapest = offer.Prices.Count == 0 ? NoCards : offer.Cheapest;
+            if (fee && !offer.Remote && MutatorAidPolicy.Fee(Param(MutatorAid.Fee, 0, -2), gold, cheapest, offer.Bought, out MutatorSaying lost)) _till.Sayings.Add(lost);
+            // Whether or not that is said, it is taken before the end of the turn.
+            if (!offer.Remote && !offer.Bought && _info.RoomTerms.Contains(MutatorAidPolicy.Term(MutatorAid.Fee))) owed = Param(MutatorAid.Fee, 0, -2);
+        }
+        else if (ShownNativeWindows.Find<LandRelicWindow>(ui) is LandRelicWindow chips)
+        {
+            if (!Open(OwnShops.Get(ShopKind.Chips))) return;
+            At(chips, (chips.contentPane as UILandRelicWindow)?.btn_Cancel);
+        }
+        else return;
+        if (interest && MutatorAidPolicy.Interest(gold, Param(MutatorAid.Interest, 0, 100), owed, out MutatorSaying rest)) _till.Sayings.Add(rest);
+    }
+
+    private static bool Open(ShopOffer offer) => offer != null && !OwnShops.Answered(offer.Sn);
+
+    private void At(Window shop, GObject button)
+    {
+        _shop = shop;
+        _button = button;
+    }
+
+    private void PresentTill(float scale)
+    {
+        if (_till.Sayings.Count == 0 || _shop == null || _shop.isDisposed || !_shop.isShowing || _button == null || !_button.touchable ||
+            !PanelParts.OnScreen(_button) || NativeHideUiHelper.IsWindowInHideUi(_shop))
+        {
+            _till.Hide();
+            return;
+        }
+        if (!ReferenceEquals(_shop, _placed)) _till.Aside.Leave();
+        _placed = _shop;
+        PanelBox button = Box(_button);
+        _till.Slips.Write(_till.Sayings, _shop.sortingOrder + 1, _brief, scale);
+        float width = _till.Slips.Width, height = _till.Slips.Height;
+        // In the bank and in the chip shop two round buttons stand side by side. There is room to the right of both, and above them.
+        if (_shop is ATMWindow) Settle(_till, button.Right + 20f * scale, button.MiddleY - height * .5f, 0f, scale);
+        else if (_shop is LandRelicWindow) Settle(_till, Mathf.Max(Margin * 2f, button.MiddleX - width * .5f), button.Y - 16f * scale - height, .5f, scale);
         // In full beside the button. In brief on its left end, where it covers neither a letter of it nor the cards above.
-        float right = _brief ? button.X + 18f : button.X - 12f;
-        Settle(_fee, Mathf.Max(Margin * 2f, right - _fee.Slips.Width), button.MiddleY - _fee.Slips.Height * .5f, 1f, scale);
+        // Two of them, large as they are on a phone, would reach the cards.
+        else Settle(_till, Mathf.Max(Margin * 2f, (_brief ? button.X + 18f : button.X - 12f) - width),
+            Mathf.Max(button.Y + 7f * scale, button.MiddleY - height * .5f), 1f, scale);
     }
 
     // ── playing an effect card ──
@@ -397,17 +454,37 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
     private void LookHand(GameLogicManager logic, BattlePlayerData self)
     {
         _hand.Sayings.Clear();
+        _forEffects = 0;
         List<HandCardData> cards = self.cardContainer?._HandCards;
-        if (!On(MutatorAid.Copy) || cards == null || logic.action == null || logic.action.CardSN == 0L || logic.action.UsableCards == null ||
-            _battle.curPlayerId != _self) return;
+        bool homework = On(MutatorAid.Homework);
+        for (int i = 0; homework && cards != null && i < cards.Count; i++) if (cards[i] != null) _turned.See(cards[i].Guid, cards[i].IsTemp);
+        if (cards == null || !Choosing(logic) || logic.action.UsableCards == null) return;
         _offered = cards.Count;
         // A window for a card, like the one that asks for a target, belongs to a card that has been chosen already.
         if (ShownNativeWindows.Find<CardWindow>(SimpleSingletonProvider<UIManager>.inst) != null) return;
         bool playable = false;
         foreach (HandCardData card in cards)
             if (card != null && logic.action.UsableCards.Contains(card.CardId) && IsEffect(card.CardId)) playable = true;
-        if (playable && _copy.Say(cards.Count, Param(MutatorAid.Copy, 1, 4), Param(MutatorAid.Copy, 4, 5), out MutatorSaying say)) _hand.Sayings.Add(say);
+        if (playable && On(MutatorAid.Rain) && MutatorAidPolicy.Rain(Param(MutatorAid.Rain, 0, 1), Param(MutatorAid.Rain, 1, 1), Body(self), out MutatorSaying rain))
+            _hand.Sayings.Add(rain);
+        if (playable && On(MutatorAid.Copy) && _copy.Say(cards.Count, Param(MutatorAid.Copy, 1, 4), Param(MutatorAid.Copy, 4, 5), out MutatorSaying copy))
+            _hand.Sayings.Add(copy);
+        _forEffects = _hand.Sayings.Count;
+        if (!homework) return;
+        int turned = 0;
+        HandCardData last = null;
+        foreach (HandCardData card in cards)
+        {
+            if (card == null || !_turned.Has(card.Guid)) continue;
+            turned++;
+            last = card;
+        }
+        // In brief it is written on each of them.
+        if (turned > 0) _hand.Sayings.Add(MutatorAidPolicy.Homework(_brief ? 1 : turned, _brief ? null : last.Config?.NameID.GetLocal(UIStringType.Card)));
     }
+
+    // It is our turn, and we may play a card or throw the die.
+    private bool Choosing(GameLogicManager logic) => logic.action != null && logic.action.CardSN != 0L && _battle.curPlayerId == _self;
 
     private void PresentHand(float scale, bool covered)
     {
@@ -432,15 +509,18 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
         Settle(_hand, (GRoot.inst.width - _hand.Slips.Width) * .5f, top - _hand.Slips.Height - 14f, .5f, scale);
     }
 
-    // At the top of every effect card that can be played, inside its frame: the glow of the card and the bookmarks of our own panel are on
-    // the edge. The corner on the left has the kind of the card and how many there are.
+    // At the top of every effect card that can be played and of every card that has become temporary, inside its frame: the glow of the card
+    // and the bookmarks of our own panel are on the edge. The corner on the left has the kind of the card and how many there are.
     private void Corners(GComponent hand, float scale)
     {
         foreach (Corner corner in _corners) corner.Kept = false;
         for (int i = 0; i < hand.numChildren; i++)
         {
-            if (!(hand.GetChildAt(i) is UIHandCard_Button_Card card) || !card.visible || !card.draggable || card.CardData?.Config == null ||
-                card.CardData.Config.CardType != CardType.Effect || card.com_Card == null || card.com_Card.isDisposed) continue;
+            if (!(hand.GetChildAt(i) is UIHandCard_Button_Card card) || !card.visible || card.CardData?.Config == null || card.com_Card == null ||
+                card.com_Card.isDisposed) continue;
+            int from = card.draggable && card.CardData.Config.CardType == CardType.Effect ? 0 : _forEffects;
+            int to = _turned.Has(card.CardData.Guid) ? _hand.Sayings.Count : _forEffects;
+            if (from >= to) continue;
             Corner corner = null;
             foreach (Corner other in _corners) if (ReferenceEquals(other.Card, card)) corner = other;
             if (corner == null) _corners.Add(corner = new Corner { Card = card });
@@ -448,20 +528,28 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
             // The face is larger than what is seen of it, and a raised card is larger again.
             const float seen = .5f;
             float size = scale / seen;
-            corner.Slip.Write(card.com_Card, 40, _hand.Sayings[0], Icon(MutatorAid.Copy), true, size, PlayerPanelRows.Pixel / seen);
-            corner.Slip.Put(card.com_Card.width * .58f - corner.Slip.Width * .5f, 24f);
+            float y = 24f;
+            for (int k = from; k < to; k++)
+            {
+                if (corner.Slips.Count == k - from) corner.Slips.Add(new MutatorSlipView());
+                MutatorSlipView slip = corner.Slips[k - from];
+                slip.Write(card.com_Card, 40, _hand.Sayings[k], Icon(_hand.Sayings[k].Aid), true, size, PlayerPanelRows.Pixel / seen);
+                slip.Put(card.com_Card.width * .58f - slip.Width * .5f, y);
+                y += slip.Tall + 9f * size;
+            }
+            for (int k = to - from; k < corner.Slips.Count; k++) corner.Slips[k].Hide();
         }
         for (int i = _corners.Count - 1; i >= 0; i--)
         {
             if (_corners[i].Kept) continue;
-            _corners[i].Slip.Drop();
+            _corners[i].Drop();
             _corners.RemoveAt(i);
         }
     }
 
     private void DropCorners()
     {
-        foreach (Corner corner in _corners) corner.Slip.Drop();
+        foreach (Corner corner in _corners) corner.Drop();
         _corners.Clear();
     }
 
@@ -469,12 +557,16 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
     private static bool PanelReady(UIHandCardPanel panel) =>
         panel != null && !panel.isDisposed && panel.visible && panel.scaleX > .01f && panel.container_Card != null && !panel.container_Card.isDisposed;
 
-    // ── after the die ──
+    // ── before and after the die ──
 
-    private void LookRoll(BattlePlayerData self)
+    private void LookRoll(GameLogicManager logic, BattlePlayerData self)
     {
         _roll.Sayings.Clear();
-        if (_points <= 0) return;
+        if (_points <= 0)
+        {
+            if (On(MutatorAid.Baton) && Choosing(logic)) LookBaton(self);
+            return;
+        }
         bool walks = self.CharacterInst != null && self.CharacterInst.canStep > 0;
         if (_battle.curPlayerId != _self || !walks && Time.unscaledTime > _rollUntil)
         {
@@ -484,6 +576,26 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
         if (On(MutatorAid.Wind) && MutatorAidPolicy.Wind(_points, Param(MutatorAid.Wind, 1, 10), Param(MutatorAid.Wind, 2, -1),
             self.player.GetBattleActiveSkillId() > 0, out MutatorSaying wind)) _roll.Sayings.Add(wind);
         if (On(MutatorAid.Seasick) && MutatorAidPolicy.Seasick(_points, Param(MutatorAid.Seasick, 0, 8), out MutatorSaying sick)) _roll.Sayings.Add(sick);
+    }
+
+    // The players move in the order of their ChangeSlot, which can change during a match.
+    private void LookBaton(BattlePlayerData self)
+    {
+        _order.Clear();
+        foreach (BattlePlayerData player in _battle.PlayerDatas)
+            if (player?.player != null && player.characterType == CharacterType.Hero) _order.Add(player);
+        _order.Sort((a, b) => a.player.ChangeSlot.CompareTo(b.player.ChangeSlot));
+        for (int i = 0; i < _order.Count && _order.Count > 1; i++)
+        {
+            BattlePlayerData holder = _order[i], next = _order[(i + 1) % _order.Count];
+            if (holder.buffContainer?.Contain(MutatorAidPolicy.BatonState) != true) continue;
+            bool mine = holder.player.Id == _self, toMe = next.player.Id == _self;
+            if (mine || toMe)
+                _roll.Sayings.Add(MutatorAidPolicy.Baton(toMe ? null : MatchPort.GameTextResolver.GetHeroName(next.player.characterConfig?.Id ?? 0),
+                    next.Property?.HP != null && next.Property.HP.Value > 0, Param(MutatorAid.Baton, 0, 2)));
+            break;
+        }
+        _order.Clear();
     }
 
     // Where the button for the die is, at the right: that is where the player has just pressed.
@@ -555,10 +667,10 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
             spot.Next = Time.unscaledTime + BetweenLooks;
             LookAround(spot);
             float rim = 7f * scale;
-            // In the shop the players on the left are hidden, and higher up are the cards.
-            bool shop = ReferenceEquals(spot, _fee);
+            // In a shop the players on the left are hidden. In that for cards, they are higher up.
+            bool shop = ReferenceEquals(spot, _till);
             spot.Aside.Choose(new PanelBox(x - rim, y - rim, spot.Slips.Width + 2f * rim, spot.Slips.Height + 2f * rim), _around,
-                shop ? Margin * 2f : TeamPickLook.RowsRight + TeamPickLook.FromHand, GRoot.inst.width, shop, Time.unscaledTime);
+                shop ? Margin * 2f : TeamPickLook.RowsRight + TeamPickLook.FromHand, GRoot.inst.width, shop && _shop is LandShopWindow, Time.unscaledTime);
         }
         spot.Aside.Move(Time.unscaledDeltaTime);
         spot.Slips.Put(x + spot.Aside.X, y + spot.Aside.Y, lean, scale);
@@ -572,7 +684,22 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
         RightEdge.Lists(_around);
         VoiceSubtitle.VoiceSubtitleRuntime.Occupied(_around);
         // The window of the shop hides the rest.
-        if (ReferenceEquals(spot, _fee)) return;
+        if (ReferenceEquals(spot, _till))
+        {
+            // The buttons beside which it is. In the shop for cards it may lie on the end of one.
+            if (_shop is ATMWindow bank && bank.contentPane is UIATMWindow account)
+            {
+                Block(account.btn_ATM, _around);
+                Block(account.btn_Leave, _around);
+                Block(account.txt_Token, _around);
+            }
+            else if (_shop is LandRelicWindow relics && relics.contentPane is UILandRelicWindow chips)
+            {
+                Block(chips.btn_Cancel, _around);
+                Block(chips.btn_Sure, _around);
+            }
+            return;
+        }
         RightEdge.Statistics(_around);
         RightEdge.Table(_around);
         RightEdge.Clues(_around);
@@ -773,15 +900,24 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
         return new PanelBox(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Abs(b.x - a.x), Mathf.Abs(b.y - a.y));
     }
 
-    // ── the plate of the boss ──
+    // ── the plates of the boss and of the treasure ──
 
     private string Badge(BattlePlayerData monster)
     {
-        if (!_active || !On(MutatorAid.Boss) || monster?.player?.characterConfig == null || monster.player.characterConfig.MonsterType != MonsterType.Boss) return null;
+        if (!_active || monster?.player?.characterConfig == null) return null;
+        if (monster.player.characterConfig.Id == MonsterHitRules.TreasureBarrel) return On(MutatorAid.Barrel) ? Barrel(monster.Property?.HP?.Value ?? 0) : null;
+        if (!On(MutatorAid.Boss) || monster.player.characterConfig.MonsterType != MonsterType.Boss) return null;
         int rounds = MonsterCooldownRuntime.UntilSkill(monster);
         if (rounds < 0 || rounds > 1) return null;
         int which = (_brief ? 2 : 0) + rounds;
         return _bossTexts[which] ??= MutatorAidPolicy.Boss(rounds, Param(MutatorAid.Boss, 2, 3), _brief);
+    }
+
+    private string Barrel(int health)
+    {
+        int key = health * 2 + (_brief ? 1 : 0);
+        if (!_barrelTexts.TryGetValue(key, out string text)) _barrelTexts[key] = text = MutatorAidPolicy.Barrel(health, _brief);
+        return text;
     }
 
     // ── the end ──
@@ -793,6 +929,7 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
         Hear(null);
         // The first round can have begun while the match was still loading.
         if (_self != 0L) _copy.Forget();
+        _turned.Forget();
         _room = _started = _self = 0L;
         _points = _offered = 0;
         _battle = null;
@@ -803,9 +940,10 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
     private void Drop()
     {
         _active = false;
-        _shop = null;
-        _stopCount = 0;
-        _fee.Drop();
+        _shop = _placed = null;
+        _button = null;
+        _stopCount = _forEffects = 0;
+        _till.Drop();
         foreach (Spot spot in _spots) spot.Drop();
         foreach (Stop stop in _stops) stop.Slips.Drop();
         _stops.Clear();

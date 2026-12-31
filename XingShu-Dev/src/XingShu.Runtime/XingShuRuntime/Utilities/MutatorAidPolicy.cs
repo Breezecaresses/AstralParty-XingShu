@@ -1,9 +1,10 @@
 using System;
+using System.Collections.Generic;
 
 namespace XingShuRuntime.Utilities;
 
 /// <summary>The mutators of a match that have something to say while the player decides, in the order of the settings.</summary>
-internal enum MutatorAid { Fee, Steal, Seasick, Wind, Copy, Vote, Boss }
+internal enum MutatorAid { Fee, Steal, Seasick, Wind, Copy, Vote, Boss, Rain, Barrel, Gift, Interest, Baton, Homework }
 
 internal enum SlipSign { None, Coin, Heart, Oddity, Clock, Card, Skull }
 
@@ -73,12 +74,16 @@ internal struct MutatorHurt
 /// </summary>
 internal static class MutatorAidPolicy
 {
-    internal const int Count = 7;
+    internal const int Count = 13;
     // Of the game, in the order of MutatorAid.
-    private static readonly int[] Terms = { 60253, 60158, 60014, 60006, 60155, 60203, 60015 };
+    private static readonly int[] Terms = { 60253, 60158, 60014, 60006, 60155, 60203, 60015, 60007, 60008, 60154, 60156, 60157, 60251 };
     // The trap that seasick players leave behind.
     internal const int Oddity = 2005;
     internal const int ShieldParty = 1021, SweetParty = 1022;
+    // The state of whoever has the baton.
+    internal const int BatonState = 6015702;
+    // With more health than this, one point less in the rain is not worth a word on every turn.
+    internal const int LowHealth = 3;
 
     internal static int Term(MutatorAid aid) => Terms[(int)aid];
 
@@ -171,6 +176,69 @@ internal static class MutatorAidPolicy
         return votes > 0 && each > 0;
     }
 
+    // It hurts with every effect card. Only said while that matters. The card itself may heal or shield first, so a fall is never certain.
+    internal static bool Rain(int each, int attack, in MutatorHurt body, out MutatorSaying say)
+    {
+        int damage = body.Of(each, true);
+        if (body.Kills(damage))
+        {
+            say = Fatal(MutatorAid.Rain, "用效果牌会受伤", false);
+            return true;
+        }
+        say = new MutatorSaying
+        {
+            Aid = MutatorAid.Rain, Words = "用效果牌攻击 +" + attack + "，但会受伤", Number = "-" + damage, Sign = SlipSign.Heart, Tone = SlipTone.Warn
+        };
+        return damage > 0 && body.Health > 0 && body.Health <= LowHealth;
+    }
+
+    // It never loses more than one health at a time, so its health is how often it has to be hit.
+    internal static string Barrel(int health, bool brief) =>
+        health <= 0 ? null : brief ? "再打中 " + health + " 次得筹码" : "再打中 " + health + " 次击倒，谁击倒谁得筹码";
+
+    // chance: in a thousand.
+    internal static bool Gift(int chance, int gold, out MutatorSaying say)
+    {
+        string often = chance / 10 + "%";
+        say = new MutatorSaying
+        {
+            Aid = MutatorAid.Gift, Words = "转账后有 " + often + " 机会多得", When = often, Number = "+" + gold, Sign = SlipSign.Coin, Tone = SlipTone.Good
+        };
+        return chance > 0 && gold > 0;
+    }
+
+    // share: in a thousand. fee: what leaving this shop without a card costs before that.
+    internal static bool Interest(int gold, int share, int fee, out MutatorSaying say)
+    {
+        fee = Math.Min(Math.Abs(fee), gold);
+        int more = (int)((long)(gold - fee) * share / 1000);
+        say = new MutatorSaying
+        {
+            Aid = MutatorAid.Interest, Words = fee > 0 ? "付完会费，回合结束时" : "按现在的星币，回合结束时", When = "回合末", Number = "+" + more,
+            Sign = SlipSign.Coin, Tone = SlipTone.Good
+        };
+        return more > 0;
+    }
+
+    // to: the name of the next one, or null when that is the player. up: the next one is not knocked down. The game does not say whether
+    // it goes to somebody who is.
+    internal static MutatorSaying Baton(string to, bool up, int each)
+    {
+        string gives = up ? "传给" : "可能传给";
+        return new MutatorSaying
+        {
+            Aid = MutatorAid.Baton, When = "下轮", Tail = (to ?? "你") + (up ? "" : "?"), Tone = to == null ? SlipTone.Good : SlipTone.Paper,
+            Words = to == null ? "这轮结束后接力棒" + gives + "你，攻防移速 +" + each : "接力棒在你手上，这轮结束后" + gives + to
+        };
+    }
+
+    // name: of the card, while it is only one. In brief it is on the card itself, of which the next one may cover the right half.
+    internal static MutatorSaying Homework(int cards, string name) => new MutatorSaying
+    {
+        Aid = MutatorAid.Homework, Words = (cards == 1 && !string.IsNullOrEmpty(name) ? "“" + name + "”" : cards + " 张牌") + "变成了临时牌，本回合不用会丢掉",
+        Number = "-" + cards, Sign = SlipSign.Card, Tone = SlipTone.Warn
+    };
+
     // rounds: until the skill of the boss, or below zero while nobody knows.
     internal static string Boss(int rounds, int heal, bool brief) =>
         rounds < 0 || rounds > 1 || heal <= 0 ? null
@@ -230,4 +298,26 @@ internal sealed class CopyRound
         }
         return false;
     }
+}
+
+/// <summary>Which cards in the hand have become temporary there. Those that were temporary when they came are no news.</summary>
+internal sealed class TurnedCards
+{
+    private readonly Dictionary<int, bool> _temporary = new Dictionary<int, bool>();
+    private readonly HashSet<int> _turned = new HashSet<int>();
+
+    internal void Forget()
+    {
+        _temporary.Clear();
+        _turned.Clear();
+    }
+
+    internal void See(int card, bool temporary)
+    {
+        if (!temporary) _turned.Remove(card);
+        else if (_temporary.TryGetValue(card, out bool before) && !before) _turned.Add(card);
+        _temporary[card] = temporary;
+    }
+
+    internal bool Has(int card) => _turned.Contains(card);
 }
