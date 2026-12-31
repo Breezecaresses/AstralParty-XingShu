@@ -42,7 +42,7 @@ internal static class SkipAnimationTests
 
     private static readonly SkipWait SkillMotion = new SkipWait(SkipPart.Skill, SkipWaitKind.Motion);
     private static readonly SkipWait SkillReading = new SkipWait(SkipPart.Skill, SkipWaitKind.Reading);
-    private static readonly SkipWait CardFace = new SkipWait(SkipPart.Skill, SkipWaitKind.CardFace);
+    private static readonly SkipWait CardFace = new SkipWait(SkipPart.PlayedCard, SkipWaitKind.CardFace);
     private static readonly SkipWait BattleMotion = new SkipWait(SkipPart.Battle, SkipWaitKind.Motion);
     private static readonly SkipWait BattleReading = new SkipWait(SkipPart.Battle, SkipWaitKind.Reading);
     private static readonly SkipWait DiceMotion = new SkipWait(SkipPart.DiceMove, SkipWaitKind.Motion);
@@ -61,8 +61,14 @@ internal static class SkipAnimationTests
         TestDelayScalingAndFloor();
         TestVideosHitStopTimelineAndCamera();
         TestGranularToggles();
+        TestEachPartIsSeparate();
+        TestOldSwitchesCarryOver();
+        TestInstantEntrances();
+        TestMonsterEntrancesAlone();
+        TestCardsPassBy();
         TestSpectateReplayAndPreserveOwnBattle();
         TestReadableHolds();
+        TestTogetherWithTheSpeedUp();
         TestLongOnlyIsNeverFasterThanFast();
         TestOpeningSettlementAndGuide();
         TestInstantJumpsToEnd();
@@ -87,9 +93,26 @@ internal static class SkipAnimationTests
         CheckClose(SkipAnimationPolicy.SanitizeSpeed(-3f), 1f, "negative speed sanitized to 1");
         CheckClose(SkipAnimationPolicy.SanitizeSpeed(2.5f), 2.5f, "valid speed preserved");
 
-        Check(SkipAnimationPolicy.ModeLabel(SkipAnimationMode.Fast) == "疾速跳过", "Fast label");
-        Check(SkipAnimationPolicy.ModeLabel(SkipAnimationMode.Instant) == "极致秒过", "Instant label");
-        Check(SkipAnimationPolicy.ModeLabel(SkipAnimationMode.LongOnly) == "仅跳过长演出", "LongOnly label");
+        Check(SkipAnimationPolicy.ModeLabel(SkipAnimationMode.Fast) == "全部快进", "Fast label");
+        Check(SkipAnimationPolicy.ModeLabel(SkipAnimationMode.Instant) == "直接跳过", "Instant label");
+        Check(SkipAnimationPolicy.ModeLabel(SkipAnimationMode.LongOnly) == "只快进长的", "LongOnly label");
+
+        // The settings page says that more is skipped the further to the right.
+        SkipAnimationMode[] order = SkipAnimationPolicy.ModesByStrength;
+        Check(order.Length == 3 && Array.IndexOf(order, SkipAnimationMode.Fast) == 1, "Every mode is on the page, the usual one in the middle");
+        SkipAnimationContext board = ReadyBattle();
+        for (int i = 1; i < order.Length; i++)
+        {
+            SkipAnimationConfig less = SkipAnimationConfig.Defaults, more = SkipAnimationConfig.Defaults;
+            less.Mode = order[i - 1];
+            more.Mode = order[i];
+            foreach (int ms in new[] { 200, 700, 1500, 3000 })
+            {
+                Check(Delay(ms, SkillMotion, more, board) <= Delay(ms, SkillMotion, less, board), $"{more.Mode} skips more than {less.Mode} at {ms}ms");
+            }
+            Check(SkipAnimationPolicy.ResolveRoleSpeed(1f, in more, in board) > SkipAnimationPolicy.ResolveRoleSpeed(1f, in less, in board), $"{more.Mode} walks faster than {less.Mode}");
+            Check(SkipAnimationPolicy.ResolveDiceSpeed(1f, in more, in board) > SkipAnimationPolicy.ResolveDiceSpeed(1f, in less, in board), $"{more.Mode} throws faster than {less.Mode}");
+        }
     }
 
     private static void TestSafetyGuards()
@@ -241,45 +264,170 @@ internal static class SkipAnimationTests
         SkipAnimationContext fightCtx = ReadyBattle(inBattleShow: true);
         SkipAnimationContext bannerCtx = ReadyBattle();
 
-        // Turn off SkipBattleCutscene only
+        // Turn off Battle only
         SkipAnimationConfig noBattle = SkipAnimationConfig.Defaults;
-        noBattle.SkipBattleCutscene = false;
-        CheckClose(SkipAnimationPolicy.ResolveRoleSpeed(1f, in noBattle, in fightCtx), 1f, "Battle role speed untouched when SkipBattleCutscene=false");
-        Check(Delay(1200, BattleMotion, noBattle, fightCtx) == 1200, "Battle delay untouched when SkipBattleCutscene=false");
-        Check(!SkipAnimationPolicy.ShouldSkipFullScreenVideo(in noBattle, in fightCtx), "Full-screen video untouched when SkipBattleCutscene=false");
-        Check(!SkipAnimationPolicy.ShouldSkipBattleVideo(in noBattle, in fightCtx), "Battle video untouched when SkipBattleCutscene=false");
-        Check(!SkipAnimationPolicy.ShouldSkipBattleHitStop(in noBattle, in fightCtx), "Hit-stop untouched when SkipBattleCutscene=false");
-        CheckClose(SkipAnimationPolicy.ResolveBattleTimelineSpeed(in noBattle, in fightCtx), 0f, "Timeline speed 0 when SkipBattleCutscene=false");
+        noBattle.Set(SkipPart.Battle, false);
+        CheckClose(SkipAnimationPolicy.ResolveRoleSpeed(1f, in noBattle, in fightCtx), 1f, "Battle role speed untouched when Battle=false");
+        Check(Delay(1200, BattleMotion, noBattle, fightCtx) == 1200, "Battle delay untouched when Battle=false");
+        Check(SkipAnimationPolicy.ShouldSkipFullScreenVideo(in noBattle, in fightCtx), "The boss video has its own switch");
+        SkipAnimationConfig noBoss = SkipAnimationConfig.Defaults;
+        noBoss.Set(SkipPart.BossVideo, false);
+        Check(!SkipAnimationPolicy.ShouldSkipFullScreenVideo(in noBoss, in fightCtx), "Full-screen video untouched when BossVideo=false");
+        Check(SkipAnimationPolicy.ShouldSkipBattleVideo(in noBoss, in fightCtx), "The ultimates do not follow the boss video");
+        Check(!SkipAnimationPolicy.ShouldSkipBattleVideo(in noBattle, in fightCtx), "Battle video untouched when Battle=false");
+        Check(!SkipAnimationPolicy.ShouldSkipBattleHitStop(in noBattle, in fightCtx), "Hit-stop untouched when Battle=false");
+        CheckClose(SkipAnimationPolicy.ResolveBattleTimelineSpeed(in noBattle, in fightCtx), 0f, "Timeline speed 0 when Battle=false");
         // Board skills/dice still active
         CheckClose(SkipAnimationPolicy.ResolveDiceSpeed(1f, in noBattle, in boardCtx), 8f, "Dice speed still active");
         Check(Delay(1200, SkillMotion, noBattle, boardCtx) == 150, "Board skill delay still active");
 
-        // Turn off SkipDiceAndMove only
+        // Turn off DiceMove only
         SkipAnimationConfig noDice = SkipAnimationConfig.Defaults;
-        noDice.SkipDiceAndMove = false;
-        CheckClose(SkipAnimationPolicy.ResolveRoleSpeed(1f, in noDice, in boardCtx), 1f, "Board walk speed untouched when SkipDiceAndMove=false");
-        CheckClose(SkipAnimationPolicy.ResolveDiceSpeed(1f, in noDice, in boardCtx), 1f, "Dice speed untouched when SkipDiceAndMove=false");
-        CheckClose(SkipAnimationPolicy.ResolveRoleSpeed(1f, in noDice, in fightCtx), 10f, "Battle role speed still active when SkipDiceAndMove=false");
+        noDice.Set(SkipPart.DiceMove, false);
+        CheckClose(SkipAnimationPolicy.ResolveRoleSpeed(1f, in noDice, in boardCtx), 1f, "Board walk speed untouched when DiceMove=false");
+        CheckClose(SkipAnimationPolicy.ResolveDiceSpeed(1f, in noDice, in boardCtx), 1f, "Dice speed untouched when DiceMove=false");
+        CheckClose(SkipAnimationPolicy.ResolveRoleSpeed(1f, in noDice, in fightCtx), 10f, "Battle role speed still active when DiceMove=false");
 
-        // Turn off SkipSkillPerform, keep SkipBanners ON
+        // Turn off Skill, keep Banner ON
         SkipAnimationConfig bannersOnly = SkipAnimationConfig.Defaults;
-        bannersOnly.SkipSkillPerform = false;
-        bannersOnly.SkipBanners = true;
-        CheckClose(SkipAnimationPolicy.ResolvePerformSpeed(1f, in bannersOnly, in boardCtx), 1f, "Perform speed untouched when SkipSkillPerform=false");
-        Check(Delay(400, SkillMotion, bannersOnly, boardCtx) == 400, "Short board skill wait untouched when SkipSkillPerform=false");
+        bannersOnly.Set(SkipPart.Skill, false);
+        bannersOnly.Set(SkipPart.Banner, true);
+        CheckClose(SkipAnimationPolicy.ResolvePerformSpeed(1f, in bannersOnly, in boardCtx), 1f, "Perform speed untouched when Skill=false");
+        Check(Delay(400, SkillMotion, bannersOnly, boardCtx) == 400, "Short board skill wait untouched when Skill=false");
         Check(Delay(1200, SkillMotion, bannersOnly, boardCtx) == 1200, "Long skill wait untouched too: the banner switch only covers banners");
         Check(Delay(400, BannerReading, bannersOnly, bannerCtx) == 400, "A 400ms banner is already at the readable minimum");
 
-        // Turn off BOTH SkipSkillPerform and SkipBanners
+        // Turn off BOTH Skill and Banner
         SkipAnimationConfig noSkillNoBanner = bannersOnly;
-        noSkillNoBanner.SkipBanners = false;
+        noSkillNoBanner.Set(SkipPart.Banner, false);
         Check(Delay(1500, SkillMotion, noSkillNoBanner, boardCtx) == 1500, "Board delay untouched when both skill & banner OFF");
         Check(Delay(1500, BannerReading, noSkillNoBanner, bannerCtx) == 1500, "Banner delay untouched when both skill & banner OFF");
 
-        // Turn off SkipCameraBlend
+        // Turn off Camera
         SkipAnimationConfig noCam = SkipAnimationConfig.Defaults;
-        noCam.SkipCameraBlend = false;
-        CheckClose(SkipAnimationPolicy.ResolveCameraBlendTime(0.5f, in noCam, in boardCtx), 0.5f, "Camera blend untouched when SkipCameraBlend=false");
+        noCam.Set(SkipPart.Camera, false);
+        CheckClose(SkipAnimationPolicy.ResolveCameraBlendTime(0.5f, in noCam, in boardCtx), 0.5f, "Camera blend untouched when Camera=false");
+    }
+
+    private static void TestEachPartIsSeparate()
+    {
+        SkipAnimationContext board = ReadyBattle();
+        SkipAnimationConfig all = SkipAnimationConfig.Defaults;
+        for (int i = 0; i < (int)SkipPart.Count; i++)
+        {
+            SkipPart part = (SkipPart)i;
+            Check(all.Skips(part), part + " is skipped by default");
+            SkipAnimationConfig cfg = all;
+            cfg.Set(part, false);
+            for (int j = 0; j < (int)SkipPart.Count; j++)
+            {
+                SkipPart other = (SkipPart)j;
+                Check(cfg.Skips(other) == (other != part), $"Keeping {part} leaves {other} alone");
+                float rate = SkipAnimationPolicy.ResolveTransitionRate(other, in cfg, in board);
+                Check(rate > 1f == (other != part), $"Transitions of {other} while {part} is kept");
+            }
+            cfg.Set(part, true);
+            Check(cfg.Kept == 0, part + " can be skipped again");
+        }
+    }
+
+    private static void TestOldSwitchesCarryOver()
+    {
+        Check(SkipAnimationPolicy.KeptFromGroups(true, true, true, true, true) == 0, "All five on: everything is skipped");
+        SkipAnimationConfig none = SkipAnimationConfig.Defaults;
+        none.Kept = SkipAnimationPolicy.KeptFromGroups(false, false, false, false, false);
+        for (int i = 0; i < (int)SkipPart.Count; i++) Check(!none.Skips((SkipPart)i), (SkipPart)i + " was covered by one of the five");
+
+        void Group(int kept, params SkipPart[] parts)
+        {
+            SkipAnimationConfig cfg = SkipAnimationConfig.Defaults;
+            cfg.Kept = kept;
+            for (int i = 0; i < (int)SkipPart.Count; i++)
+            {
+                Check(cfg.Skips((SkipPart)i) == (Array.IndexOf(parts, (SkipPart)i) < 0), $"{(SkipPart)i} follows the switch it used to have ({parts[0]})");
+            }
+        }
+        Group(SkipAnimationPolicy.KeptFromGroups(false, true, true, true, true), SkipPart.Battle, SkipPart.BattleIntro, SkipPart.BattleEnding, SkipPart.BossVideo);
+        Group(SkipAnimationPolicy.KeptFromGroups(true, false, true, true, true), SkipPart.Skill, SkipPart.Opening, SkipPart.OpeningVideo, SkipPart.MonsterShow, SkipPart.SkillVideo, SkipPart.PlayedCard);
+        Group(SkipAnimationPolicy.KeptFromGroups(true, true, false, true, true), SkipPart.DiceMove);
+        Group(SkipAnimationPolicy.KeptFromGroups(true, true, true, false, true), SkipPart.Camera);
+        Group(SkipAnimationPolicy.KeptFromGroups(true, true, true, true, false), SkipPart.Banner, SkipPart.StarUp, SkipPart.Victory);
+    }
+
+    private static void TestInstantEntrances()
+    {
+        SkipAnimationConfig cfg = SkipAnimationConfig.Defaults;
+        cfg.Mode = SkipAnimationMode.Instant;
+        SkipAnimationContext loading = ReadyBattle();
+        loading.BattleClientReady = false;
+        loading.LoadingShowing = true;
+        SkipAnimationContext board = ReadyBattle();
+        Check(SkipAnimationPolicy.ResolveInstantEntrances(in cfg, in loading) == SkipPart.Opening, "Ready before the first player comes in");
+        Check(SkipAnimationPolicy.ResolveInstantEntrances(in cfg, in board) == SkipPart.MonsterShow, "Monsters from then on");
+
+        SkipAnimationConfig fast = cfg;
+        fast.Mode = SkipAnimationMode.Fast;
+        Check(SkipAnimationPolicy.ResolveInstantEntrances(in fast, in board) == null, "Only in the mode that goes straight to the end");
+        SkipAnimationConfig off = cfg;
+        off.Enabled = false;
+        Check(SkipAnimationPolicy.ResolveInstantEntrances(in off, in board) == null, "Not while the feature is off");
+        SkipAnimationConfig noMonster = cfg;
+        noMonster.Set(SkipPart.MonsterShow, false);
+        Check(SkipAnimationPolicy.ResolveInstantEntrances(in noMonster, in board) == null, "Monsters follow their switch");
+        Check(SkipAnimationPolicy.ResolveInstantEntrances(in noMonster, in loading) == SkipPart.Opening, "Players do not follow that of the monsters");
+        SkipAnimationConfig noOpening = cfg;
+        noOpening.Set(SkipPart.Opening, false);
+        Check(SkipAnimationPolicy.ResolveInstantEntrances(in noOpening, in loading) == null, "Players follow their switch");
+
+        SkipAnimationContext lobby = board;
+        lobby.InBattleScene = false;
+        Check(SkipAnimationPolicy.ResolveInstantEntrances(in cfg, in lobby) == null, "Put back outside a match");
+        SkipAnimationContext guide = board;
+        guide.Guided = true;
+        Check(SkipAnimationPolicy.ResolveInstantEntrances(in cfg, in guide) == null, "Guide maps keep theirs");
+        SkipAnimationContext replay = board;
+        replay.IsReplay = true;
+        Check(SkipAnimationPolicy.ResolveInstantEntrances(in cfg, in replay) == SkipPart.MonsterShow, "Also in replays");
+        cfg.SkipInSpectateOrReplay = false;
+        Check(SkipAnimationPolicy.ResolveInstantEntrances(in cfg, in replay) == null, "Unless replays are left alone");
+    }
+
+    private static void TestMonsterEntrancesAlone()
+    {
+        SkipAnimationContext board = ReadyBattle();
+        SkipAnimationConfig noMonster = SkipAnimationConfig.Defaults;
+        noMonster.Set(SkipPart.MonsterShow, false);
+        CheckClose(SkipAnimationPolicy.ResolvePerformSpeed(1f, in noMonster, in board, true), 1f, "A monster comes in at its own pace");
+        CheckClose(SkipAnimationPolicy.ResolveEffectSpeed(1f, in noMonster, in board, true), 1f, "So do its effects");
+        CheckClose(SkipAnimationPolicy.ResolvePerformSpeed(1f, in noMonster, in board), 12f, "Skills are still sped up");
+        SkipAnimationConfig noSkill = SkipAnimationConfig.Defaults;
+        noSkill.Set(SkipPart.Skill, false);
+        CheckClose(SkipAnimationPolicy.ResolvePerformSpeed(1f, in noSkill, in board, true), 12f, "Monsters do not follow the skill switch");
+        SkipAnimationContext opening = board;
+        opening.BattleClientReady = false;
+        opening.OpeningShow = true;
+        CheckClose(SkipAnimationPolicy.ResolvePerformSpeed(1f, in noSkill, in opening), 12f, "Neither do the players at the start");
+        SkipAnimationConfig noOpening = SkipAnimationConfig.Defaults;
+        noOpening.Set(SkipPart.Opening, false);
+        CheckClose(SkipAnimationPolicy.ResolvePerformSpeed(1f, in noOpening, in opening), 1f, "Players follow their own switch");
+        CheckClose(SkipAnimationPolicy.ResolveEffectSpeed(1f, in noOpening, in opening), 1f, "So do their effects");
+    }
+
+    private static void TestCardsPassBy()
+    {
+        SkipAnimationContext board = ReadyBattle();
+        Check(!SkipAnimationConfig.Defaults.CardsPassBy, "Cards can be read unless the player says otherwise");
+        foreach (SkipAnimationMode mode in new[] { SkipAnimationMode.Fast, SkipAnimationMode.Instant, SkipAnimationMode.LongOnly })
+        {
+            SkipAnimationConfig cfg = SkipAnimationConfig.Defaults;
+            cfg.Mode = mode;
+            int before = Delay(2000, SkillReading, cfg, board);
+            cfg.CardsPassBy = true;
+            Check(Delay(1500, CardFace, cfg, board) == SkipAnimationPolicy.MinSkipDelayMs, $"{mode}: a card does not stop");
+            Check(Delay(2000, SkillReading, cfg, board) == before, $"{mode}: results still do");
+            cfg.Set(SkipPart.PlayedCard, false);
+            Check(Delay(1500, CardFace, cfg, board) == 1500, $"{mode}: only while played cards are skipped at all");
+        }
     }
 
     private static void TestSpectateReplayAndPreserveOwnBattle()
@@ -317,6 +465,53 @@ internal static class SkipAnimationTests
         CheckClose(SkipAnimationPolicy.ResolveDiceSpeed(1f, in preserveOwn, in ownBoard), 8f, "Board dice still skipped when PreserveOwnBattle=true");
     }
 
+    private static void TestTogetherWithTheSpeedUp()
+    {
+        foreach (SkipAnimationMode mode in SkipAnimationPolicy.ModesByStrength)
+        {
+            SkipAnimationConfig cfg = SkipAnimationConfig.Defaults;
+            cfg.Mode = mode;
+            SkipAnimationContext alone = ReadyBattle(), aloneFight = ReadyBattle(inBattleShow: true);
+            float walk = SkipAnimationPolicy.ResolveRoleSpeed(1f, in cfg, in alone), dice = SkipAnimationPolicy.ResolveDiceSpeed(1f, in cfg, in alone);
+            foreach (float clock in new[] { 1.5f, 2f, 3f, 5f, 10f })
+            {
+                SkipAnimationContext both = alone, fight = aloneFight;
+                both.ClockSpeed = fight.ClockSpeed = clock;
+                CheckClose(SkipAnimationPolicy.ResolveRoleSpeed(1f, in cfg, in both) * clock, Math.Max(walk, clock), $"{mode} x{clock}: walking takes the faster one");
+                CheckClose(SkipAnimationPolicy.ResolveDiceSpeed(1f, in cfg, in both) * clock, Math.Max(dice, clock), $"{mode} x{clock}: so do the dice");
+                foreach (int ms in new[] { 500, 1000, 1500, 2000, 3000 })
+                {
+                    foreach (SkipWait wait in new[] { SkillReading, BannerReading, CardFace, BattleReading })
+                    {
+                        bool inFight = wait.Part == SkipPart.Battle;
+                        float seen = Delay(ms, wait, cfg, inFight ? fight : both) / clock;
+                        float wanted = Math.Min(ms / clock, Delay(ms, wait, cfg, inFight ? aloneFight : alone));
+                        Check(Math.Abs(seen - wanted) <= 1f, $"{mode} x{clock}: {wait.Part} {ms}ms is seen for {wanted} (got {seen})");
+                    }
+                }
+            }
+            foreach (float clock in new[] { 0f, .5f, 1f, float.NaN, float.PositiveInfinity, -2f })
+            {
+                SkipAnimationContext slow = alone;
+                slow.ClockSpeed = clock;
+                CheckClose(SkipAnimationPolicy.ResolveRoleSpeed(1f, in cfg, in slow), walk, $"{mode} x{clock}: nothing to make up for");
+                Check(Delay(1500, CardFace, cfg, slow) == Delay(1500, CardFace, cfg, alone), $"{mode} x{clock}: nor for the card");
+            }
+            SkipAnimationConfig passing = cfg;
+            passing.CardsPassBy = true;
+            SkipAnimationContext fast = alone;
+            fast.ClockSpeed = 3f;
+            Check(Delay(1500, CardFace, passing, fast) == SkipAnimationPolicy.MinSkipDelayMs, $"{mode}: cards still pass by when asked to");
+
+            // The page offers a part exactly when its switch makes a difference.
+            SkipAnimationConfig kept = cfg;
+            kept.Set(SkipPart.DiceMove, false);
+            bool differs = SkipAnimationPolicy.ResolveRoleSpeed(1f, in kept, in alone) != walk || SkipAnimationPolicy.ResolveDiceSpeed(1f, in kept, in alone) != dice
+                || Delay(1500, DiceMotion, kept, alone) != Delay(1500, DiceMotion, cfg, alone);
+            Check(SkipAnimationPolicy.HasSay(SkipPart.DiceMove, mode) == differs, $"{mode}: walking and dice are offered when they can be chosen");
+        }
+    }
+
     private static void TestReadableHolds()
     {
         SkipAnimationContext board = ReadyBattle();
@@ -336,7 +531,7 @@ internal static class SkipAnimationTests
             Check(Delay(2000, SkillReading, cfg, board) < 2000, $"{mode}: long results are still shortened");
 
             // The flip takes 0.8 seconds at the original pace and runs inside this wait.
-            float rate = SkipAnimationPolicy.ResolveTransitionRate(SkipPart.Skill, in cfg, in board);
+            float rate = SkipAnimationPolicy.ResolveTransitionRate(SkipPart.PlayedCard, in cfg, in board);
             float face = Delay(1500, CardFace, cfg, board) - 800f / rate;
             Check(face >= (mode == SkipAnimationMode.Instant ? 350 : 650), $"{mode}: the card face is up long enough (got {face})");
 
@@ -350,15 +545,18 @@ internal static class SkipAnimationTests
         Check(Delay(1500, CardFace, fast, board) == 900, "Fast card -> 900ms including the flip");
 
         SkipAnimationConfig noSkill = fast;
-        noSkill.SkipSkillPerform = false;
-        Check(Delay(1500, CardFace, noSkill, board) == 1500, "Card wait follows the skill switch");
+        noSkill.Set(SkipPart.Skill, false);
+        Check(Delay(1500, CardFace, noSkill, board) == 900, "Played cards have their own switch");
+        SkipAnimationConfig noCard = fast;
+        noCard.Set(SkipPart.PlayedCard, false);
+        Check(Delay(1500, CardFace, noCard, board) == 1500, "Card wait follows it");
         Check(Delay(1000, BannerReading, noSkill, board) == 450, "Banner switch works by itself");
         Check(Delay(1000, DiceMotion, noSkill, board) == 125, "Dice switch works by itself");
         SkipAnimationConfig noBanner = fast;
-        noBanner.SkipBanners = false;
+        noBanner.Set(SkipPart.Banner, false);
         Check(Delay(1000, BannerReading, noBanner, board) == 1000, "The skill switch no longer covers banners");
         SkipAnimationConfig noDice = fast;
-        noDice.SkipDiceAndMove = false;
+        noDice.Set(SkipPart.DiceMove, false);
         Check(Delay(1000, DiceMotion, noDice, board) == 1000, "The skill switch no longer covers dice");
         SkipAnimationConfig longOnly = fast;
         longOnly.Mode = SkipAnimationMode.LongOnly;
@@ -404,7 +602,7 @@ internal static class SkipAnimationTests
         CheckClose(SkipAnimationPolicy.ResolvePerformSpeed(1f, in cfg, in opening), 1f, "Loading keeps the original perform speed");
         opening.OpeningShow = true;
         CheckClose(SkipAnimationPolicy.ResolvePerformSpeed(1f, in cfg, in opening), 12f, "Entrances are sped up");
-        CheckClose(SkipAnimationPolicy.ResolveVideoRate(SkipPart.Skill, in cfg, in opening), SkipAnimationPolicy.VideoSpeed, "Entrance video sped up");
+        CheckClose(SkipAnimationPolicy.ResolveVideoRate(SkipPart.OpeningVideo, in cfg, in opening), SkipAnimationPolicy.VideoSpeed, "Entrance video sped up");
         CheckClose(SkipAnimationPolicy.ResolveRoleSpeed(1f, in cfg, in opening), 1f, "Entrance leaves characters alone");
         CheckClose(SkipAnimationPolicy.ResolveTransitionRate(SkipPart.Battle, in cfg, in opening), 1f, "Entrance leaves transitions alone");
         Check(Delay(3000, SkillMotion, cfg, opening) == 3000, "Unknown waits before the match is released are left alone");
@@ -415,15 +613,15 @@ internal static class SkipAnimationTests
         SkipAnimationContext ending = ReadyBattle();
         ending.BattleClientReady = false;
         ending.SettlementShowing = true;
-        CheckClose(SkipAnimationPolicy.ResolveTransitionRate(SkipPart.Banner, in cfg, in ending), 4f, "Victory title is sped up");
+        CheckClose(SkipAnimationPolicy.ResolveTransitionRate(SkipPart.Victory, in cfg, in ending), 4f, "Victory title is sped up");
         CheckClose(SkipAnimationPolicy.ResolveTransitionRate(SkipPart.Skill, in cfg, in ending), 1f, "Only the victory title");
-        SkipAnimationConfig noBanner = cfg;
-        noBanner.SkipBanners = false;
-        CheckClose(SkipAnimationPolicy.ResolveTransitionRate(SkipPart.Banner, in noBanner, in ending), 1f, "Victory title follows the banner switch");
+        SkipAnimationConfig noVictory = cfg;
+        noVictory.Set(SkipPart.Victory, false);
+        CheckClose(SkipAnimationPolicy.ResolveTransitionRate(SkipPart.Victory, in noVictory, in ending), 1f, "Victory title follows its switch");
         SkipAnimationConfig noWatch = cfg;
         noWatch.SkipInSpectateOrReplay = false;
         ending.IsReplay = true;
-        CheckClose(SkipAnimationPolicy.ResolveTransitionRate(SkipPart.Banner, in noWatch, in ending), 1f, "Victory title follows the replay switch");
+        CheckClose(SkipAnimationPolicy.ResolveTransitionRate(SkipPart.Victory, in noWatch, in ending), 1f, "Victory title follows the replay switch");
 
         SkipAnimationContext guide = ReadyBattle();
         guide.Guided = true;
@@ -434,8 +632,8 @@ internal static class SkipAnimationTests
         SkipAnimationConfig own = cfg;
         own.PreserveOwnBattle = true;
         SkipAnimationContext mine = ReadyBattle(inBattleShow: true, isOwnBattle: true);
-        CheckClose(SkipAnimationPolicy.ResolveTransitionRate(SkipPart.Battle, in own, in mine), 1f, "Own battle ending preserved");
-        CheckClose(SkipAnimationPolicy.ResolveVideoRate(SkipPart.Battle, in own, in mine), 1f, "Own battle intro preserved");
+        CheckClose(SkipAnimationPolicy.ResolveTransitionRate(SkipPart.BattleEnding, in own, in mine), 1f, "Own battle ending preserved");
+        CheckClose(SkipAnimationPolicy.ResolveVideoRate(SkipPart.BattleIntro, in own, in mine), 1f, "Own battle intro preserved");
     }
 
     private static void TestInstantJumpsToEnd()

@@ -27,6 +27,8 @@ internal sealed class SkipAnimationWatch
     private const int TipToleranceMs = 40;
     private const int VideoPlaying = 5;
     private const int VideoFinished = 6;
+    private const float VeilSeconds = 0.2f;
+    private const float EntranceSeconds = 5f;
 
     private readonly SkipAnimationGuards _guards;
 
@@ -36,6 +38,9 @@ internal sealed class SkipAnimationWatch
 
     // The game reads its own speed and divides by it right before some waits.
     private int _performReadFrame = -1;
+    private bool _performKept;
+    private bool _performEntering;
+    private float _entranceUntil;
     private int _diceReadFrame = -1;
     private bool _diceBoosted;
 
@@ -53,6 +58,12 @@ internal sealed class SkipAnimationWatch
 
     private HastenRoadManager[] _roads;
 
+    private GObject _veiled;
+    private float _veiledAlpha;
+    private float _veiledUntil;
+    private bool _cardSeen;
+    private readonly Dictionary<long, float> _hiddenSince = new Dictionary<long, float>();
+
     // The battle video we have taken over: its first cue point is done, the rest follows once the stage is set.
     private FightWindow _intro;
     private object _introPlayer;
@@ -65,7 +76,13 @@ internal sealed class SkipAnimationWatch
 
     // ── What is this wait for? ──────────────────────────────────────────────
 
-    internal void NotePerformRead() => _performReadFrame = Time.frameCount;
+    /// <param name="kept">This performance is to be played in full, so its waits stay as they are, however long.</param>
+    internal void NotePerformRead(bool entering, bool kept)
+    {
+        _performReadFrame = Time.frameCount;
+        _performEntering = entering;
+        _performKept = kept;
+    }
 
     internal void NoteDiceRead(bool boosted)
     {
@@ -81,7 +98,12 @@ internal sealed class SkipAnimationWatch
             _diceReadFrame = -1;
             return new SkipWait(SkipPart.DiceMove, _diceBoosted ? SkipWaitKind.Untouched : SkipWaitKind.Motion);
         }
-        if (!isSpan && _performReadFrame == frame && ms <= SkipAnimationPolicy.AlreadyScaledCapMs)
+        // The first of these is as long as the whole entrance, and the match waits for it.
+        if (!isSpan && _performReadFrame == frame && _performEntering)
+        {
+            _entranceUntil = Math.Max(_entranceUntil, Time.time + ms / 1000f);
+        }
+        if (!isSpan && _performReadFrame == frame && (_performKept || ms <= SkipAnimationPolicy.AlreadyScaledCapMs))
         {
             _performReadFrame = -1;
             return new SkipWait(SkipPart.Skill, SkipWaitKind.Untouched);
@@ -119,7 +141,7 @@ internal sealed class SkipAnimationWatch
         if (ms == CardHoldMs && ShownNativeWindows.Find<CardWindow>(ui)?.contentPane is UICardWindow card
             && card.showContent.selectedIndex == 2)
         {
-            return Hold(SkipPart.Skill, SkipItem.PlayedCard, SkipWaitKind.CardFace);
+            return Hold(SkipPart.PlayedCard, SkipItem.PlayedCard, SkipWaitKind.CardFace);
         }
         if (IsRoadTurn(ms) || (ms == ResultHoldMs && IsMinimapFrame()))
         {
@@ -133,7 +155,7 @@ internal sealed class SkipAnimationWatch
 
         if (ms >= ResultHoldMs)
         {
-            if (Shown<UpgradeWindow>(ui)) return Hold(SkipPart.Banner, SkipItem.StarUp);
+            if (Shown<UpgradeWindow>(ui)) return Hold(SkipPart.StarUp, SkipItem.StarUp);
             if (Shown<LuckyStarMissionWindow>(ui) || Shown<RoomTermsWindow>(ui) || Shown<BattleHintWindow>(ui))
             {
                 return new SkipWait(SkipPart.Banner, SkipWaitKind.Reading);
@@ -258,6 +280,31 @@ internal sealed class SkipAnimationWatch
         return false;
     }
 
+    /// <summary>
+    /// Whether a monster is about to come in. It stands on the board out of sight until its entrance shows it, and the
+    /// game reads the speed for the whole entrance before that. Some are kept out of sight on purpose, so one that stays
+    /// like that no longer counts.
+    /// </summary>
+    internal bool MonsterEntering()
+    {
+        List<BattlePlayerData> players = SimpleSingletonProvider<GameLogicManager>.inst?.battle?.PlayerDatas;
+        if (players == null) return false;
+        // Once it is in sight, the rest of its entrance still belongs to it.
+        if (Time.time < _entranceUntil) return true;
+        float now = Time.unscaledTime;
+        for (int i = players.Count - 1; i >= 0; i--)
+        {
+            BattlePlayerData data = players[i];
+            if (data == null || data.characterType != CharacterType.Monster || data.CharacterInst == null) continue;
+            CharacterAnimator animator = data.CharacterInst.characterAnimator;
+            if (animator == null || !Mathf.Approximately(animator.transform.localScale.x, 0f) || data.Property.HP.Value <= 0) continue;
+            long id = data.player.Id;
+            if (!_hiddenSince.TryGetValue(id, out float since)) _hiddenSince[id] = since = now;
+            if (now - since < EntranceSeconds) return true;
+        }
+        return false;
+    }
+
     /// <summary>The arrows on a speed road turn round at their own pace before the character sets off.</summary>
     private bool IsRoadTurn(int ms)
     {
@@ -322,7 +369,10 @@ internal sealed class SkipAnimationWatch
     {
         float battle = SkipAnimationPolicy.ResolveTransitionRate(SkipPart.Battle, in cfg, in ctx);
         float skill = SkipAnimationPolicy.ResolveTransitionRate(SkipPart.Skill, in cfg, in ctx);
-        float banner = SkipAnimationPolicy.ResolveTransitionRate(SkipPart.Banner, in cfg, in ctx);
+        float ending = SkipAnimationPolicy.ResolveTransitionRate(SkipPart.BattleEnding, in cfg, in ctx);
+        float played = SkipAnimationPolicy.ResolveTransitionRate(SkipPart.PlayedCard, in cfg, in ctx);
+        float starUp = SkipAnimationPolicy.ResolveTransitionRate(SkipPart.StarUp, in cfg, in ctx);
+        float victory = SkipAnimationPolicy.ResolveTransitionRate(SkipPart.Victory, in cfg, in ctx);
         bool jump = SkipAnimationPolicy.JumpsToEnd(cfg.Mode);
         FightWindow fightWindow = ShownNativeWindows.Find<FightWindow>(ui);
         UIFightWindow fight = fightWindow?.contentPane as UIFightWindow;
@@ -341,7 +391,7 @@ internal sealed class SkipAnimationWatch
                 if (fight != null && fight.step.selectedIndex == 2 && _intro == null)
                 {
                     video = fight.com_Show.loader_Movie;
-                    videoRate = SkipAnimationPolicy.ResolveVideoRate(SkipPart.Battle, in cfg, in ctx);
+                    videoRate = SkipAnimationPolicy.ResolveVideoRate(SkipPart.BattleIntro, in cfg, in ctx);
                     if (jump && videoRate > 1f && TakeOverIntro(fightWindow, video, logic)) video = null;
                 }
             }
@@ -352,7 +402,7 @@ internal sealed class SkipAnimationWatch
         {
             try
             {
-                if (fight != null) Hasten(fight.com_Show.fightOver, battle, jump);
+                if (fight != null) Hasten(fight.com_Show.fightOver, ending, jump);
             }
             catch (Exception ex) { _guards.Trip(SkipItem.BattleEnding, ex); }
         }
@@ -370,14 +420,13 @@ internal sealed class SkipAnimationWatch
         {
             try
             {
-                if (ShownNativeWindows.Find<CardWindow>(ui)?.contentPane is UICardWindow card && card.showContent.selectedIndex == 2)
-                {
-                    SetRate(card.com_CardResult.showCard, skill);
-                    SetRate(card.com_CardResult.showWaitReverse, skill);
-                    SetTween(card.com_CardResult.com_ShowCard, skill);
-                }
+                TickPlayedCard(ShownNativeWindows.Find<CardWindow>(ui)?.contentPane as UICardWindow, played, jump, cfg.CardsPassBy);
             }
-            catch (Exception ex) { _guards.Trip(SkipItem.PlayedCard, ex); }
+            catch (Exception ex)
+            {
+                _guards.Trip(SkipItem.PlayedCard, ex);
+                Unveil();
+            }
         }
 
         if (_guards.Ok(SkipItem.EventResults))
@@ -403,9 +452,9 @@ internal sealed class SkipAnimationWatch
             {
                 if (ShownNativeWindows.Find<UpgradeWindow>(ui)?.contentPane is UIUpgradeWindow upgrade && upgrade.type.selectedIndex == 0)
                 {
-                    Hasten(upgrade.com_PVPLabel.Cut_in_Lv1, banner, jump);
-                    Hasten(upgrade.com_PVPLabel.Cut_in_Lv2, banner, jump);
-                    Hasten(upgrade.com_PVPLabel.Cut_in_Lv3, banner, jump);
+                    Hasten(upgrade.com_PVPLabel.Cut_in_Lv1, starUp, jump);
+                    Hasten(upgrade.com_PVPLabel.Cut_in_Lv2, starUp, jump);
+                    Hasten(upgrade.com_PVPLabel.Cut_in_Lv3, starUp, jump);
                 }
             }
             catch (Exception ex) { _guards.Trip(SkipItem.StarUp, ex); }
@@ -417,7 +466,7 @@ internal sealed class SkipAnimationWatch
             {
                 if (ctx.SettlementShowing && ui.currentPanel is BattleSettlementPanel panel && panel.UIObject != null)
                 {
-                    Hasten(panel.UIObject.com_Victory.Victory_Cut_in, banner, jump);
+                    Hasten(panel.UIObject.com_Victory.Victory_Cut_in, victory, jump);
                 }
             }
             catch (Exception ex) { _guards.Trip(SkipItem.Victory, ex); }
@@ -430,7 +479,7 @@ internal sealed class SkipAnimationWatch
                 if (ctx.OpeningShow)
                 {
                     video = logic?.battle?.battleInfo?.UIObject?.graph_ShowTime;
-                    videoRate = SkipAnimationPolicy.ResolveVideoRate(SkipPart.Skill, in cfg, in ctx);
+                    videoRate = SkipAnimationPolicy.ResolveVideoRate(SkipPart.OpeningVideo, in cfg, in ctx);
                     videoItem = SkipItem.OpeningVideo;
                     if (jump && videoRate > 1f && EndOpeningVideo(logic?.battle?.battleInfo, video)) video = null;
                 }
@@ -443,7 +492,7 @@ internal sealed class SkipAnimationWatch
             try
             {
                 SkillWindow shown = ShownNativeWindows.Find<SkillWindow>(ui);
-                float rate = SkipAnimationPolicy.ResolveVideoRate(SkipPart.Skill, in cfg, in ctx);
+                float rate = SkipAnimationPolicy.ResolveVideoRate(SkipPart.SkillVideo, in cfg, in ctx);
                 TickSkill(shown, rate, SkipAnimationPolicy.SkillVideoSeconds(cfg.Mode));
             }
             catch (Exception ex) { _guards.Trip(SkipItem.SkillVideo, ex); }
@@ -454,6 +503,44 @@ internal sealed class SkipAnimationWatch
             try { TickVideo(video, videoRate); }
             catch (Exception ex) { _guards.Trip(videoItem, ex); }
         }
+    }
+
+    /// <summary>
+    /// A card somebody played comes in with its back up and then turns. Skipped at once, it lies face up from the start.
+    /// When cards are to pass by, it is not seen at all. The one the others may answer is a picture of its own.
+    /// </summary>
+    private void TickPlayedCard(UICardWindow card, float rate, bool jump, bool passBy)
+    {
+        bool shown = card != null && card.showContent.selectedIndex == 2;
+        if (shown)
+        {
+            jump |= passBy;
+            Hasten(card.com_CardResult.showCard, rate, jump);
+            Hasten(card.com_CardResult.showWaitReverse, rate, jump);
+            if (jump && rate > 1f) GTween.GetTween(card.com_CardResult.com_ShowCard)?.Kill(true);
+            else SetTween(card.com_CardResult.com_ShowCard, rate);
+        }
+
+        // Only for the moment the window is up without need. If it stays, something in it is waiting for an answer.
+        if (shown && !_cardSeen && passBy && rate > 1f)
+        {
+            _veiled = card.com_CardResult;
+            _veiledAlpha = _veiled.alpha;
+            _veiledUntil = Time.unscaledTime + VeilSeconds;
+            _veiled.alpha = 0f;
+        }
+        else if (!shown || Time.unscaledTime >= _veiledUntil)
+        {
+            Unveil();
+        }
+        _cardSeen = shown;
+    }
+
+    private void Unveil()
+    {
+        GObject veiled = _veiled;
+        _veiled = null;
+        if (veiled != null && !veiled.isDisposed) veiled.alpha = _veiledAlpha;
     }
 
     private void TickBattleNumbers(UIFightWindow fight, float rate)
@@ -732,6 +819,7 @@ internal sealed class SkipAnimationWatch
     internal void Release()
     {
         ContinueIntro(force: true);
+        Unveil();
         if (_rates.Count > 0)
         {
             _released.Clear();
@@ -769,6 +857,8 @@ internal sealed class SkipAnimationWatch
         _crab = null;
         _crabOwner = null;
         _roads = null;
+        _hiddenSince.Clear();
+        _entranceUntil = 0f;
         foreach (Tip tip in _tips) tip.ClaimedUntil = 0f;
     }
 }

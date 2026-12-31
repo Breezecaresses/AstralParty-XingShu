@@ -31,6 +31,7 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
     private static readonly SkipAnimationGuards Guards = new SkipAnimationGuards(
         message => Debug.LogWarning("[XingShu SkipAnimation] 这一项已恢复原版播放: " + message));
     private static readonly SkipAnimationWatch Watch = new SkipAnimationWatch(Guards);
+    private static readonly SkipAnimationEntrances Entrances = new SkipAnimationEntrances();
 
     private static SkipAnimationContext _frameContext;
     private static int _contextFrame = -1;
@@ -44,6 +45,9 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
     private bool _ownsBlend;
     private PlayableDirector _lastBoostedDirector;
 
+    private static int _clockFrame = -1;
+    private static float _clockSpeed = 1f;
+    private float _lastClock = 1f;
     private bool _wasInBattleScene;
     private bool _touched;
 
@@ -61,37 +65,26 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
         set { SetMode(value); }
     }
 
-    internal static bool SkipBattleCutscene
+    internal static bool Skips(SkipPart part)
     {
-        get { EnsureConfigLoaded(); return _config.SkipBattleCutscene; }
-        set { SetFlag(ref _config.SkipBattleCutscene, XingShuConfigKeys.SkipAnimationBattleCutscene, value); }
+        EnsureConfigLoaded();
+        return _config.Skips(part);
     }
 
-    internal static bool SkipSkillPerform
+    internal static void SetSkips(SkipPart part, bool value)
     {
-        get { EnsureConfigLoaded(); return _config.SkipSkillPerform; }
-        set { SetFlag(ref _config.SkipSkillPerform, XingShuConfigKeys.SkipAnimationSkillPerform, value); }
+        EnsureConfigLoaded();
+        if (_config.Skips(part) == value) return;
+        _config.Set(part, value);
+        XingShuConfigService.SetInt(XingShuConfigKeys.SkipAnimationKept, _config.Kept);
+        XingShuConfigService.Save();
+        SettingsChanged();
     }
 
-    internal static bool SkipDiceAndMove
+    internal static bool CardsPassBy
     {
-        get { EnsureConfigLoaded(); return _config.SkipDiceAndMove; }
-        set { SetFlag(ref _config.SkipDiceAndMove, XingShuConfigKeys.SkipAnimationDiceAndMove, value); }
-    }
-
-    internal static bool SkipCameraBlend
-    {
-        get { EnsureConfigLoaded(); return _config.SkipCameraBlend; }
-        set
-        {
-            SetFlag(ref _config.SkipCameraBlend, XingShuConfigKeys.SkipAnimationCameraBlend, value);
-        }
-    }
-
-    internal static bool SkipBanners
-    {
-        get { EnsureConfigLoaded(); return _config.SkipBanners; }
-        set { SetFlag(ref _config.SkipBanners, XingShuConfigKeys.SkipAnimationBanners, value); }
+        get { EnsureConfigLoaded(); return _config.CardsPassBy; }
+        set { SetFlag(ref _config.CardsPassBy, XingShuConfigKeys.SkipAnimationCardsPassBy, value); }
     }
 
     internal static bool SkipInSpectateOrReplay
@@ -191,11 +184,8 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
         _configLoaded = true;
         XingShuConfigService.SetBool(XingShuConfigKeys.SkipAnimationEnabled, _config.Enabled);
         XingShuConfigService.SetInt(XingShuConfigKeys.SkipAnimationMode, (int)_config.Mode);
-        XingShuConfigService.SetBool(XingShuConfigKeys.SkipAnimationBattleCutscene, _config.SkipBattleCutscene);
-        XingShuConfigService.SetBool(XingShuConfigKeys.SkipAnimationSkillPerform, _config.SkipSkillPerform);
-        XingShuConfigService.SetBool(XingShuConfigKeys.SkipAnimationDiceAndMove, _config.SkipDiceAndMove);
-        XingShuConfigService.SetBool(XingShuConfigKeys.SkipAnimationCameraBlend, _config.SkipCameraBlend);
-        XingShuConfigService.SetBool(XingShuConfigKeys.SkipAnimationBanners, _config.SkipBanners);
+        XingShuConfigService.SetInt(XingShuConfigKeys.SkipAnimationKept, _config.Kept);
+        XingShuConfigService.SetBool(XingShuConfigKeys.SkipAnimationCardsPassBy, _config.CardsPassBy);
         XingShuConfigService.SetBool(XingShuConfigKeys.SkipAnimationSpectateReplay, _config.SkipInSpectateOrReplay);
         XingShuConfigService.SetBool(XingShuConfigKeys.SkipAnimationPreserveOwnBattle, _config.PreserveOwnBattle);
         XingShuConfigService.Save();
@@ -223,7 +213,8 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
         try
         {
             float resolved = SkipAnimationPolicy.ResolveDiceSpeed(original, in _config, in FrameContext());
-            Watch.NoteDiceRead(resolved > original);
+            // The game divides its own wait by this speed. With the speed-up it may be the original one.
+            Watch.NoteDiceRead(resolved > original || FrameContext().Clock > 1f);
             return resolved;
         }
         catch (Exception ex) { Guards.Trip(SkipItem.Speeds, ex); return original; }
@@ -234,7 +225,7 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
         if (!HookAvailable(SkipItem.Speeds)) return original;
         try
         {
-            return SkipAnimationPolicy.ResolveEffectSpeed(original, in _config, in FrameContext());
+            return SkipAnimationPolicy.ResolveEffectSpeed(original, in _config, in FrameContext(), MonsterEntering());
         }
         catch (Exception ex) { Guards.Trip(SkipItem.Speeds, ex); return original; }
     }
@@ -244,11 +235,19 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
         if (!HookAvailable(SkipItem.Speeds)) return original;
         try
         {
-            float resolved = SkipAnimationPolicy.ResolvePerformSpeed(original, in _config, in FrameContext());
-            if (resolved > original) Watch.NotePerformRead();
+            bool entering = MonsterEntering();
+            float resolved = SkipAnimationPolicy.ResolvePerformSpeed(original, in _config, in FrameContext(), entering);
+            bool kept = entering && !_config.Skips(SkipPart.MonsterShow);
+            if (kept || resolved > original) Watch.NotePerformRead(entering, kept);
             return resolved;
         }
         catch (Exception ex) { Guards.Trip(SkipItem.Speeds, ex); return original; }
+    }
+
+    /// <summary>Looked up only when it makes a difference; most of the time both are skipped.</summary>
+    private static bool MonsterEntering()
+    {
+        return _config.Skips(SkipPart.MonsterShow) != _config.Skips(SkipPart.Skill) && Watch.MonsterEntering();
     }
 
     public static int ResolveDelayMs(int originalMs)
@@ -330,11 +329,13 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
 
     private void OnDisable()
     {
+        ApplyEntrances(null);
         RestoreOriginal();
     }
 
     private void OnDestroy()
     {
+        ApplyEntrances(null);
         RestoreOriginal();
         if (_instance == this) _instance = null;
     }
@@ -353,6 +354,7 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
     {
         if (!LauncherModules.CanLoad(nameof(SkipAnimationRuntime)))
         {
+            ApplyEntrances(null);
             RestoreOriginal();
             return;
         }
@@ -363,6 +365,7 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
         catch (Exception ex)
         {
             Guards.Trip(SkipItem.Speeds, ex);
+            ApplyEntrances(null);
             RestoreOriginal();
             return;
         }
@@ -374,12 +377,20 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
             Guards.Reset();
         }
         _wasInBattleScene = ctx.InBattleScene;
+        ApplyEntrances(SkipAnimationPolicy.ResolveInstantEntrances(in _config, in ctx));
 
         bool active = SkipAnimationPolicy.IsActive(in _config, in ctx);
         if (!active && !SkipAnimationPolicy.IsOpening(in _config, in ctx) && !SkipAnimationPolicy.IsSettling(in _config, in ctx))
         {
             RestoreOriginal();
             return;
+        }
+
+        // Characters that are already walking keep the pace of their legs until they are told to look again.
+        if (!Mathf.Approximately(_lastClock, ctx.Clock))
+        {
+            _lastClock = ctx.Clock;
+            TellSpeedChanged();
         }
 
         _touched = true;
@@ -391,6 +402,17 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
         }
         ApplyCameraBlend(in ctx);
         BoostActiveBattleDirectors(in ctx);
+    }
+
+    private static void ApplyEntrances(SkipPart? wanted)
+    {
+        try { Entrances.Apply(Guards.Ok(SkipItem.Entrances) ? wanted : null); }
+        catch (Exception ex)
+        {
+            Guards.Trip(SkipItem.Entrances, ex);
+            try { Entrances.Restore(); }
+            catch { }
+        }
     }
 
     /// <summary>
@@ -416,13 +438,33 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
                 CalmDirector(show.ChainAttacker != null ? show.ChainAttacker.player : null);
             }
 
-            // The game's own "speed changed" signal: every effect and character reads its speed again.
-            GameLogicManager logic = SimpleSingletonProvider<GameLogicManager>.inst;
-            logic?.replay?.Session?.Signal?.speedChanged?.Dispatch();
         }
         catch (Exception ex)
         {
             Debug.LogWarning("[XingShu SkipAnimation] 恢复原速时出错: " + ex.Message);
+        }
+        TellSpeedChanged();
+    }
+
+    /// <summary>The game's own "speed changed" signal: every effect and character reads its speed again.</summary>
+    private static void TellSpeedChanged()
+    {
+        try { SimpleSingletonProvider<GameLogicManager>.inst?.replay?.Session?.Signal?.speedChanged?.Dispatch(); }
+        catch (Exception ex) { Debug.LogWarning("[XingShu SkipAnimation] 通知变速时出错: " + ex.Message); }
+    }
+
+    /// <summary>Either of the two ways to speed the game up; only one of them runs at a time.</summary>
+    internal static float ClockSpeed
+    {
+        get
+        {
+            // One of them has to look into a file, so once a frame is enough.
+            if (_clockFrame != Time.frameCount)
+            {
+                _clockFrame = Time.frameCount;
+                _clockSpeed = Math.Max(GameSpeedControllerGUI.EffectiveTimeScale, Features.XingShuSpeedEngineCoordinator.NativeEffectiveSpeed);
+            }
+            return _clockSpeed;
         }
     }
 
@@ -444,7 +486,7 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
                 RestoreCameraBlend();
             }
 
-            if (!_config.SkipCameraBlend || SkipAnimationPolicy.IsBattleProtected(in _config, in ctx))
+            if (!_config.Skips(SkipPart.Camera) || SkipAnimationPolicy.IsBattleProtected(in _config, in ctx))
             {
                 RestoreCameraBlend();
                 return;
@@ -600,14 +642,23 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
         {
             Enabled = XingShuConfigService.GetBool(XingShuConfigKeys.SkipAnimationEnabled, XingShuConfigKeys.SkipAnimationEnabledDefault),
             Mode = SkipAnimationPolicy.SanitizeMode(XingShuConfigService.GetInt(XingShuConfigKeys.SkipAnimationMode, XingShuConfigKeys.SkipAnimationModeDefault)),
-            SkipBattleCutscene = XingShuConfigService.GetBool(XingShuConfigKeys.SkipAnimationBattleCutscene, XingShuConfigKeys.SkipAnimationBattleCutsceneDefault),
-            SkipSkillPerform = XingShuConfigService.GetBool(XingShuConfigKeys.SkipAnimationSkillPerform, XingShuConfigKeys.SkipAnimationSkillPerformDefault),
-            SkipDiceAndMove = XingShuConfigService.GetBool(XingShuConfigKeys.SkipAnimationDiceAndMove, XingShuConfigKeys.SkipAnimationDiceAndMoveDefault),
-            SkipCameraBlend = XingShuConfigService.GetBool(XingShuConfigKeys.SkipAnimationCameraBlend, XingShuConfigKeys.SkipAnimationCameraBlendDefault),
-            SkipBanners = XingShuConfigService.GetBool(XingShuConfigKeys.SkipAnimationBanners, XingShuConfigKeys.SkipAnimationBannersDefault),
+            Kept = LoadKept(),
+            CardsPassBy = XingShuConfigService.GetBool(XingShuConfigKeys.SkipAnimationCardsPassBy, XingShuConfigKeys.SkipAnimationCardsPassByDefault),
             SkipInSpectateOrReplay = XingShuConfigService.GetBool(XingShuConfigKeys.SkipAnimationSpectateReplay, XingShuConfigKeys.SkipAnimationSpectateReplayDefault),
             PreserveOwnBattle = XingShuConfigService.GetBool(XingShuConfigKeys.SkipAnimationPreserveOwnBattle, XingShuConfigKeys.SkipAnimationPreserveOwnBattleDefault),
         };
+    }
+
+    private static int LoadKept()
+    {
+        int kept = XingShuConfigService.GetInt(XingShuConfigKeys.SkipAnimationKept, -1);
+        if (kept >= 0) return kept;
+        return SkipAnimationPolicy.KeptFromGroups(
+            XingShuConfigService.GetBool(XingShuConfigKeys.SkipAnimationBattleCutscene, true),
+            XingShuConfigService.GetBool(XingShuConfigKeys.SkipAnimationSkillPerform, true),
+            XingShuConfigService.GetBool(XingShuConfigKeys.SkipAnimationDiceAndMove, true),
+            XingShuConfigService.GetBool(XingShuConfigKeys.SkipAnimationCameraBlend, true),
+            XingShuConfigService.GetBool(XingShuConfigKeys.SkipAnimationBanners, true));
     }
 
     private static void SetFlag(ref bool field, string key, bool value)
@@ -694,6 +745,7 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
             OpeningShow = !ready && battle != null && battle.battleInfo != null,
             SettlementShowing = ui != null && ui.currentPanel is BattleSettlementPanel,
             Guided = room != null && (room.MapType == 2 || room.MapType == 10),
+            ClockSpeed = _config.Enabled ? ClockSpeed : 1f,
         };
     }
 }

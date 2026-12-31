@@ -603,23 +603,25 @@ private static void BindViewSkipAnimation(CenterStore s)
 {
     s.Switch("skip-animation/on", () => SkipAnimationRuntime.IsEnabled, SkipAnimationRuntime.SetEnabled,
         XingShuConfigKeys.SkipAnimationEnabledDefault);
-    s.Note("skip-animation/state", () => SkipAnimationRuntime.IsEnabled ? SkipAnimationRuntime.StatusSummary : null);
-    s.Choice("skip-animation/mode", () => (int)SkipAnimationRuntime.Mode, v => SkipAnimationRuntime.SetMode((SkipAnimationMode)v),
-        XingShuConfigKeys.SkipAnimationModeDefault);
-    s.Many("skip-animation/parts",
-        CenterStore.SwitchOf(() => SkipAnimationRuntime.SkipBattleCutscene, v => SkipAnimationRuntime.SkipBattleCutscene = v,
-            XingShuConfigKeys.SkipAnimationBattleCutsceneDefault),
-        CenterStore.SwitchOf(() => SkipAnimationRuntime.SkipSkillPerform, v => SkipAnimationRuntime.SkipSkillPerform = v,
-            XingShuConfigKeys.SkipAnimationSkillPerformDefault),
-        CenterStore.SwitchOf(() => SkipAnimationRuntime.SkipDiceAndMove, v => SkipAnimationRuntime.SkipDiceAndMove = v,
-            XingShuConfigKeys.SkipAnimationDiceAndMoveDefault),
-        CenterStore.SwitchOf(() => SkipAnimationRuntime.SkipCameraBlend, v => SkipAnimationRuntime.SkipCameraBlend = v,
-            XingShuConfigKeys.SkipAnimationCameraBlendDefault),
-        CenterStore.SwitchOf(() => SkipAnimationRuntime.SkipBanners, v => SkipAnimationRuntime.SkipBanners = v,
-            XingShuConfigKeys.SkipAnimationBannersDefault));
+    s.Note("skip-animation/state", () => SkipAnimationRuntime.IsEnabled ? SkipAnimationRuntime.StatusSummary.Replace(" · ", "，") : null);
+    s.Choice("skip-animation/mode", () => Array.IndexOf(SkipAnimationPolicy.ModesByStrength, SkipAnimationRuntime.Mode),
+        v => SkipAnimationRuntime.SetMode(SkipAnimationPolicy.ModesByStrength[v]),
+        Array.IndexOf(SkipAnimationPolicy.ModesByStrength, (SkipAnimationMode)XingShuConfigKeys.SkipAnimationModeDefault));
+    s.Note("skip-animation/clock", () => SkipAnimationRuntime.IsEnabled && SkipAnimationRuntime.ClockSpeed > 1.01f
+        ? "“加速”现在是 " + SkipAnimationRuntime.ClockSpeed.ToString("0.##") + " 倍。一起使用时，走棋、掷骰，以及牌和结果的停留，都按两者中较快的一个来，不会翻倍。" : null);
+    s.Many("skip-animation/fight", SkipParts(SkipPart.BattleIntro, SkipPart.Battle, SkipPart.BossVideo, SkipPart.BattleEnding));
+    s.Many("skip-animation/scene", SkipParts(SkipPart.Opening, SkipPart.OpeningVideo, SkipPart.MonsterShow, SkipPart.SkillVideo,
+        SkipPart.PlayedCard, SkipPart.Skill));
+    s.Many("skip-animation/board", SkipParts(SkipPart.DiceMove, SkipPart.Camera, SkipPart.StarUp, SkipPart.Victory, SkipPart.Banner));
+    s.Switch("skip-animation/cards", () => SkipAnimationRuntime.CardsPassBy, v => SkipAnimationRuntime.CardsPassBy = v,
+        XingShuConfigKeys.SkipAnimationCardsPassByDefault);
     s.Switch("skip-animation/watch", () => SkipAnimationRuntime.SkipInSpectateOrReplay, v => SkipAnimationRuntime.SkipInSpectateOrReplay = v,
         XingShuConfigKeys.SkipAnimationSpectateReplayDefault);
     s.Switch("skip-animation/own", () => SkipAnimationRuntime.PreserveOwnBattle, v => SkipAnimationRuntime.PreserveOwnBattle = v,
         XingShuConfigKeys.SkipAnimationPreserveOwnBattleDefault);
 }
+
+private static CenterBinding[] SkipParts(params SkipPart[] parts) =>
+    Array.ConvertAll(parts, part => CenterStore.SwitchOf(() => SkipAnimationRuntime.Skips(part), v => SkipAnimationRuntime.SetSkips(part, v), true)
+        .ShownIf(() => SkipAnimationPolicy.HasSay(part, SkipAnimationRuntime.Mode)));
 }
