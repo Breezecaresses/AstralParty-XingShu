@@ -476,6 +476,8 @@ namespace XingShuRuntime.Engine
                 (AssistBallGUI.Instance != null && AssistBallGUI.Instance.IsMenuOpen && !XingShuRuntime.UI.XingShuUICenter.BoardActive)) return true;
             var blocking = HandCardVisibility.BlockingWindow;
             if (blocking != null && blocking != nameof(FightWindow) && blocking != nameof(CardWindow)) return true;
+            // The pages after the end of a match are no window.
+            if (StatsBoardSource.Over) return true;
             var root = GRoot.inst;
             if (root == null || root.isDisposed) return true;
             for (int i = root.numChildren - 1; i >= 0; --i)
