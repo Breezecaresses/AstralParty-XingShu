@@ -84,6 +84,13 @@ class LandingNoteContracts(unittest.TestCase):
         self.assertIn("Rests = MonsterTargetRuntime.Rests(bpd, data)", RUNTIME)
         self.assertIn("AwakeBoss = MonsterTargetRuntime.IsAwakeBoss(bpd, data)", RUNTIME)
 
+    def test_what_the_officer_does_from_afar_is_told(self):
+        self.assertIn("LandingThreatMath.LockdownNeed(MonsterKillProbability.PassiveParams(heroId, LandingThreatMath.LockdownSkill)", RUNTIME)
+        self.assertIn("Append(LandingThreatMath.FromAfar(result, mark.Self))", VIEW)
+        self.assertIn("_extra.Write(LandingThreatMath.FromAfar(result, _mark.Self)", VIEW)
+        walk = read("UI/Center/CenterCatalog.cs").split('Id = "landing-threat-count"', 1)[1].split("new CenterFeature", 1)[0]
+        self.assertIn("怪物的技能不算在内。", walk)
+
     def test_the_tip_goes_back_to_texts_for_everybody_else(self):
         end = TIP.split("private static void End()", 1)[1].split("internal static bool Points(", 1)[0]
         self.assertIn("_fill = null;", end)

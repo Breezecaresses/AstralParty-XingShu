@@ -58,6 +58,7 @@ namespace XingShuRuntime.Targeting
         private readonly SpawnArrivals _arrivals = new SpawnArrivals();
         private readonly Dictionary<int, int> _extraDelayEvents = new Dictionary<int, int>();
         private readonly Dictionary<int, int> _triggeredEventProgress = new Dictionary<int, int>();
+        private bool _awaitsVote;
 
         // The marks and the bar fail on their own: one of them must not take the other with it.
         private readonly PanelGuard _guard = new PanelGuard("spawn"), _boardGuard = new PanelGuard("spawn marks"),
@@ -505,7 +506,10 @@ namespace XingShuRuntime.Targeting
                 if (kv.Value != null) validNodeIds.Add(kv.Key);
 
             int progressLimit;
-            List<EventSpawnSpec> specs = CollectScheduledEvents(room, out progressLimit);
+            var elected = new List<EventSpawnSpec>();
+            List<EventSpawnSpec> specs = CollectScheduledEvents(room, elected, out progressLimit);
+            // The vote is held in the first scene of the map, and the boss waits in the next one.
+            _awaitsVote = room.MapIndex == 0 && EventMonsterSpawnMath.AwaitsElectedBoss(elected, specs, _triggeredEventProgress);
             int curProgress = room.GameProgress;
             int maxProgress = logic.battle != null ? logic.battle.CurMaxGameProgress : curProgress;
             string sceneName = room.SceneConfig != null ? (room.SceneConfig.AssetName ?? "") : "";
@@ -533,7 +537,8 @@ namespace XingShuRuntime.Targeting
 
         private bool HasBegun(SpawnTile tile) => _triggeredEventProgress.ContainsKey(tile.EventId) || _progress >= tile.Progress;
 
-        private List<EventSpawnSpec> CollectScheduledEvents(RoomInfo room, out int progressLimit)
+        // elected: receives the events that wait for the result of a vote.
+        private List<EventSpawnSpec> CollectScheduledEvents(RoomInfo room, List<EventSpawnSpec> elected, out int progressLimit)
         {
             progressLimit = 0;
             var specs = new List<EventSpawnSpec>();
@@ -575,6 +580,11 @@ namespace XingShuRuntime.Targeting
                                 }
                             }
                         }
+                        else if (EventMonsterSpawnMath.IsLikelyMonsterUnitId(trig))
+                        {
+                            EventSpawnSpec spec = BuildEventSpec(cfg, 0, false);
+                            if (EventMonsterSpawnMath.IsElectedBossEvent(cfg.Triggerparams, spec, progressLimit)) elected.Add(spec);
+                        }
                     }
                 }
             }
@@ -613,6 +623,7 @@ namespace XingShuRuntime.Targeting
             {
                 EventId = cfg.Id,
                 TriggerProgress = triggerProgress,
+                AfterEventId = cfg.Triggerparams != null && cfg.Triggerparams.Count >= 2 && cfg.Triggerparams[0] >= 30000 ? cfg.Triggerparams[0] : 0,
                 IsDelayedSchedule = isDelayed,
             };
 
@@ -703,7 +714,7 @@ namespace XingShuRuntime.Targeting
               .Append(_memory.BucketCount).Append(" 组\n");
             if (plans.Count == 0)
             {
-                sb.Append("近 2 轮无刷怪。");
+                sb.Append(SpawnNotice.Nothing(_awaitsVote)).Append('。');
             }
             else
             {
@@ -866,7 +877,7 @@ namespace XingShuRuntime.Targeting
                 {
                     _bar = new SpawnBarView { OnEye = () => SetEnabled(!_enabled), OnFace = Visit, OnMoved = SetBarPlace, Say = Say };
                 }
-                SpawnBarState state = !_enabled ? SpawnBarState.Off : _waves.Count == 0 ? SpawnBarState.Calm : SpawnBarState.Waves;
+                SpawnBarState state = !_enabled ? SpawnBarState.Off : _waves.Count > 0 ? SpawnBarState.Waves : _awaitsVote ? SpawnBarState.Vote : SpawnBarState.Calm;
                 var panel = SimpleSingletonProvider<GameLogicManager>.hasInstance
                     ? SimpleSingletonProvider<GameLogicManager>.inst.battle?.battleInfo?.UIObject
                     : null;
@@ -969,7 +980,7 @@ namespace XingShuRuntime.Targeting
             SpawnWave wave = _waves[zone.Wave];
             string cause = PanelTip.Plain(SpawnNotice.Cause(wave.Turns, wave.Progress, wave.Event));
             if (zone.Face < 0 || zone.Face >= wave.Faces.Count)
-                return PanelTip.Compose(PanelTip.Plain(wave.Event), SpawnInk.Of(wave.Turns), cause, SpawnNotice.About(wave, null), SpawnNotice.Hurry);
+                return PanelTip.Compose(PanelTip.Plain(wave.Event), SpawnInk.Of(wave.Turns), cause, PanelTip.Plain(SpawnNotice.About(wave, null)), SpawnNotice.Hurry);
             SpawnFace face = wave.Faces[zone.Face];
             string skill = SkillOf(face.MonsterId);
             return PanelTip.Compose(PanelTip.Plain(face.Caption), SpawnInk.Of(wave.Turns), cause,
@@ -1016,6 +1027,7 @@ namespace XingShuRuntime.Targeting
             _room = null;
             _progress = -1;
             _waves = new List<SpawnWave>();
+            _awaitsVote = false;
             _visited = "";
             _arrivals.Clear();
             _extraDelayEvents.Clear();

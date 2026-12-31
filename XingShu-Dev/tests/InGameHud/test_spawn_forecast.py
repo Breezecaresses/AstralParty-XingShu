@@ -97,6 +97,19 @@ class EventSpawnContracts(unittest.TestCase):
         self.assertNotIn("处固定点", RUNTIME)
         self.assertIn("落点待定", MATH)
 
+    def test_the_vote_is_told_in_the_same_words_everywhere(self):
+        self.assertNotIn("无刷怪", RUNTIME + read("Targeting/SpawnMarkLayout.cs"))
+        self.assertIn("sb.Append(SpawnNotice.Nothing(_awaitsVote))", RUNTIME)
+        self.assertIn("SpawnNotice.Nothing(State == SpawnBarState.Vote)", read("Targeting/SpawnMarkLayout.cs"))
+        self.assertIn("_waves.Count > 0 ? SpawnBarState.Waves : _awaitsVote ? SpawnBarState.Vote : SpawnBarState.Calm", RUNTIME)
+        # By what the event is like, not by its number.
+        self.assertIn("IsElectedBossEvent(cfg.Triggerparams, spec, progressLimit)", RUNTIME)
+        self.assertNotRegex(re.sub(r"//.*", "", RUNTIME + MATH), r"321[56]\d")
+
+    def test_the_card_of_the_event_is_plain_text(self):
+        self.assertIn("PanelTip.Plain(SpawnNotice.About(wave, null))", RUNTIME)
+        self.assertIn("Append(wave.Event).Append(' ').Append(wave.Brief)", VIEW)
+
     def test_old_settings_keep_their_meaning(self):
         # The button and the banner have become one bar. Both keys are still written.
         show = RUNTIME.split("static void SetShowBar(", 1)[1].split("internal static void", 1)[0]

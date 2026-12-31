@@ -1458,7 +1458,7 @@ namespace XingShu.Tests
                 page.Contains("可能会被打到") && page.Contains("不会被打") &&
                 LandingThreatMath.FormatSummaryOverview(null, null).StartsWith("现在没有要选的落点") &&
                 LandingThreatMath.Remark(land31, true) == "怪物的技能和新出现的怪物不算在内。后面还有人没走，结果可能会变。" &&
-                LandingThreatMath.Remark(land20, false) == "", page);
+                LandingThreatMath.Remark(land20, false) == "怪物的技能不算在内。", page);
 
             // Case 83: The pinata hurts whoever it passes and walks on. Any other one stops at the first it meets
             var inTheWay = new List<CandidatePlayer> { new CandidatePlayer(100L, 12, 0f, false, 0, true, true, true), new CandidatePlayer(200L, 2, 0f, false, 1, true, true, true) };
@@ -1523,6 +1523,50 @@ namespace XingShu.Tests
                     sameRange &= (LandingThreatMath.EvaluateLandingTile(line12, null, singlePlayer, 100L, node, slowMonster).Threats.Count == 1) == (node <= reach);
             }
             AssertCheck("Case 88: 名牌投骰前推演的格数和落点预告最远能到的格数一致，带上移动加减", sameRange, "reach");
+
+            // Case 89: How many problem students the officer needs before it challenges them all
+            var lockdown = new[] { 2101001, 3, 500, 2 };
+            AssertCheck("Case 89: 戒严(101812)要 3 个问题学生，生命值低于一半时 2 个，读不到就不算",
+                LandingThreatMath.LockdownNeed(lockdown, 100, 100) == 3 && LandingThreatMath.LockdownNeed(lockdown, 50, 100) == 3 &&
+                LandingThreatMath.LockdownNeed(lockdown, 49, 100) == 2 && LandingThreatMath.LockdownNeed(null, 10, 100) == 0 &&
+                LandingThreatMath.LockdownNeed(new[] { 2101001, 3 }, 10, 100) == 0 && LandingThreatMath.LockdownNeed(lockdown, 10, 0) == 0, "need");
+
+            // Case 90: No way leads to tile 12, but the officer needs none
+            CandidatePlayer Pupil(long id, int node, bool student, bool card = false) =>
+                new CandidatePlayer(id, node, 0f, false, (int)id, true, true, true) { IsProblemStudent = student, WillBeBlamed = card };
+            LandingThreatResult Lockdown(int need, params CandidatePlayer[] pupils) => LandingThreatMath.EvaluateLandingTile(line12, null, pupils, 1L, 12,
+                new List<LandingMonsterActor> { new LandingMonsterActor { MonsterId = 9031L, HeroId = 1018, Name = "学院安全官", CurrentNode = 0, ForwardSteps = new[] { 1 }, LockdownNeed = need, HasAttackedThisTurn = true } });
+            var enough = Lockdown(3, Pupil(1, 5, true), Pupil(2, 6, true), Pupil(3, 7, false, true));
+            var more = Lockdown(2, Pupil(1, 5, false, true), Pupil(2, 6, true), Pupil(3, 7, true));
+            AssertCheck("Case 90: 自己是问题学生且人数够，写安全官会远程挑战，不写怪物打不到；刚好够数时写可能",
+                enough.Lockdown == LandingLockdown.Maybe && more.Lockdown == LandingLockdown.Sure &&
+                LandingThreatMath.Title(more) == "停在这一格，会被安全官远程挑战" && LandingThreatMath.Title(enough) == "停在这一格，可能会被安全官远程挑战" &&
+                LandingThreatMath.FromAfar(more, true) == "安全官回合结束时会远程挑战你。" && LandingThreatMath.FromAfar(enough, false) == "安全官回合结束时可能会远程挑战队友。" &&
+                LandingThreatMath.Remark(more, false) == "怪物的其他技能和新出现的怪物不算在内。" &&
+                !LandingThreatMath.FormatSummaryOverview(new[] { more, enough }, null).Contains("怪物打不到"),
+                LandingThreatMath.Title(more) + " / " + LandingThreatMath.Title(enough));
+
+            // Case 91: Everybody else is left alone by it
+            var gone = Pupil(3, 7, true);
+            gone.IsAlive = false;
+            var hidden = Pupil(1, 5, true);
+            hidden.IsUntargetable = true;
+            var floating = Pupil(1, 5, true);
+            floating.IsPassedInPeace = true;
+            AssertCheck("Case 91: 自己不是问题学生、人数不够、没有这个技能、不能被挑战时都不提戒严",
+                Lockdown(2, Pupil(1, 5, false), Pupil(2, 6, true), Pupil(3, 7, true)).Lockdown == LandingLockdown.None &&
+                Lockdown(3, Pupil(1, 5, true), Pupil(2, 6, true), gone).Lockdown == LandingLockdown.None &&
+                Lockdown(0, Pupil(1, 5, true), Pupil(2, 6, true), Pupil(3, 7, true)).Lockdown == LandingLockdown.None &&
+                Lockdown(2, hidden, Pupil(2, 6, true), Pupil(3, 7, true)).Lockdown == LandingLockdown.None &&
+                Lockdown(2, floating, Pupil(2, 6, true), Pupil(3, 7, true)).Lockdown == LandingLockdown.Maybe &&
+                LandingThreatMath.FromAfar(land31, true) == "" && LandingThreatMath.Title(Lockdown(3, Pupil(1, 5, true))) == "停在这一格，怪物打不到", "lockdown");
+
+            // Case 92: With others that walk there the number is only the least it can be
+            var pupilsHere = new List<CandidatePlayer> { Pupil(1, 5, true), Pupil(2, 9, true), Pupil(3, 10, true) };
+            var walks = LandingThreatMath.EvaluateLandingTile(line12, null, pupilsHere, 1L, 4,
+                new List<LandingMonsterActor> { new LandingMonsterActor { MonsterId = 9032L, HeroId = 1018, Name = "学院安全官", CurrentNode = 0, ForwardSteps = new[] { 1 }, LockdownNeed = 2 } });
+            AssertCheck("Case 92: 走得到又会戒严时写“至少”，远程挑战只写可能：先被它走过来打了就不再是问题学生",
+                walks.Percent == 70 && walks.Lockdown == LandingLockdown.Maybe && LandingThreatMath.Title(walks) == "停在这一格，被打的可能性至少是 70%" && LandingThreatMath.Remark(walks, false) == "怪物的其他技能不算在内。", Describe(walks));
         }
 
         private static bool Near(double a, double b) => Math.Abs(a - b) < 1e-9;

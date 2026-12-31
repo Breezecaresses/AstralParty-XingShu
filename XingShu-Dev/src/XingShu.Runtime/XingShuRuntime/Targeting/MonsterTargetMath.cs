@@ -709,7 +709,7 @@ namespace XingShuRuntime.Targeting
         //       3) Equal-distance tie across different players -> Lowest Slot (P1 < P2 < P3 < P4)
         //       4) Equal-distance tie to the same target via 2 exits -> 50/50 random tie
         //       5) All players behind (no in-front target) -> 50/50 random across legal exits
-        //   • Special AI: Taunt (10011, allows U-turn), BossTargetId (1018),
+        //   • Special AI: Taunt (10011, allows U-turn), BossTargetId (1018), Officer (1018 -> ProblemStudent),
         //     Warden/Guard (1067/1068 -> CrimeNum > 0 / ProblemStudent 2101001 priority),
         //     Untargetable filter (NotSelect / Stealth / Invulnerable / Hospitalized).
         // =====================================================================
@@ -791,7 +791,21 @@ namespace XingShuRuntime.Targeting
                 if (locked.Count > 0)
                 {
                     specialAiTag = "锁定";
+                    allowUTurn = HuntsStudents(input) && locked[0].IsStudentForOfficer;
                     return locked;
+                }
+            }
+
+            // The officer makes for the nearest problem student, and turns around at a fork for one. It
+            // still fights whoever is in its way. For one on its own tile it comes back from there.
+            if (HuntsStudents(input))
+            {
+                var students = baseAlive.FindAll(p => p.IsStudentForOfficer);
+                if (students.Count > 0)
+                {
+                    specialAiTag = "问题学生";
+                    allowUTurn = true;
+                    return students;
                 }
             }
 
@@ -833,6 +847,15 @@ namespace XingShuRuntime.Targeting
         }
 
         internal const int MonsterHeroIdDuck = 1047;
+        internal const int MonsterHeroIdOfficer = 1018; // 魔法学院 · 学院安全官
+
+        // After its fight it goes on like any other monster.
+        private static bool HuntsStudents(TargetPredictionInput input) =>
+            input.MonsterHeroId == MonsterHeroIdOfficer && !(input.HasAttackedKnown && input.HasAttackedThisTurn);
+
+        // Whoever taunts it can make it turn around anywhere, a problem student only at a fork.
+        internal static bool TurnsOnlyAtForks(TargetPredictionInput input, List<CandidatePlayer> steersTo) =>
+            input.MonsterHeroId == MonsterHeroIdOfficer && !steersTo.Exists(p => p.IsTauntingMonster);
 
         // Whether it is free to turn around where it stands. The game draws no arrow for it then.
         internal static bool TurnsFreely(TargetPredictionInput input)
@@ -843,11 +866,11 @@ namespace XingShuRuntime.Targeting
             return false;
         }
 
-        // Most monsters stop for the same players they steer to. These two prefer some of them at a
+        // Most monsters stop for the same players they steer to. These prefer some of them at a
         // fork, but fight whoever is in their way.
         internal static List<CandidatePlayer> FilterPlayersInTheWay(TargetPredictionInput input, List<CandidatePlayer> steersTo)
         {
-            bool fightsAnybody = input.MonsterHeroId == MonsterHeroIdDuck ||
+            bool fightsAnybody = input.MonsterHeroId == MonsterHeroIdDuck || input.MonsterHeroId == MonsterHeroIdOfficer ||
                 input.MonsterHeroId == MonsterHeroIdGuard && input.Provoked;
             if (!fightsAnybody || input.Players == null || steersTo.Exists(p => p.IsTauntingMonster)) return steersTo;
             var all = new List<CandidatePlayer>();

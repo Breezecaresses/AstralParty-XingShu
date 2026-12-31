@@ -13,7 +13,10 @@ internal enum LandingWord
     // One may come, but its way is not known.
     Maybe,
     OutOfReach,
-    LeftAlone
+    LeftAlone,
+    // Nobody gets there, but the officer challenges from afar, or may do so.
+    Called,
+    MaybeCalled
 }
 
 // The slip of paper at a tile where somebody may stop: which monsters get there, and how likely
@@ -43,6 +46,7 @@ internal struct LandingNote
     private float Lean => Slant * (Low ? .86f : 1f) * .5f * Scale;
 
     internal static LandingWord Say(LandingThreatResult result) =>
+        result.Threats.Count == 0 && result.Lockdown != LandingLockdown.None ? result.Lockdown == LandingLockdown.Sure ? LandingWord.Called : LandingWord.MaybeCalled :
         result.Threats.Count == 0 ? result.TargetUntargetable ? LandingWord.LeftAlone : LandingWord.OutOfReach :
         result.OnlyUnsure ? LandingWord.Maybe : LandingWord.Number;
 
@@ -50,10 +54,11 @@ internal struct LandingNote
     internal static string TextOnCard(LandingWord word) => word == LandingWord.Number || word == LandingWord.Maybe ? Text(word) : "之后" + Text(word);
 
     internal static string Text(LandingWord word) =>
-        word == LandingWord.Maybe ? "可能" : word == LandingWord.LeftAlone ? "不会被打" : word == LandingWord.OutOfReach ? "怪物打不到" : "";
+        word == LandingWord.Maybe ? "可能" : word == LandingWord.LeftAlone ? "不会被打" : word == LandingWord.OutOfReach ? "怪物打不到" :
+        word == LandingWord.Called ? "会被挑战" : word == LandingWord.MaybeCalled ? "可能被挑战" : "";
 
     // With one more monster that may come, the number is only the least it can be.
-    internal static string Sign(LandingThreatResult result) => result.AnyUnsure && result.Percent < 100 ? "%+" : "%";
+    internal static string Sign(LandingThreatResult result) => result.AtLeast && result.Percent < 100 ? "%+" : "%";
 
     internal static bool Alarms(LandingThreatResult result) => result.Percent >= HalfOdds;
 
@@ -175,14 +180,15 @@ internal sealed class LandingCard
     internal float Height { get; private set; }
     internal static float TextX => PadX;
     internal float TitleMiddle { get; private set; }
+    internal float ExtraMiddle { get; private set; }
     internal float RemarkMiddle { get; private set; }
 
-    // title, remark: how wide they are, and nothing for a remark that is not there. The odds stand
-    // below each other at the right edge.
-    internal void Arrange(float title, List<Texts> rows, float remark, float cell)
+    // title, remark, extra: how wide they are, and nothing for what is not there. The extra line stands
+    // above the remark. The odds stand below each other at the right edge.
+    internal void Arrange(float title, List<Texts> rows, float remark, float cell, float extra = 0f)
     {
         Rows.Clear();
-        float head = BadgePaper.FaceCells * cell, most = Math.Max(title, remark);
+        float head = BadgePaper.FaceCells * cell, most = Math.Max(title, Math.Max(remark, extra));
         foreach (Texts row in rows) most = Math.Max(most, head + HeadGap + row.Name + NameGap + row.Say + OddsGap + row.Odds);
         Width = most + 2f * PadX;
         TitleMiddle = PadY + TitleTall * .5f - 2f;
@@ -197,6 +203,8 @@ internal sealed class LandingCard
             });
             y += RowTall;
         }
+        ExtraMiddle = y + RemarkTall * .5f + 1f;
+        if (extra > 0f) y += RemarkTall;
         RemarkMiddle = y + RemarkTall * .5f + 1f;
         Height = y + (remark > 0f ? RemarkTall : 0f) + PadY - 2f;
     }
