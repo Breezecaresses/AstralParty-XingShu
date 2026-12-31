@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useDot } from '../../web/figures/Figure';
-import { sceneNow } from './dockFigures';
-import { BEAT, POKE, type Scene } from './scene';
+import { rareSeen, sceneNow } from './dockFigures';
+import { beatOf, pokesOf, type Scene } from './scene';
 import { scenesOn } from './scenes';
 import { HIGH, Stage, WIDE } from './stage';
+import { facing, watchHands } from './watching';
 import './dockScene.css';
 
 function paint(canvas: HTMLCanvasElement, scene: Scene, beat: number, poke?: number) {
@@ -22,12 +23,16 @@ function paint(canvas: HTMLCanvasElement, scene: Scene, beat: number, poke?: num
 /**
  * 一个会动的小场景。点一下，里面的人有个反应。
  * 游戏开着（resting）、窗口看不见、系统设置了减少动态效果时停在一个画面上，不占用电脑。
+ * 有隐藏款（rare）时先照常演，等人在看的时候变身一次，演完接着照常演。
  */
-export function SceneView({ scene, resting, zh }: { scene: Scene; resting: boolean; zh: boolean }) {
+export function SceneView({ scene, rare, resting, zh }: { scene: Scene; rare?: Scene; resting: boolean; zh: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   // 走到第几拍、点了以后第几拍。重新开始计时时接着走，不从头来。
   const at = useRef<{ beat: number; poke?: number }>({ beat: scene.still });
   const ticking = useRef(false);
+  // 正在演哪一个；隐藏款还没被看到时留在 waiting 里。
+  const [on, setOn] = useState(scene);
+  const waiting = useRef(rare);
   const [pokes, setPokes] = useState(0);
   const dot = useDot();
   // 一格占整数个屏幕上的点，每一格才一样宽。平常是三个像素。
@@ -38,29 +43,53 @@ export function SceneView({ scene, resting, zh }: { scene: Scene; resting: boole
     if (!box) return undefined;
     const now = at.current;
     const still = resting || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const show = () => paint(box, scene, now.beat, now.poke);
+    if (still && on !== scene) {
+      // 演到一半要停下：先变回平常的，隐藏款留到下次。
+      at.current = { beat: scene.still };
+      setOn(scene);
+      return undefined;
+    }
+    const show = () => paint(box, on, now.beat, now.poke);
     if (still && now.poke === undefined) now.beat = scene.still;
     show();
     if (still && now.poke === undefined) return undefined;
+    const hands = waiting.current && !still ? watchHands() : undefined;
     const timer = window.setInterval(() => {
       if (document.hidden) return;
-      if (now.poke !== undefined) now.poke = now.poke + 1 < POKE ? now.poke + 1 : undefined;
-      if (!still) now.beat = (now.beat + 1) % scene.beats;
+      if (now.poke !== undefined) now.poke = now.poke + 1 < pokesOf(on) ? now.poke + 1 : undefined;
+      if (!still) now.beat = (now.beat + 1) % on.beats;
+      const next = waiting.current;
+      if (on === scene && next && !still && now.beat === (next.joins ?? 0) && hands?.busy() && facing()) {
+        at.current = { beat: 0, poke: now.poke === undefined ? undefined : now.poke * 2 };
+        setOn(next);
+        return;
+      }
+      if (on !== scene && now.beat === 0) {
+        at.current = { beat: on.returns ?? on.joins ?? 0, poke: now.poke === undefined ? undefined : now.poke >> 1 };
+        setOn(scene);
+        return;
+      }
+      // 最好看的那一下人还在，才算看到了。
+      if (on !== scene && now.beat === on.still && facing()) {
+        waiting.current = undefined;
+        rareSeen();
+      }
       // 停着的时候点的，演完那一下就停。
       const done = still && now.poke === undefined;
       if (done) now.beat = scene.still;
       show();
       if (done) stop();
-    }, BEAT);
+    }, beatOf(on));
     ticking.current = true;
     const stop = () => {
       window.clearInterval(timer);
+      hands?.stop();
       ticking.current = false;
     };
     return stop;
-  }, [scene, resting, pokes]);
+  }, [scene, on, resting, pokes]);
 
-  const name = zh ? scene.name.zh : scene.name.en;
+  const name = zh ? on.name.zh : on.name.en;
   return (
     <button
       type="button"
@@ -81,6 +110,6 @@ export function SceneView({ scene, resting, zh }: { scene: Scene; resting: boole
 
 /** 过年的时候，底栏空着的地方有个小场景，每次打开启动器换一个。 */
 export default function DockScene({ resting, zh }: { resting: boolean; zh: boolean }) {
-  const [scene] = useState(() => sceneNow(scenesOn(new Date())));
-  return scene ? <SceneView scene={scene} resting={resting} zh={zh} /> : null;
+  const [now] = useState(() => sceneNow(scenesOn(new Date())));
+  return now ? <SceneView scene={now.scene} rare={now.rare} resting={resting} zh={zh} /> : null;
 }

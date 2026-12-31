@@ -35,36 +35,52 @@ const show = (on: boolean) => {
 
 export const useDockFigures = () => [useSyncExternalStore(subscribe, () => shown, () => shown), show] as const;
 
+interface Drawn {
+  id: string;
+  from?: string;
+}
+
 interface Choices<T> {
   only?: T;
   often: readonly T[];
   others: readonly T[];
+  rare?: readonly T[];
 }
 
 /** 有要多放的（春节的那些）时，十次里有七次从它们当中挑。 */
 const OFTEN = 0.7;
+/** 五十次里有一次藏着隐藏款。 */
+const RARE = 0.02;
 
-/** 随机挑一个，不和上次打开时的一样。有只属于今天的，先放它；上次刚放过，这次就放别的。 */
-export function draw<T extends { id: string }>({ only, often, others }: Choices<T>, last: string | null, random = Math.random): T | undefined {
+/** 随机挑一个，不和上次打开时的一样。有只属于今天的，先放它；上次刚放过，这次就放别的。隐藏款抽中了比什么都先放。 */
+export function draw<T extends Drawn>({ only, often, others, rare = [] }: Choices<T>, last: string | null, random = Math.random): T | undefined {
+  const fresh = (from: readonly T[]) => from.filter((one) => (one.from ?? one.id) !== last);
+  const one = (from: readonly T[]) => from[Math.min(from.length - 1, Math.floor(random() * from.length))];
+  if (rare.length && random() < RARE) return one(fresh(rare).length ? fresh(rare) : rare);
   if (only && only.id !== last) return only;
-  const fresh = (from: readonly T[]) => from.filter((one) => one.id !== last);
   const [first, second] = random() < OFTEN ? [often, others] : [others, often];
   // 能放的都刚放过，就还放它。
   const from = [fresh(first), fresh(second), [...often, ...others]].find((list) => list.length) ?? [];
-  return from[Math.min(from.length - 1, Math.floor(random() * from.length))];
+  return one(from);
 }
 
-let picked: { id: string } | undefined;
+let picked: { scene: string; rare?: string } | undefined;
 
-/** 这次打开启动器放哪一个。换到别的页面再回来还是它。 */
-export function sceneNow<T extends { id: string }>(choices: Choices<T>): T | undefined {
-  const all = [...(choices.only ? [choices.only] : []), ...choices.often, ...choices.others];
-  const kept = all.find((one) => one.id === picked?.id);
-  if (kept) return kept;
-  const next = draw(choices, read(LAST));
-  if (next) {
-    picked = next;
-    write(LAST, next.id);
+/** 这次打开启动器放哪一个，换到别的页面再回来还是它。抽中隐藏款时，平时放的是它变之前的样子。 */
+export function sceneNow<T extends Drawn>(choices: Choices<T>): { scene: T; rare?: T } | undefined {
+  const usual = [...(choices.only ? [choices.only] : []), ...choices.often, ...choices.others];
+  const kept = () => usual.find((one) => one.id === picked?.scene);
+  if (!kept()) {
+    const next = draw(choices, read(LAST));
+    if (!next) return undefined;
+    picked = next.from ? { scene: next.from, rare: next.id } : { scene: next.id };
+    write(LAST, picked.scene);
   }
-  return next;
+  const scene = kept();
+  return scene && { scene, rare: choices.rare?.find((one) => one.id === picked?.rare) };
 }
+
+/** 隐藏款已经看到了，这次打开期间不再放。 */
+export const rareSeen = () => {
+  if (picked) picked = { scene: picked.scene };
+};
