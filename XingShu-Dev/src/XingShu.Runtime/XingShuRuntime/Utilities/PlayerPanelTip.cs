@@ -104,6 +104,10 @@ internal static class PanelTip
         Ink(title, ink) + (string.IsNullOrEmpty(note) ? "" : "  " + Small(note, PanelInk.Soft)) +
         (string.IsNullOrEmpty(alert) ? "" : "\n" + Small(alert, PanelInk.Notice));
 
+    // What keeps something from being shown, and below it what to do about that.
+    internal static string Reason(string title, string text) =>
+        Ink(title, PanelInk.Notice) + (string.IsNullOrEmpty(text) ? "" : "\n" + Small(text, PanelInk.Soft));
+
     // A text from the tables of the game, in the size it has here.
     internal static string Body(string text)
     {

@@ -27,6 +27,11 @@ namespace XingShu.Runtime
         private const string PrefDeviceKey = "XingShu_MobileDeviceId_v1";
         private const string PrefTokenPrefix = "XingShu_MobileBind_Tok_";
         private const string PrefPendingPrefix = "XingShu_MobilePending_v1_";
+        private const string PrefExpiredPrefix = "XingShu_MobileBind_Expired_";
+        private const string Unbound = "绑定一次账号，合作局里" + HandsHelp.Press + "手牌", Expired = "这个账号的绑定过期了，重新绑定一次就好";
+        private const string Bound = "账号已绑定，合作局里" + HandsHelp.Press + "手牌", CodeExpired = "绑定码过期了，请重新获取";
+        // Time for the helper app to come up, and for its account to arrive once the player is back.
+        private const float HelperStart = 5f, HelperAnswer = 12f;
         private static readonly List<Dictionary<string, object>> QueuedDetails = new List<Dictionary<string, object>>();
 
         private static string _deviceId;
@@ -35,6 +40,7 @@ namespace XingShu.Runtime
         private static string _requestId;
         private static string _verifier;
         private static string _pairingCommand;
+        private static bool _fetchingCode;
         private static string _session;
         private static string _activeScope;
         private static long _authorizedUid;
@@ -43,6 +49,10 @@ namespace XingShu.Runtime
         private static float _pairingDeadline;
         private static long _pendingUid;
         private static bool _lastWasHands, _reportDenied;
+        // The account whose binding the server no longer accepts. Tells it from one that was never bound.
+        private static long _expiredUid;
+        private static float _helperDeadline;
+        private static bool _helperOpened;
         private static double _lastClock = ThinkingClock.RealSeconds(), _elapsed;
         private static float Now
         {
@@ -77,13 +87,30 @@ namespace XingShu.Runtime
         internal static string ActiveSessionToken => _session;
         internal static long AuthorizedUid => _authorizedUid;
         internal static CloudHandDiagnosticState CurrentHandDiagnostic =>
-            _session == null ? CloudHandDiagnosticState.Unbound : _handDiagnostic;
-        internal static string Status { get; private set; } = "一键同步「星枢手机助手」账号，进合作局自动推送队友手牌";
+            _session != null ? _handDiagnostic :
+            _expiredUid > 0 && _expiredUid == XingShuRuntimeHost.CurrentLocalPlayerId ? CloudHandDiagnosticState.LoginExpired : CloudHandDiagnosticState.Unbound;
+        internal static string Status { get; private set; } = Unbound;
+
+        // For the page that helps with the binding.
+        internal static bool IsBound => _session != null;
+        /// <summary>All the public spectating accounts are in use in this match.</summary>
+        internal static bool PoolFull => CurrentHandDiagnostic == CloudHandDiagnosticState.Busy;
+        /// <summary>What has to be sent to the bot is PairingCommand. This is how long it can still be sent.</summary>
+        internal static int PairingSecondsLeft => PairingCommand == null ? 0 : Math.Max(1, (int)Math.Ceiling(_pairingDeadline - Now));
+        /// <summary>The helper app was asked for its account and has not answered yet.</summary>
+        internal static bool WaitingForHelper => _session == null && _helperDeadline > 0f;
+        /// <summary>The code is being fetched, or the server is asked whether it has been sent.</summary>
+        internal static bool IsPairing => _verifier != null;
+        /// <summary>The server has been asked for a code and has not answered yet.</summary>
+        internal static bool IsFetchingCode => _fetchingCode;
+        /// <summary>There was a code, and nobody can send it any more.</summary>
+        internal static bool PairingExpired => Status == CodeExpired;
+
         internal static bool CanDisconnect => _session != null;
-        internal static string ButtonLabel => _session != null ? "刷新云端手牌" :
-            _verifier != null ? "取消绑定码" : "同步手机助手账号";
-        internal static string SecondaryButtonLabel => PairingCommand != null ? "复制指令" :
-            _session == null ? "QQ 绑定码" :
+        internal static string ButtonLabel => _session != null ? "刷新队友手牌" :
+            _verifier != null ? "取消绑定码" : "用手机助手绑定";
+        internal static string SecondaryButtonLabel => PairingCommand != null ? "复制绑定码" :
+            _session == null ? "用 QQ 绑定码" :
             CanReport ? "同步资料" : "";
         internal static bool ShowSecondaryButton => PairingCommand != null || _session == null || CanReport;
         internal static string PairingCommand => Now < _pairingDeadline ? _pairingCommand : null;
@@ -92,7 +119,15 @@ namespace XingShu.Runtime
 
         internal static void OnAppFocusChanged(bool hasFocus)
         {
-            if (!hasFocus) return;
+            if (!hasFocus)
+            {
+                if (_helperDeadline <= 0f) return;
+                // Something has opened. It gets as long as the player stays there.
+                _helperOpened = true;
+                _helperDeadline = float.MaxValue;
+                return;
+            }
+            if (_helperDeadline > 0f && _helperOpened) _helperDeadline = Now + HelperAnswer;
             _nextIntentCheck = 0f;
             _nextRoomProbe = 0f;
             _localRoomProbeUntil = Math.Max(_localRoomProbeUntil, Now + 60f);
@@ -125,6 +160,8 @@ namespace XingShu.Runtime
         {
             if (uid <= 0 || uid == _loadedPrefUid) return;
             _loadedPrefUid = uid;
+            _expiredUid = 0;
+            try { if (PlayerPrefs.HasKey(PrefExpiredPrefix + uid.ToString(CultureInfo.InvariantCulture))) _expiredUid = uid; } catch { }
             if (_verifier != null)
             {
                 if (_pendingUid == 0 || _pendingUid == uid) return;
@@ -140,7 +177,7 @@ namespace XingShu.Runtime
                 _activeScope = resumed.Scope;
                 _loginDeadline = Now + (float)(resumed.ExpiresAtUtc - DateTime.UtcNow).TotalSeconds;
                 _nextPoll = 0;
-                Status = "正在取回 QQ 已批准的游戏同步授权…";
+                Status = "正在确认上次的绑定码…";
                 return;
             }
             string saved = "";
@@ -153,7 +190,7 @@ namespace XingShu.Runtime
                 _reportDenied = false;
                 _lastUploadedReport = null;
                 _handDiagnostic = CloudHandDiagnosticState.None;
-                Status = "已连接星枢全端同步（UID " + uid + "），合作局自动推送手牌";
+                Status = Bound;
                 XingShuRuntimeHost.LogLifecycle("[AndroidCloudHands] 已从本地缓存恢复同步凭证; uid=" + uid);
                 GameLibraryExporter.Request(1f);
             }
@@ -163,8 +200,10 @@ namespace XingShu.Runtime
                 _authorizedUid = 0;
                 _activeScope = null;
                 HandTruthSource.ClearCloudMirror();
-                Status = "检测到游戏账号切换，可点击「同步手机助手账号」重新连接";
+                Status = "换了游戏账号，这个号还没绑定。" + Unbound;
             }
+            else if (_session == null) Status = Unbound;
+            if (_session == null && _expiredUid == uid) Status = Expired;
         }
 
         private static void PersistSession(long uid, string token, string scope)
@@ -189,6 +228,31 @@ namespace XingShu.Runtime
             catch { }
         }
 
+        // Kept for the next start of the game as well: the token itself is gone by then.
+        private static void MarkExpired(long uid)
+        {
+            if (uid <= 0) return;
+            _expiredUid = uid;
+            try
+            {
+                PlayerPrefs.SetString(PrefExpiredPrefix + uid.ToString(CultureInfo.InvariantCulture), "1");
+                PlayerPrefs.Save();
+            }
+            catch { }
+        }
+
+        private static void ForgetExpired(long uid)
+        {
+            if (_expiredUid == uid) _expiredUid = 0;
+            if (uid <= 0) return;
+            try
+            {
+                PlayerPrefs.DeleteKey(PrefExpiredPrefix + uid.ToString(CultureInfo.InvariantCulture));
+                PlayerPrefs.Save();
+            }
+            catch { }
+        }
+
         private static void ClearPendingLogin()
         {
             if (_pendingUid <= 0) return;
@@ -202,17 +266,17 @@ namespace XingShu.Runtime
             if (_session != null)
             {
                 _nextPoll = 0;
-                Status = "正在刷新本局云端手牌…";
+                Status = "正在刷新队友的手牌…";
                 return;
             }
             if (_verifier != null)
             {
-                Reset("已取消本次绑定码，可点「同步手机助手账号」或重新生成绑定码");
+                Reset("已取消这个绑定码。需要时可以重新绑定");
                 return;
             }
             if (currentUid <= 0)
             {
-                Status = "请先在游戏内登录账号，再同步手机助手或生成 QQ 绑定码";
+                Status = "请先在游戏里登录账号，再来绑定";
                 return;
             }
             _localBridgeProbeUntil = Now + 60f;
@@ -230,7 +294,9 @@ namespace XingShu.Runtime
                     ? "xingshu-installer://sync-game"
                     : "xingshu-installer://sync-game?" + string.Join("&", queryParts.ToArray());
                 Application.OpenURL(deepLink);
-                Status = "正在从星枢手机助手获取账号并自动同步…（若未安装助手，可点右侧「QQ 绑定码」）";
+                _helperOpened = false;
+                _helperDeadline = Now + HelperStart;
+                Status = "正在打开星枢手机助手…";
             }
             catch
             {
@@ -238,15 +304,41 @@ namespace XingShu.Runtime
             }
         }
 
+        /// <summary>
+        /// Gets a code that can be sent. One from before the game was restarted, or from more than two minutes ago, is
+        /// still being asked about but can no longer be shown, so it makes way.
+        /// </summary>
+        internal static void RenewPairingCode()
+        {
+            if (_session != null || _fetchingCode || PairingCommand != null) return;
+            if (_verifier != null && XingShuRuntimeHost.CurrentLocalPlayerId > 0)
+            {
+                // The question about the old code is no longer of interest. Anything else is let finish first.
+                if (_request != null && _onComplete == CompleteLogin)
+                {
+                    _request.Abort();
+                    _request.Dispose();
+                    _request = null;
+                    _onComplete = null;
+                }
+                if (_request != null) return;
+                ClearPendingLogin();
+                _requestId = _verifier = _pairingCommand = _activeScope = null;
+                _loginDeadline = _pairingDeadline = 0f;
+            }
+            StartPairingCode();
+        }
+
         private static void StartPairingCode()
         {
             long currentUid = XingShuRuntimeHost.CurrentLocalPlayerId;
             if (currentUid <= 0)
             {
-                Status = "请先在游戏内登录账号，再生成 QQ 绑定码";
+                Status = "请先在游戏里登录账号，再来绑定";
                 return;
             }
             if (_request != null) return;
+            _helperDeadline = 0f;
             _pendingUid = currentUid;
             using (var random = RandomNumberGenerator.Create())
             using (var sha = SHA256.Create())
@@ -254,7 +346,7 @@ namespace XingShu.Runtime
                 var entropy = new byte[32];
                 random.GetBytes(entropy);
                 _verifier = Base64Url(entropy);
-                Status = "正在向星枢服务器申请 8 位绑定码";
+                Status = "正在获取绑定码…";
                 string nick = "";
                 try
                 {
@@ -273,6 +365,7 @@ namespace XingShu.Runtime
                     ["platform"] = XingShuBridgeClient.DetectPlatform(),
                     ["code_challenge"] = Base64Url(sha.ComputeHash(Encoding.ASCII.GetBytes(_verifier)))
                 };
+                _fetchingCode = true;
                 PostJson("/auth/device", BridgeJson.Serialize(body), null, ShowPairingCode);
             }
         }
@@ -281,7 +374,7 @@ namespace XingShu.Runtime
         {
             string session = _session;
             ClearPersistedSession(_authorizedUid);
-            Reset("已退出游戏同步，QQ 账号绑定仍保留");
+            Reset("已在这台手机上退出，合作局不再显示队友的手牌。QQ 里的绑定还在");
             if (session != null) PostJson("/auth/logout", "{}", session, (_, __) => { });
         }
 
@@ -291,12 +384,12 @@ namespace XingShu.Runtime
             if (cmd != null)
             {
                 GUIUtility.systemCopyBuffer = cmd;
-                Status = "已复制指令「" + cmd + "」，请去 QQ 群/私聊粘贴发送";
+                Status = "已复制“" + cmd + "”，请发到星枢的 QQ 群 " + HandsPhoneLook.QqGroup;
                 return;
             }
             if (_session == null)
             {
-                StartPairingCode();
+                RenewPairingCode();
                 return;
             }
             if (!CanReport) return;
@@ -304,7 +397,7 @@ namespace XingShu.Runtime
             _reportRetryAt = 0f;
             GameLibraryExporter.ResetMobileDedup();
             GameLibraryExporter.Request(0f);
-            Status = "正在立即上传最新角色进度与战绩到 QQ Bot";
+            Status = "正在上传角色进度和战绩…";
         }
 
         internal static bool EnqueueReport(string reportJson)
@@ -350,6 +443,12 @@ namespace XingShu.Runtime
             long uid = XingShuRuntimeHost.CurrentLocalPlayerId;
             ReadAppLoginIntent();
             if (uid > 0) EnsureSavedSessionLoaded(uid);
+            // It may still have been sent in time, so the server goes on being asked. It is only no longer shown.
+            if (_pairingCommand != null && PairingCommand == null)
+            {
+                _pairingCommand = null;
+                Status = CodeExpired;
+            }
 
             if (_request != null)
             {
@@ -405,16 +504,24 @@ namespace XingShu.Runtime
                 _nextBridgeProbe = now + 2f;
                 ProbeLocalLoopback("/handoff", isRoom: false);
             }
+            if (_helperDeadline > 0f && now >= _helperDeadline)
+            {
+                _helperDeadline = 0f;
+                if (_session == null && _appHandoff == null && _requestId == null)
+                    Status = _helperOpened
+                        ? "还没有收到手机助手的账号。可以再试一次，或改用 QQ 绑定码"
+                        : "手机助手没有打开，可能还没安装。可以改用 QQ 绑定码";
+            }
             if (_appHandoff != null && now < _appHandoffDeadline && uid > 0)
             {
                 if (uid.ToString(CultureInfo.InvariantCulture) != _appUid)
                 {
-                    Status = "当前游戏 UID 与助手账号不同，请切换游戏账号后继续";
+                    Status = "手机助手里的账号不是现在玩的这个号。换成同一个号就会继续绑定";
                     return;
                 }
                 string handoff = _appHandoff;
                 _appHandoff = null;
-                Status = "正在接续星枢助手登录，同步账号与手牌权限…";
+                Status = "正在用手机助手的账号绑定…";
                 var body = new Dictionary<string, string> { ["handoff"] = handoff, ["playerId"] = _appUid };
                 PostJson("/auth/mobile/claim", BridgeJson.Serialize(body), null, (code, data) =>
                 {
@@ -422,12 +529,12 @@ namespace XingShu.Runtime
                     if (code == 200 && Field(data, "status") == "succeeded")
                     {
                         CompleteLogin(code, data);
-                        if (_session != null) Status = "星枢账号已接续，正在同步资料与合作手牌";
+                        if (_session != null) Status = Bound;
                         XingShuRuntimeHost.LogLifecycle("[AndroidCloudHands] /auth/mobile/claim 成功; uid=" + uid + "; scope=" + (_activeScope ?? ""));
                     }
                     else
                     {
-                        Status = "助手账号同步未完成，请回到助手重新点击「启动游戏并同步当前账号」";
+                        Status = "没有绑定成功。请回到手机助手再点一次“启动游戏并同步当前账号”，或改用 QQ 绑定码";
                         XingShuRuntimeHost.LogLifecycle("[AndroidCloudHands] /auth/mobile/claim 失败; code=" + code + "; status=" + Field(data, "status"));
                     }
                 });
@@ -438,7 +545,7 @@ namespace XingShu.Runtime
             {
                 if (now >= _loginDeadline)
                 {
-                    Reset("绑定码已过期，请重新点击生成");
+                    Reset(CodeExpired);
                     return;
                 }
                 if (now < _nextPoll) return;
@@ -464,15 +571,15 @@ namespace XingShu.Runtime
             {
                 if (room > 0 && HandCardDisplayManager.IsPVEMode())
                 {
-                    _handDiagnostic = CloudHandDiagnosticState.Unbound;
-                    LogDiagnosticTransition(room, CloudHandDiagnosticState.Unbound, 0, "no_session");
+                    _handDiagnostic = CloudHandDiagnosticState.None;
+                    LogDiagnosticTransition(room, CurrentHandDiagnostic, 0, "no_session");
                 }
                 return;
             }
 
             var manager = SimpleSingletonProvider<GameLogicManager>.inst;
             bool handsDue = now >= _nextPoll && room > 0 && uid == _authorizedUid &&
-                manager?.watch?.PlayerIsWatcher() != true && HandCardDisplayManager.IsPVEMode();
+                manager?.watch?.PlayerIsWatcher() != true && !HandSessionLifecycle.Replaying() && HandCardDisplayManager.IsPVEMode();
             bool reportDue = _pendingReportJson != null && now >= _reportRetryAt && CanReport;
             var work = MobileCloudPollPolicy.Next(handsDue, reportDue, _lastWasHands);
             if (work == MobileCloudWork.Report)
@@ -488,7 +595,7 @@ namespace XingShu.Runtime
             if (now < _nextPoll) return;
             _nextPoll = now + 2f;
 
-            if (room <= 0 || manager?.watch?.PlayerIsWatcher() == true || !HandCardDisplayManager.IsPVEMode())
+            if (room <= 0 || manager?.watch?.PlayerIsWatcher() == true || HandSessionLifecycle.Replaying() || !HandCardDisplayManager.IsPVEMode())
             {
                 _handDiagnostic = CloudHandDiagnosticState.None;
                 HandTruthSource.ClearCloudHandStatus();
@@ -504,12 +611,9 @@ namespace XingShu.Runtime
                     };
                     PostJson("/account/data/live-hands", BridgeJson.Serialize(releaseBody), _session, (_, __) => { });
                 }
-                if (_activeScope == "mobile_bind")
-                    Status = string.IsNullOrEmpty(_lastUploadedReport)
-                        ? "已绑定 QQ 全端同步，正在收集资料并准备同步"
-                        : "已绑定 QQ 全端同步（资料与合作手牌均已就绪）";
-                else
-                    Status = "已授权，等待允许观战的合作对局";
+                Status = _activeScope == "mobile_bind" && string.IsNullOrEmpty(_lastUploadedReport)
+                    ? Bound + "。正在准备同步资料"
+                    : Bound;
                 return;
             }
             if (uid != _authorizedUid)
@@ -517,7 +621,7 @@ namespace XingShu.Runtime
                 _handDiagnostic = CloudHandDiagnosticState.AccountMismatch;
                 HandTruthSource.SetCloudHandStatus(room, CloudHandDiagnosticState.AccountMismatch);
                 LogDiagnosticTransition(room, CloudHandDiagnosticState.AccountMismatch, 0, "uid_mismatch");
-                Status = "本局账号与绑定账号不一致";
+                Status = MobileCloudPollPolicy.DescribeStatusForUi(CloudHandDiagnosticState.AccountMismatch, false);
                 return;
             }
             long epoch = HandSessionLifecycle.AndroidMatchEpoch;
@@ -595,7 +699,8 @@ namespace XingShu.Runtime
             _appUid = uid;
             _lastConsumedIntentHandoff = handoff;
             _appHandoffDeadline = Now + 120f;
-            Status = "已收到星枢助手账号（UID " + uid + "），正在自动完成同步…";
+            _helperDeadline = 0f;
+            Status = "已收到手机助手的账号，正在绑定…";
             XingShuRuntimeHost.LogLifecycle("[AndroidCloudHands] 已接收助手同步凭据; source=" + source + "; uid=" + uid);
             return true;
         }
@@ -662,6 +767,9 @@ namespace XingShu.Runtime
 
         private static void ShowPairingCode(long code, Dictionary<string, object> value)
         {
+            _fetchingCode = false;
+            // Another account is played with by now.
+            if (_verifier == null) return;
             string id = Field(value, "request_id");
             string pairingCode = Field(value, "pairing_code");
             string scope = Field(value, "scope");
@@ -669,7 +777,7 @@ namespace XingShu.Runtime
                 !Regex.IsMatch(id, @"\A[A-Za-z0-9_-]{32}\z") ||
                 !Regex.IsMatch(pairingCode, @"\A[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}\z"))
             {
-                Reset("无法生成 QQ 绑定码，请检查网络后重试");
+                Reset("没有拿到绑定码，请检查网络后重试");
                 return;
             }
             _requestId = id;
@@ -683,7 +791,7 @@ namespace XingShu.Runtime
                 Scope=scope, ExpiresAtUtc=DateTime.UtcNow.AddSeconds(ttl) };
             try { PlayerPrefs.SetString(PrefPendingPrefix + _pendingUid, pending.Encode()); PlayerPrefs.Save(); } catch { }
             _pairingCommand = (scope == "mobile_bind" ? "趴绑定 " : "趴连接 ") + pairingCode;
-            Status = "请向 QQ Bot 发送（可点右侧复制）：\n" + _pairingCommand + "（2 分钟有效）";
+            Status = "把这句话发到星枢的 QQ 群 " + HandsPhoneLook.QqGroup + "，2 分钟内有效：\n" + _pairingCommand;
         }
 
         private static void CompleteLogin(long code, Dictionary<string, object> value)
@@ -699,10 +807,12 @@ namespace XingShu.Runtime
                         !long.TryParse(Field(account as Dictionary<string, object>, "uid"), out _authorizedUid) ||
                         _authorizedUid <= 0)
                     {
-                        Reset("未能确认授权账号，请重新发起");
+                        Reset("没有绑定成功，请重新获取绑定码");
                         return;
                     }
                     _session = token;
+                    _helperDeadline = 0f;
+                    ForgetExpired(_authorizedUid);
                     _activeScope = scope;
                     ClearPendingLogin();
                     _reportDenied = false;
@@ -714,14 +824,12 @@ namespace XingShu.Runtime
                     _lastUploadedReport = null;
                     GameLibraryExporter.ResetMobileDedup();
                     GameLibraryExporter.Request(0f);
-                    Status = scope == "mobile_bind"
-                        ? "全端账号连接成功！正在自动上传战绩与角色数据"
-                        : "已授权，等待允许观战的合作对局";
+                    Status = Bound;
                     return;
                 case "expired":
                 case "superseded":
                 case "failed":
-                    Reset("绑定码未通过或已失效，请重新生成");
+                    Reset("绑定码没有通过或已经失效，请重新获取");
                     return;
             }
         }
@@ -737,11 +845,10 @@ namespace XingShu.Runtime
                     _reportDenied = true;
                     _pendingReportJson = null;
                     _nextPoll = 0;
-                    Status = "资料上传暂不可用，继续核对云端手牌连接";
+                    Status = "资料暂时不能上传，不影响看队友的手牌";
                     return;
                 }
-                ClearPersistedSession(_authorizedUid);
-                Reset("QQ 全端同步已失效或已在其他端重新登录，请重新绑定后再试");
+                ExpireSession(_authorizedUid);
                 return;
             }
             if (code == 200 && Field(data, "status") == "ok")
@@ -754,7 +861,7 @@ namespace XingShu.Runtime
                     int.TryParse(Convert.ToString(du, CultureInfo.InvariantCulture), out detailsUpdated);
                 }
                 if (detailsUpdated > 0) ConsumeQueuedDetails(detailsUpdated);
-                Status = "已同步最新账号数据与战绩到 QQ Bot";
+                Status = "角色进度和战绩已经同步";
                 return;
             }
             if (code == 400)
@@ -770,17 +877,24 @@ namespace XingShu.Runtime
             _reportRetryAt = Now + 15f;
         }
 
+        private static void ExpireSession(long uid)
+        {
+            ClearPersistedSession(uid);
+            Reset(Expired);
+            MarkExpired(uid);
+            HandCardDisplayManager.OverlayRenderDirty = true;
+        }
+
         private static void CompleteHandRead(long code, Dictionary<string, object> data, long room, long uid, long epoch)
         {
             if (uid != _authorizedUid || uid != XingShuRuntimeHost.CurrentLocalPlayerId) return;
             if (code == 401)
             {
-                ClearPersistedSession(uid);
-                Reset("授权已过期或已退出，请重新绑定");
+                ExpireSession(uid);
                 return;
             }
             string rawStatus = Field(data, "status");
-            var state = MobileCloudPollPolicy.ClassifyLiveHandsStatus(code, rawStatus);
+            var state = MobileCloudPollPolicy.ClassifyLiveHandsStatus(code, rawStatus, Field(data, "reason"));
             int poolWatching = 0;
             int poolTotal = 0;
             int.TryParse(Field(data, "poolWatching"), NumberStyles.Integer, CultureInfo.InvariantCulture, out poolWatching);
@@ -808,7 +922,7 @@ namespace XingShu.Runtime
                     {
                         _handDiagnostic = CloudHandDiagnosticState.WaitingCards;
                         HandTruthSource.SetCloudHandStatus(room, CloudHandDiagnosticState.WaitingCards);
-                        Status = "云端快照与本局不匹配，正在重新读取";
+                        Status = MobileCloudPollPolicy.DescribeStatusForUi(CloudHandDiagnosticState.WaitingCards, allBots);
                         LogDiagnosticTransition(room, _handDiagnostic, code, "payload_null");
                         return;
                     }
@@ -931,7 +1045,7 @@ namespace XingShu.Runtime
             }
         }
 
-        internal static void Reset(string status = "云端绑定已关闭")
+        internal static void Reset(string status = Unbound)
         {
             ClearPendingLogin();
             if (_request != null)
@@ -945,12 +1059,15 @@ namespace XingShu.Runtime
             _appHandoff = _appUid = null;
             _pendingReportJson = _inFlightReportJson = _lastUploadedReport = null;
             _authorizedUid = 0;
-            _reportDenied = _lastWasHands = false;
+            _helperDeadline = 0f;
+            _fetchingCode = _reportDenied = _lastWasHands = false;
             _handDiagnostic = CloudHandDiagnosticState.None;
             _lastLoggedDiagnostic = CloudHandDiagnosticState.None;
             _lastDiagnosticRoom = 0;
             lock (QueuedDetails) { QueuedDetails.Clear(); }
             HandTruthSource.ClearCloudMirror();
+            // What was known about this match belongs to the account that has just gone.
+            HandTruthSource.ClearCloudHandStatus();
             Status = status;
         }
 

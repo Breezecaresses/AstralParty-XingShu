@@ -473,9 +473,10 @@ for (const name of ['ModRows.tsx', 'ModBoard.tsx', 'modsController.tsx']) {
   assert.doesNotMatch(page(name), /安装星枢插件后生效/, `${name} 不要自己写这一句`);
 }
 
-// 用不了的时候，“手牌监视”不能再说“联动就绪”。
+// 用不了的时候，“手牌监视”不能再说登录好了就能看到。窄窗口的那一条也一样。
 assert.ok(page('ModDetail.tsx').includes('!item.paused && !launch.waitsForPlugin && <HandMonitorLinkNote'));
 assert.ok(page('ModPage.tsx').includes('!item?.paused && !launch.waitsForPlugin && <HandMonitorLinkNote'));
+assert.match(page('ModDetail.tsx'), /handMonitor && !item\.adaptation && !item\.paused && !launch\.waitsForPlugin \? \(\s*<HandMonitorLinkNote/);
 
 // 列着模组名的句子只在标点处换行，名字不从中间断开。
 for (const name of ['HomePage.tsx', 'DiagnosticsPage.tsx', 'ball/BallWindow.tsx']) assert.match(page(name), /<Sentences texts=\{(notes|\[[^\n]*pausedNote\()/, `${name} 不能把模组名拆成两半`);

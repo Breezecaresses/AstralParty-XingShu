@@ -5,6 +5,11 @@
 
 export const XINGSHU_PROTOCOL_SCHEME = 'xingshu';
 
+/** `xingshu://hands`: the in-game hint opens the Desktop Hub guide for seeing teammates' hands. */
+export const HANDS_GUIDE_URI = `${XINGSHU_PROTOCOL_SCHEME}://hands`;
+/** The in-app route the backend hands over for it. */
+export const HANDS_GUIDE_ROUTE = '/hands';
+
 const SAFE_MOD_REF_RE = /^[A-Za-z0-9._-]{1,120}$/;
 const SAFE_VERSION_RE = /^[A-Za-z0-9._+-]{1,64}$/;
 

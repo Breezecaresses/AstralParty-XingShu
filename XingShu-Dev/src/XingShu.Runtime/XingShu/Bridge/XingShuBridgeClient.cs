@@ -97,6 +97,7 @@ namespace XingShu.Bridge
         private volatile bool _isHandshakeComplete;
         private volatile bool _hubHasFeedbackForm;
         private volatile bool _hubCanBringToFront;
+        private volatile bool _hubHasHandsGuide;
 
         private string _currentSessionChallenge;
         private long? _currentSessionGeneration;
@@ -119,6 +120,8 @@ namespace XingShu.Bridge
         public bool HubHasFeedbackForm => _isConnected && _isHandshakeComplete && _hubHasFeedbackForm;
         /// <summary>The launcher is open, and new enough to bring the window of the game to the front.</summary>
         public bool HubCanBringToFront => _isConnected && _isHandshakeComplete && _hubCanBringToFront;
+        /// <summary>The launcher is open, and new enough to know xingshu://hands.</summary>
+        public bool HubHasHandsGuide => _isConnected && _isHandshakeComplete && _hubHasHandsGuide;
         public long LastHeartbeatTimestamp => _lastHeartbeatTimestamp;
         public long LastLatencyMs => _lastLatencyMs;
         public long TotalMessagesSent => _totalMessagesSent;
@@ -137,6 +140,9 @@ namespace XingShu.Bridge
         private static string _runtimeDataPath;
         private static string _runtimeGameVersion;
         private readonly Queue<BridgeEnvelope> _mainThreadMessages = new Queue<BridgeEnvelope>();
+
+        // Put into the queue by this client when a launcher is gone, in front of all the next one says.
+        internal const string LinkLost = "LOCAL_LINK_LOST";
 
         // Called on Unity's main thread before any bridge worker is started.
         public static void InitializeRuntimeEnvironment()
@@ -648,11 +654,19 @@ namespace XingShu.Bridge
 
         private void CleanupSession()
         {
+            bool wasLinked = _isHandshakeComplete;
             _isConnected = false;
             _isHandshakeComplete = false;
             _hubHasFeedbackForm = false;
             _hubCanBringToFront = false;
-            lock (_mainThreadMessages) { _mainThreadMessages.Clear(); }
+            _hubHasHandsGuide = false;
+            lock (_mainThreadMessages)
+            {
+                // Tried again while the main thread is still loading, this must not take the farewell away.
+                wasLinked |= _mainThreadMessages.Any(message => message.messageType == LinkLost);
+                _mainThreadMessages.Clear();
+                if (wasLinked) _mainThreadMessages.Enqueue(BridgeEnvelope.Create(LinkLost, null));
+            }
 #if !XINGSHU_ANDROID_PREVIEW
             try
             {
@@ -800,6 +814,7 @@ namespace XingShu.Bridge
 
                     _hubHasFeedbackForm = HubCan(env, "feedback_form");
                     _hubCanBringToFront = HubCan(env, "game_front");
+                    _hubHasHandsGuide = HubCan(env, "hands_guide");
                     _isHandshakeComplete = true;
 
                     // 提取可能存在的 generation 与 Hub 校验后的权威 platformId
@@ -909,6 +924,7 @@ namespace XingShu.Bridge
                     }
                     break;
 
+                case BridgeProtocol.TypeHandTruthMirrorEnd:
                 case BridgeProtocol.TypeCloudHandStatus:
                 case BridgeProtocol.TypeGameFrontResult:
                     lock (_mainThreadMessages)
@@ -949,6 +965,33 @@ namespace XingShu.Bridge
             return HandleHandTruthMirror(env, out _);
         }
 
+        /// <summary>The own spectating account no longer gives the hands of this match.</summary>
+        public bool HandleHandTruthMirrorEnd(BridgeEnvelope env)
+        {
+            long roomId = 0;
+            if (env?.payload is Dictionary<string, object> dict && dict.TryGetValue("roomId", out var rObj) && rObj != null)
+            {
+                try { roomId = Convert.ToInt64(rObj); } catch { }
+            }
+            return roomId > 0 && EndRelayedHands(roomId, true);
+        }
+
+        /// <summary>Without the launcher nobody passes anything on. That says nothing about the spectating account.</summary>
+        internal bool HandleLinkLost()
+        {
+            return EndRelayedHands(0, false);
+        }
+
+        private static bool EndRelayedHands(long roomId, bool altLost)
+        {
+            if (!XingShu.Truth.HandTruthSource.EndRelayedHands(roomId, altLost)) return false;
+            Log(string.Format("[XingShuBridgeClient] HAND_TRUTH_MIRROR_END: room={0}, altLost={1}", roomId, altLost));
+            XingShuRuntime.Utilities.HandCardDisplayManager.OverlayRenderDirty = true;
+            XingShuRuntime.Utilities.HandCardDisplayManager.MarkOverlayDirty("RelayedHandsEnded");
+            try { XingShuRuntime.Utilities.HandCardDisplayManager.RefreshAllWidgets(); } catch { }
+            return true;
+        }
+
         public bool HandleCloudHandStatus(BridgeEnvelope env)
         {
             if (env?.payload is Dictionary<string, object> dict)
@@ -963,6 +1006,7 @@ namespace XingShu.Bridge
                 {
                     rawStatus = Convert.ToString(sObj) ?? "";
                 }
+                string reason = dict.TryGetValue("reason", out var whyObj) ? whyObj as string : null;
                 int poolWatching = 0;
                 if (dict.TryGetValue("poolWatching", out var wObj) && wObj != null)
                 {
@@ -979,7 +1023,7 @@ namespace XingShu.Bridge
                 }
                 if (roomId > 0 && !string.IsNullOrEmpty(rawStatus))
                 {
-                    var state = XingShu.Runtime.MobileCloudPollPolicy.ClassifyLiveHandsStatus(200, rawStatus);
+                    var state = XingShu.Runtime.MobileCloudPollPolicy.ClassifyLiveHandsStatus(200, rawStatus, reason);
                     if (XingShu.Truth.HandTruthSource.SetCloudHandStatus(roomId, state, poolWatching, poolTotal))
                     {
                         Log(string.Format("[XingShuBridgeClient] CLOUD_HAND_STATUS: room={0}, status='{1}' ({2}), pool={3}/{4}",
@@ -1082,6 +1126,21 @@ namespace XingShu.Bridge
                     return false;
                 }
 
+                // Hands are shown in co-op only. In any other match they would also make this game look like a spectator.
+                if (!XingShuRuntime.Utilities.HandCardDisplayManager.IsPVEMode())
+                {
+                    rejectionReason = "Not a co-op match";
+                    Log(string.Format("[XingShuBridgeClient] HAND_TRUTH_MIRROR 拒绝: 房间 {0} 不是合作局", payload.roomId));
+                    return false;
+                }
+                // What this game watches itself is never mixed with what another one saw. A recording has the room of a match that is over.
+                if (XingShu.Truth.HandSessionLifecycle.Watching() || XingShu.Truth.HandSessionLifecycle.Replaying())
+                {
+                    rejectionReason = "This game is watching a match or a replay itself";
+                    Log("[XingShuBridgeClient] HAND_TRUTH_MIRROR 拒绝: 本机正在观战或看回放");
+                    return false;
+                }
+
                 // 5. Monotonicity & Ingest into unified stores
                 if (payload.spectatorSessionEpoch <= XingShu.Truth.HandSessionLifecycle.RetiredMirrorEpoch)
                 {
@@ -1096,7 +1155,7 @@ namespace XingShu.Bridge
                     return false;
                 }
 
-                XingShu.Spectator.SpectatorStateStore.RecordSnapshot(payload);
+                XingShu.Spectator.SpectatorStateStore.RecordRelayedSnapshot(payload);
 
                 Log(string.Format(
                     "[XingShuBridgeClient] HAND_TRUTH_MIRROR 镜像入仓成功: RoomId={0}, Epoch={1}, Seq={2}, 玩家数={3}",

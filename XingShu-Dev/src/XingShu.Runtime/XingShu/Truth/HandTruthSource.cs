@@ -104,6 +104,7 @@ namespace XingShu.Truth
         private static XingShu.Runtime.CloudHandDiagnosticState _cloudStatusState = XingShu.Runtime.CloudHandDiagnosticState.None;
         private static int _cloudStatusPoolWatching;
         private static int _cloudStatusPoolTotal;
+        private static long _ownAltLostRoomId;
 
         internal static bool SetCloudHandStatus(long roomId, XingShu.Runtime.CloudHandDiagnosticState state, int poolWatching = 0, int poolTotal = 0)
         {
@@ -261,7 +262,7 @@ namespace XingShu.Truth
             var manager = SimpleSingletonProvider<GameLogicManager>.inst;
             var room = manager?.room?.curRoomInfo;
             if (room == null || payload.roomId <= 0 || payload.roomId != HandSessionLifecycle.ActiveRoomId()
-                || !HandCardDisplayManager.IsPVEMode() || manager.watch?.PlayerIsWatcher() == true
+                || !HandCardDisplayManager.IsPVEMode() || manager.watch?.PlayerIsWatcher() == true || HandSessionLifecycle.Replaying()
                 || payload.spectatorAccountPlayerId <= 0 || payload.playerId <= 0
                 || manager.account?.IsSelf(payload.playerId) != true
                 || payload.spectatorAccountPlayerId == payload.playerId
@@ -320,6 +321,7 @@ namespace XingShu.Truth
                 DateTime.UtcNow);
             if (recorded)
             {
+                lock (_syncRoot) { _ownAltLostRoomId = 0; }
                 SetCloudHandStatus(payload.roomId, XingShu.Runtime.CloudHandDiagnosticState.Ready);
             }
             return recorded;
@@ -359,45 +361,61 @@ namespace XingShu.Truth
             catch { return false; }
         }
 
+        /// <summary>The own spectating account gave the hands of this match, and has gone. Main thread only.</summary>
+        internal static bool OwnAltLost
+        {
+            get
+            {
+                long lost;
+                lock (_syncRoot) { lost = _ownAltLostRoomId; }
+                return lost > 0 && lost == HandSessionLifecycle.ActiveRoomId();
+            }
+        }
+
+        /// <summary>
+        /// Ends the hands which the launcher passed on, and leaves everything this game sees itself.
+        /// Room 0 stands for any room. The cloud hands take over with the next look at the players.
+        /// </summary>
+        internal static bool EndRelayedHands(long roomId, bool altLost)
+        {
+            if (!SpectatorStateStore.ClearRelayed(roomId, out long ended)) return false;
+            lock (_syncRoot)
+            {
+                if (_currentSnapshot.SourceMode == HandTruthSourceMode.HUB_MIRROR_FROM_SPECTATOR && _currentSnapshot.RoomId == ended)
+                    _currentSnapshot = new HandTruthSnapshot();
+                if (altLost) _ownAltLostRoomId = ended;
+            }
+            return true;
+        }
+
+        /// <summary>What stands between the player and the hands of the others. Main thread only.</summary>
+        internal static XingShu.Runtime.CloudHandDiagnosticState GetHandsHelpState()
+        {
+            if (HandSessionLifecycle.Replaying()) return XingShu.Runtime.CloudHandDiagnosticState.Replay;
+            // Hands from a spectator are complete. A missing one is only late.
+            if (SpectatorStateStore.IsInSpectatorSession()) return XingShu.Runtime.CloudHandDiagnosticState.Ready;
+            // The first hands of a match that this game watches come from the game itself, without a launcher or an account.
+            if (HandSessionLifecycle.Watching()) return XingShu.Runtime.CloudHandDiagnosticState.WaitingCards;
+#if XINGSHU_ANDROID_PREVIEW
+            return XingShu.Runtime.AndroidCloudHands.CurrentHandDiagnostic;
+#else
+            if (!XingShu.Bridge.XingShuBridgeClient.Instance.IsHandshakeComplete)
+                return XingShu.Runtime.CloudHandDiagnosticState.HubDisconnected;
+            long room = HandSessionLifecycle.ActiveRoomId();
+            var cloud = GetActiveCloudHandStatus(room, out _, out _);
+            if (cloud == XingShu.Runtime.CloudHandDiagnosticState.LoginExpired) return cloud;
+            if (OwnAltLost && !_cloudMirrorStore.HasHands(room, DateTime.UtcNow))
+                return XingShu.Runtime.CloudHandDiagnosticState.OwnAltLost;
+            return cloud;
+#endif
+        }
+
+        /// <summary>What the launcher says about the public accounts in this match, whatever else is in the way.</summary>
+        internal static XingShu.Runtime.CloudHandDiagnosticState CloudState => GetActiveCloudHandStatus(HandSessionLifecycle.ActiveRoomId(), out _, out _);
+
         internal static string GetPendingHandReason()
         {
-            long activeRoom = HandSessionLifecycle.ActiveRoomId();
-            var cloudState = GetActiveCloudHandStatus(activeRoom, out int poolWatching, out int poolTotal);
-#if XINGSHU_ANDROID_PREVIEW
-            if (cloudState == XingShu.Runtime.CloudHandDiagnosticState.None)
-            {
-                cloudState = XingShu.Runtime.AndroidCloudHands.CurrentHandDiagnostic;
-            }
-            return XingShu.Runtime.MobileCloudPollPolicy.DescribePendingHandTag(
-                cloudState,
-                AllTeammatesBotInActiveRoom(),
-                poolWatching,
-                poolTotal);
-#else
-            if (cloudState != XingShu.Runtime.CloudHandDiagnosticState.None)
-            {
-                return XingShu.Runtime.MobileCloudPollPolicy.DescribePendingHandTag(
-                    cloudState,
-                    AllTeammatesBotInActiveRoom(),
-                    poolWatching,
-                    poolTotal);
-            }
-            if (SpectatorStateStore.IsInSpectatorSession())
-            {
-                return "等待观战端完整手牌数据";
-            }
-            if (!XingShu.Bridge.XingShuBridgeClient.Instance.IsHandshakeComplete)
-            {
-                return XingShu.Runtime.MobileCloudPollPolicy.DescribePendingHandTag(
-                    XingShu.Runtime.CloudHandDiagnosticState.HubDisconnected,
-                    AllTeammatesBotInActiveRoom(),
-                    0,
-                    0);
-            }
-            return AllTeammatesBotInActiveRoom()
-                ? "人机房未开观战/无QQ Bot接入"
-                : "等待启动器/云端观战接入房间";
-#endif
+            return XingShu.Runtime.MobileCloudPollPolicy.DescribePendingHandTag(GetHandsHelpState(), AllTeammatesBotInActiveRoom());
         }
 
         public static HandTruthSnapshot CurrentSnapshot
@@ -629,6 +647,7 @@ namespace XingShu.Truth
                 };
 
                 _currentSnapshot = newSnap;
+                _ownAltLostRoomId = 0;
             }
 
             try
@@ -884,9 +903,13 @@ namespace XingShu.Truth
         /// </summary>
         public static void ResetSession(string reason)
         {
-            _cloudMirrorStore.Clear();
+            // The display starts over once the hands that were passed on have ended. It is still the same match:
+            // a new one has been through HandSessionLifecycle before, which clears all of it.
+            bool sameMatch = OwnAltLost && reason != null && reason.StartsWith("PVERoomChanged", StringComparison.Ordinal);
+            if (!sameMatch) _cloudMirrorStore.Clear();
             lock (_syncRoot)
             {
+                if (!sameMatch) _ownAltLostRoomId = 0;
                 _currentSnapshot = new HandTruthSnapshot();
                 _authoritativeSteamMainRoomId = 0;
                 _lastPublishedRoomId = -1;

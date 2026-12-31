@@ -303,6 +303,8 @@ namespace XingShu.Runtime
                 if (message.messageType == "WATCH_STOP") NativeSpectatorFollow.Stop(message);
                 else if (message.messageType == BridgeProtocol.TypeWatchTarget) NativeSpectatorFollow.Execute(message);
                 else if (message.messageType == BridgeProtocol.TypeHandTruthMirror) XingShuBridgeClient.Instance.HandleHandTruthMirror(message);
+                else if (message.messageType == BridgeProtocol.TypeHandTruthMirrorEnd) XingShuBridgeClient.Instance.HandleHandTruthMirrorEnd(message);
+                else if (message.messageType == XingShuBridgeClient.LinkLost) XingShuBridgeClient.Instance.HandleLinkLost();
                 else if (message.messageType == BridgeProtocol.TypeCloudHandStatus) XingShuBridgeClient.Instance.HandleCloudHandStatus(message);
                 else if (message.messageType == BridgeProtocol.TypeGameFrontResult) XingShuRuntime.Utilities.AutoFrontRuntime.Answered(message);
                 else if (message.messageType == "GAME_LIBRARY_REQUEST") GameLibraryExporter.Request();
@@ -559,7 +561,10 @@ namespace XingShu.Runtime
                 {
                     internalRoomId = roomInfo.Id;
                     spectatorCode = roomInfo.watchCode;
-                    if (roomInfo.IsPVE()) { isPve = true; matchKind = "PVE"; }
+                    // A recording has the room of the match. Told as a co-op match, it would take a public spectator from
+                    // somebody who is playing.
+                    if (XingShu.Truth.HandSessionLifecycle.Replaying()) { }
+                    else if (roomInfo.IsPVE()) { isPve = true; matchKind = "PVE"; }
                     else if (roomInfo.IsPVP()) { isPve = false; matchKind = "PVP"; }
                     else if (XingShuRuntime.Utilities.HandCardDisplayManager.IsPVEMode()) { isPve = true; matchKind = "PVE"; }
 

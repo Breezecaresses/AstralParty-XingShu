@@ -1,3 +1,4 @@
+use super::hosted_spectator::{is_own_observer, uid_from};
 use super::{cloud_session, data_root, request, AccountLogin, Session};
 use crate::domain::error::{HubError, HubResult};
 use crate::xing_shu::bridge::protocol::{PlayerHandSummary, SpectatorHandPayload};
@@ -6,21 +7,60 @@ use crate::xing_shu::bridge::session::RuntimeSession;
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
+use std::{collections::HashMap, future::Future, path::Path, sync::Arc, time::Duration};
 use tauri::{AppHandle, Manager, State};
 use tokio::time::Instant;
 
 const LEGACY_OPT_OUT_FILE: &str = "cloud-hands-disabled";
 const POLL_INTERVAL: Duration = Duration::from_millis(1500);
+const EXIT_RELEASE: Duration = Duration::from_millis(1200);
 
 #[derive(Default)]
 pub(super) struct CloudHandSync {
     task: Option<tokio::task::JoinHandle<()>>,
-    signed_out_notifier: Option<tokio::task::JoinHandle<()>>,
+    signed_out_notifier: Option<tauri::async_runtime::JoinHandle<()>>,
+    // Signing out and expiring start the notifier from code that has no handle of its own.
+    app: Option<AppHandle>,
     generation: u64,
     status: &'static str,
     status_target: Option<StatusTarget>,
+    reading: HandReading,
+    lease: HandLease,
     logged_in_uid: Option<i64>,
+}
+
+/// What was last known about the match in `status_target`.
+#[derive(Debug, Clone, Default)]
+struct HandReading {
+    detail: Option<&'static str>,
+    pool_watching: Option<u64>,
+    pool_total: Option<u64>,
+    observer: Option<String>,
+    local: bool,
+}
+
+impl HandReading {
+    fn local() -> Self {
+        Self { detail: Some("ready"), local: true, ..Default::default() }
+    }
+
+    fn unavailable() -> Self {
+        Self { detail: Some("unavailable"), ..Default::default() }
+    }
+}
+
+// Newer replies must not leak unknown words into the interface.
+fn known_detail(raw: &str) -> &'static str {
+    match raw {
+        "ready" => "ready",
+        "busy" => "busy",
+        "connecting" => "connecting",
+        "idle" => "idle",
+        "unsupported" => "unsupported",
+        "identity_mismatch" => "identity_mismatch",
+        "unavailable" => "unavailable",
+        _ => "waiting_cards",
+    }
 }
 
 fn clear_legacy_opt_out(root: &Path) {
@@ -30,14 +70,14 @@ fn clear_legacy_opt_out(root: &Path) {
 
 impl CloudHandSync {
     pub(super) fn restore(&mut self, app: AppHandle, root: &Path, session: Option<Session>) -> HubResult<Value> {
-        self.stop();
+        self.app = Some(app.clone());
         clear_legacy_opt_out(root);
         if let Some(session) = session {
+            self.stop();
             self.status = "waiting_match";
             self.task = Some(tokio::spawn(poll(app, session, self.generation)));
         } else {
-            self.status = "signed_out";
-            self.signed_out_notifier = Some(tokio::spawn(notify_signed_out(app, self.generation)));
+            self.sign_out();
         }
         Ok(self.status())
     }
@@ -52,18 +92,51 @@ impl CloudHandSync {
         }
         self.logged_in_uid = None;
         self.status_target = None;
+        self.reading = HandReading::default();
+        self.lease = HandLease::default();
         self.status = "disabled";
     }
 
     pub(super) fn expire(&mut self) {
+        self.become_signed_out(Some("expired"));
+    }
+
+    pub(super) fn sign_out(&mut self) {
+        self.become_signed_out(None);
+    }
+
+    // Expiry is usually found by the poll task, which `stop` aborts here. The game
+    // is told by a task of its own, started afterwards.
+    fn become_signed_out(&mut self, reason: Option<&'static str>) {
+        let uid = self.logged_in_uid;
         self.stop();
         self.status = "signed_out";
+        if let Some(app) = self.app.clone() {
+            self.signed_out_notifier =
+                Some(tauri::async_runtime::spawn(notify_signed_out(app, self.generation, uid, reason)));
+        }
+    }
+
+    /// The player whose cloud spectator seat has not been returned yet.
+    pub(super) fn held_seat(&self) -> Option<i64> {
+        self.lease.player
     }
 
     fn set_status(&mut self, generation: u64, status: &'static str, target: Option<StatusTarget>) -> bool {
+        self.set_reading(generation, status, target, HandReading::default())
+    }
+
+    fn set_reading(
+        &mut self,
+        generation: u64,
+        status: &'static str,
+        target: Option<StatusTarget>,
+        reading: HandReading,
+    ) -> bool {
         if self.generation != generation { return false; }
         self.status = status;
         self.status_target = target;
+        self.reading = reading;
         true
     }
 
@@ -72,7 +145,7 @@ impl CloudHandSync {
                "status": if self.status.is_empty() { "signed_out" } else { self.status }})
     }
 
-    fn status_with_bridge(&self, bridge: &BridgeServer) -> Value {
+    fn status_with_bridge(&self, bridge: &BridgeServer, own_observer: impl Fn(&str) -> bool) -> Value {
         let enabled = self.task.as_ref().is_some_and(|t| !t.is_finished());
         let sessions: Vec<RuntimeSession> = bridge
             .get_runtime_sessions()
@@ -89,14 +162,29 @@ impl CloudHandSync {
             .count();
         let pve_target = bridge.cloud_hand_target_for(self.logged_in_uid);
         let in_pve_match = pve_target.is_some();
+        let signed_in = !matches!(self.status, "" | "signed_out" | "disabled");
+        // The bridge knows at once when the local account starts or stops, the poll only on its next turn.
+        let local = bridge.has_local_hands(pve_target.as_ref());
+        let current = self.status_target.as_ref().is_some_and(|t| t.matches(pve_target.as_ref()));
         // A request (including lease release) can still be in flight after a room change.
         let status = if self.status.is_empty() {
             "signed_out"
-        } else if self.status_target.as_ref().is_some_and(|t| !t.matches(pve_target.as_ref())) {
+        } else if signed_in && local && in_pve_match {
+            "forwarded"
+        } else if self.status_target.is_some() && !current {
             "waiting_match"
+        } else if self.reading.local {
+            "waiting_snapshot"
         } else {
             self.status
         };
+        let reading = match (in_pve_match, local) {
+            (false, _) => HandReading::default(),
+            (true, true) => HandReading::local(),
+            (true, false) if current && !self.reading.local => self.reading.clone(),
+            _ => HandReading::default(),
+        };
+        let source = if local { Some("local") } else if status == "forwarded" { Some("cloud") } else { None };
 
         let active_session = pve_target.or_else(|| {
             if let Some(uid) = self.logged_in_uid.filter(|&id| id > 0) {
@@ -135,11 +223,47 @@ impl CloudHandSync {
             "inPveMatch": in_pve_match,
             "accountMismatch": account_mismatch,
             "activeGame": active_game,
+            "detail": reading.detail,
+            "poolWatching": reading.pool_watching,
+            "poolTotal": reading.pool_total,
+            "observer": reading.observer.map(|uid| json!({"own": own_observer(&uid), "uid": uid})),
+            "source": source,
+            "localAlt": local_alt(bridge),
         })
     }
 }
 
-type HandStatus = (String, Option<u64>, Option<u64>);
+/// The game running on this computer for the account recorded as the player's spectator.
+fn local_alt(bridge: &BridgeServer) -> Option<Value> {
+    let binding = bridge.session_manager().binding("USER_SPECTATOR")?;
+    let running: Vec<RuntimeSession> = bridge.get_runtime_sessions().into_iter()
+        .filter(|s| bridge.session_manager().is_bound_taptap_spectator(&s.connection_id))
+        .collect();
+    // A reconnect can briefly leave two connections for the same account.
+    let feeding = running.iter().find(|s| bridge.is_feeding_hands(&s.connection_id));
+    let session = feeding.or(running.first());
+    Some(json!({
+        "connected": session.is_some(),
+        "playerId": binding.player_id.to_string(),
+        "platformId": binding.platform_id,
+        "roomId": session.and_then(|s| s.room_id).filter(|&id| id > 0),
+        "feeding": feeding.is_some(),
+    }))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct HandStatus {
+    label: String,
+    pool_watching: Option<u64>,
+    pool_total: Option<u64>,
+    reason: Option<&'static str>,
+}
+
+impl HandStatus {
+    fn new(label: &str) -> Self {
+        Self { label: label.to_owned(), pool_watching: None, pool_total: None, reason: None }
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 struct StatusTarget {
@@ -179,33 +303,43 @@ fn push_status(
     let Some(receiver) = StatusTarget::from_session(target) else { return; };
     let next = (receiver, status);
     if last.as_ref() == Some(&next) { return; }
-    let (label, watching, total) = &next.1;
-    if bridge.send_cloud_hand_status(target, logged_in_uid, next.0.room_id, label, *watching, *total) {
+    let HandStatus { label, pool_watching, pool_total, reason } = &next.1;
+    if bridge.send_cloud_hand_status(target, logged_in_uid, next.0.room_id, label, *pool_watching, *pool_total, *reason) {
         *last = Some(next);
+    }
+}
+
+fn push_signed_out(
+    bridge: &BridgeServer,
+    uid: Option<i64>,
+    reason: Option<&'static str>,
+    last: &mut Option<(StatusTarget, HandStatus)>,
+) {
+    if let Some(target) = bridge.cloud_hand_target_for(uid) {
+        push_status(bridge, &target, uid, HandStatus { reason, ..HandStatus::new("signed_out") }, last);
+    } else {
+        *last = None;
     }
 }
 
 /// Lightweight local-only watcher while no Game Account is signed in:
 /// notifies any connected PC game entering a PVE match with `CLOUD_HAND_STATUS: "signed_out"`
 /// so the in-game hand monitor tells the player to sign in their Game Account instead of generic "待同步".
-async fn notify_signed_out(app: AppHandle, generation: u64) {
+/// `uid` is the account that was signed in until now, `reason` tells an expired login from a sign-out.
+async fn notify_signed_out(app: AppHandle, generation: u64, uid: Option<i64>, reason: Option<&'static str>) {
     let bridge = app.state::<Arc<BridgeServer>>();
     let account = app.state::<AccountLogin>();
     let mut last_notified = None;
     loop {
+        if !bridge.is_tcp_started() {
+            let _ = bridge.start();
+        }
         {
             let sync = account.hand_sync.lock().unwrap();
             if sync.generation != generation || sync.status != "signed_out" {
                 return;
             }
-        }
-        if !bridge.is_tcp_started() {
-            let _ = bridge.start();
-        }
-        if let Some(target) = bridge.cloud_hand_target_for(None) {
-            push_status(&bridge, &target, None, ("signed_out".into(), None, None), &mut last_notified);
-        } else {
-            last_notified = None;
+            push_signed_out(&bridge, uid, reason, &mut last_notified);
         }
         tokio::time::sleep(Duration::from_millis(2500)).await;
     }
@@ -215,7 +349,16 @@ pub(crate) async fn restore_on_startup(app: AppHandle) -> HubResult<()> {
     let state = app.state::<AccountLogin>();
     let _gate = state.gate.lock().await;
     let root = data_root(&app)?;
-    let session = cloud_session::active(&root, &state)?;
+    let session = match cloud_session::active(&root, &state) {
+        Ok(session) => session,
+        Err(err) => {
+            // Without a usable login the game still has to say that signing in is what is missing.
+            let mut sync = state.hand_sync.lock().unwrap();
+            sync.app = Some(app.clone());
+            if err.code == "ACCOUNT_LOGIN_EXPIRED" { sync.expire() } else { sync.sign_out() }
+            return Err(err);
+        }
+    };
     let status = state.hand_sync.lock().unwrap().restore(app.clone(), &root, session)?;
     tracing::info!(status = status["status"].as_str().unwrap_or("unavailable"), "Restored cloud hands on startup");
     Ok(())
@@ -223,10 +366,38 @@ pub(crate) async fn restore_on_startup(app: AppHandle) -> HubResult<()> {
 
 #[tauri::command]
 pub fn cloud_hand_sync_status(
+    app: AppHandle,
     state: State<'_, AccountLogin>,
     bridge: State<'_, Arc<BridgeServer>>,
 ) -> Value {
-    state.hand_sync.lock().unwrap().status_with_bridge(&bridge)
+    // Credentials are always locked before the sync, see cloud_session::finish.
+    let expired = cloud_session::is_expired(&state);
+    let root = data_root(&app).ok();
+    let mut status = state.hand_sync.lock().unwrap()
+        .status_with_bridge(&bridge, |uid| is_own_observer(&state, root.as_deref(), uid));
+    status["expired"] = json!(expired);
+    status
+}
+
+pub(super) fn release_body(player: i64) -> Value {
+    json!({ "playerId": player.to_string(), "release": true })
+}
+
+/// Stops asking for hands and returns the seat, for the launcher to wait on briefly before it exits.
+/// `None` when nothing is held, so that the usual exit stays immediate.
+pub(crate) fn release_on_exit(app: &AppHandle) -> Option<impl Future<Output = ()> + Send + 'static> {
+    let state = app.try_state::<AccountLogin>()?;
+    let player = {
+        let mut sync = state.hand_sync.lock().unwrap();
+        let player = sync.held_seat()?;
+        sync.stop();
+        player
+    };
+    let token = cloud_session::active(&data_root(app).ok()?, &state).ok().flatten()?.token;
+    Some(async move {
+        let _ = tokio::time::timeout(EXIT_RELEASE,
+            request("/account/data/live-hands", Some(release_body(player)), Some(&token))).await;
+    })
 }
 
 #[tauri::command]
@@ -292,6 +463,7 @@ impl HandRetry {
 
 // 释放接口只认玩家编号，没有房间参数。新一局开始后绝不能另起任务补发旧释放。
 // 只在本次登录的串行轮询里处理，首次失败后最多再试三次，沿用 HandRetry 的退避。
+// 退出登录和关启动器时轮询已经停了，由那一处归还一次，不重试。
 #[derive(Default)]
 struct HandLease {
     player: Option<i64>,
@@ -307,8 +479,9 @@ impl HandLease {
         }
     }
 
-    fn release_for(&self, has_target: bool) -> Option<i64> {
-        if has_target { None } else { self.player }
+    // 不在合作局，或这一局的牌由本机小号提供时，都不再需要云端的观战号。
+    fn release_for(&self, needs_cloud: bool) -> Option<i64> {
+        if needs_cloud { None } else { self.player }
     }
 
     fn finish_release(&mut self, error: Option<&HubError>) {
@@ -323,12 +496,19 @@ impl HandLease {
     }
 }
 
+// The local account starting or stopping must not wait for the rest of the interval.
+async fn pause(bridge: &BridgeServer, wait: Duration) {
+    tokio::select! {
+        _ = tokio::time::sleep(wait) => {}
+        _ = bridge.local_hands_changed() => {}
+    }
+}
+
 async fn poll(app: AppHandle, session: Session, generation: u64) {
     let Session { id, token } = session;
     let bridge = app.state::<Arc<BridgeServer>>();
     let account = app.state::<AccountLogin>();
     let mut logged_in_uid: Option<i64> = None;
-    let mut lease = HandLease::default();
     let mut last_pushed_status = None;
     let mut retry = HandRetry::default();
     let mut startup_me_failures: u32 = 0;
@@ -361,6 +541,21 @@ async fn poll(app: AppHandle, session: Session, generation: u64) {
                 }
             }
             if logged_in_uid.is_none() {
+                // The game may still show what it was told before this sign-in.
+                {
+                    let target = bridge.cloud_hand_target_for(None).filter(|t| !bridge.has_local_hands(Some(t)));
+                    let requested = target.as_ref().and_then(StatusTarget::from_session);
+                    let mut sync = account.hand_sync.lock().unwrap();
+                    let (status, reading) = match &target {
+                        Some(_) => ("unavailable", HandReading::unavailable()),
+                        None => ("waiting_match", HandReading::default()),
+                    };
+                    if !sync.set_reading(generation, status, requested, reading) { return; }
+                    match &target {
+                        Some(target) => push_status(&bridge, target, None, HandStatus::new(status), &mut last_pushed_status),
+                        None => last_pushed_status = None,
+                    }
+                }
                 // Do not guess a recipient or repeatedly query a rate-limited service.
                 tokio::time::sleep(wait).await;
                 continue;
@@ -371,39 +566,64 @@ async fn poll(app: AppHandle, session: Session, generation: u64) {
         }
         let target = bridge.cloud_hand_target_for(logged_in_uid);
         let requested = target.as_ref().and_then(StatusTarget::from_session);
+        let local = target.as_ref().is_some_and(|t| bridge.has_local_hands(Some(t)));
         // Keep watching the local bridge while cloud reads and lease releases are paused.
         if let Some((wait, status)) = retry.cooldown(Instant::now(), target.is_some()) {
-            if !account.hand_sync.lock().unwrap().set_status(generation, status, requested) { return; }
-            if let Some(target) = &target {
-                push_status(&bridge, target, logged_in_uid, (status.into(), None, None), &mut last_pushed_status);
-            } else {
-                last_pushed_status = None;
+            {
+                let mut sync = account.hand_sync.lock().unwrap();
+                let (status, reading) = match &target {
+                    Some(_) if local => ("forwarded", HandReading::local()),
+                    Some(_) => (status, HandReading::unavailable()),
+                    None => (status, HandReading::default()),
+                };
+                if !sync.set_reading(generation, status, requested, reading) { return; }
+                match &target {
+                    Some(target) if !local =>
+                        push_status(&bridge, target, logged_in_uid, HandStatus::new(status), &mut last_pushed_status),
+                    _ => last_pushed_status = None,
+                }
             }
-            tokio::time::sleep(wait).await;
+            pause(&bridge, wait).await;
             continue;
         }
-        if let Some(player) = lease.release_for(target.is_some()) {
-            if !account.hand_sync.lock().unwrap().set_status(generation, "waiting_match", None) { return; }
-            let release = request("/account/data/live-hands", Some(json!({
-                "playerId": player.to_string(),
-                "release": true
-            })), Some(&token)).await;
+        let seat = {
+            let mut sync = account.hand_sync.lock().unwrap();
+            if sync.generation != generation { return; }
+            let seat = sync.lease.release_for(target.is_some() && !local);
+            if local {
+                sync.set_reading(generation, "forwarded", target.as_ref().and_then(StatusTarget::from_session), HandReading::local());
+            } else if seat.is_some() {
+                sync.set_status(generation, "waiting_match", None);
+            }
+            seat
+        };
+        if let Some(player) = seat {
+            let release = request("/account/data/live-hands", Some(release_body(player)), Some(&token)).await;
             if !current() { return; }
             let release = cloud_session::finish(&account, id, release);
             if matches!(&release, Err(err) if matches!(err.code.as_str(), "ACCOUNT_LOGIN_EXPIRED" | "ACCOUNT_LOGIN_CHANGED")) {
                 return;
             }
             let error = release.as_ref().err();
-            lease.finish_release(error);
+            {
+                let mut sync = account.hand_sync.lock().unwrap();
+                if sync.generation != generation { return; }
+                sync.lease.finish_release(error);
+            }
             retry.record(error, Instant::now(), Utc::now().timestamp_millis());
         }
-        if target.is_none() {
+        if target.is_none() || local {
             last_pushed_status = None;
         }
-        let result = if let Some(target) = &target {
+        let asks_cloud = target.is_some() && !local;
+        let result = if let Some(target) = target.as_ref().filter(|_| asks_cloud) {
             let rid = target.room_id.unwrap_or_default();
             let pid = target.live_player_id.unwrap_or_default();
-            lease.track(rid, pid, logged_in_uid);
+            {
+                let mut sync = account.hand_sync.lock().unwrap();
+                if sync.generation != generation { return; }
+                sync.lease.track(rid, pid, logged_in_uid);
+            }
             request("/account/data/live-hands", Some(json!({
                 "roomId": rid.to_string(),
                 "playerId": pid.to_string()
@@ -412,23 +632,17 @@ async fn poll(app: AppHandle, session: Session, generation: u64) {
             Ok(None)
         };
         if !current() { return; }
-        if target.is_some() {
+        if asks_cloud {
             retry.record(result.as_ref().err(), Instant::now(), Utc::now().timestamp_millis());
         }
+        // The local account may have started while the request was under way.
+        let local = target.as_ref().is_some_and(|t| bridge.has_local_hands(Some(t)));
         let mut bridge_status: Option<HandStatus> = None;
+        let mut reading = HandReading::default();
         let status = match (requested.as_ref(), result) {
             (_, Err(err)) if err.code == "ACCOUNT_LOGIN_CHANGED" => return,
             (_, Err(err)) if err.code == "ACCOUNT_LOGIN_EXPIRED" => {
-                if let Some(target) = &target {
-                    let _ = bridge.send_cloud_hand_status(
-                        target,
-                        logged_in_uid,
-                        target.room_id.unwrap_or_default(),
-                        "signed_out",
-                        None,
-                        None,
-                    );
-                }
+                // This also tells the game, from a task that outlives this one.
                 let _ = cloud_session::finish::<()>(&account, id, Err(err));
                 return;
             }
@@ -438,57 +652,73 @@ async fn poll(app: AppHandle, session: Session, generation: u64) {
                 last_pushed_status = None;
                 "waiting_match"
             }
+            (Some(_), _) if local => {
+                last_pushed_status = None;
+                reading = HandReading::local();
+                "forwarded"
+            }
+            // The local account has just stopped. The next turn asks the cloud at once.
+            (Some(_), Ok(None)) => "waiting_snapshot",
             (Some(_), Err(_)) => {
-                bridge_status = Some(("unavailable".to_string(), None, None));
+                bridge_status = Some(HandStatus::new("unavailable"));
                 "unavailable"
             }
             (_, Err(_)) => "unavailable",
             (Some(owner), Ok(Some(value))) => {
                 let pool_watching = value["poolWatching"].as_u64();
                 let pool_total = value["poolTotal"].as_u64();
+                reading = HandReading { pool_watching, pool_total, observer: uid_from(&value["observerId"]), ..Default::default() };
+                let with_pool = |label: &str| HandStatus { pool_watching, pool_total, ..HandStatus::new(label) };
                 match value["status"].as_str() {
                     Some("ready") => {
                         if forward_ready_hands(&bridge, logged_in_uid, owner, &value) {
-                            bridge_status = Some(("ready".to_string(), None, None));
+                            bridge_status = Some(HandStatus::new("ready"));
                             "forwarded"
                         } else {
-                            bridge_status = Some(("waiting_cards".to_string(), None, None));
+                            bridge_status = Some(HandStatus::new("waiting_cards"));
                             "waiting_snapshot"
                         }
                     }
                     Some("busy") => {
-                        bridge_status = Some(("busy".to_string(), pool_watching, pool_total));
+                        bridge_status = Some(with_pool("busy"));
                         "busy"
                     }
                     Some("connecting") => {
-                        bridge_status = Some(("connecting".to_string(), None, None));
+                        bridge_status = Some(HandStatus::new("connecting"));
                         "waiting_snapshot"
                     }
                     Some("identity_mismatch") => {
-                        bridge_status = Some(("identity_mismatch".to_string(), None, None));
+                        bridge_status = Some(HandStatus::new("identity_mismatch"));
                         "identity_mismatch"
                     }
                     Some("unsupported") => {
-                        bridge_status = Some(("unsupported".to_string(), None, None));
+                        bridge_status = Some(HandStatus::new("unsupported"));
                         "waiting_match"
                     }
                     Some(other) => {
-                        bridge_status = Some((other.to_string(), pool_watching, pool_total));
+                        bridge_status = Some(with_pool(other));
                         "waiting_snapshot"
                     }
                     None => {
-                        bridge_status = Some(("waiting_cards".to_string(), None, None));
+                        bridge_status = Some(HandStatus::new("waiting_cards"));
                         "waiting_snapshot"
                     }
                 }
             }
             _ => "waiting_match",
         };
-        if let (Some(target), Some(next)) = (&target, bridge_status) {
-            push_status(&bridge, target, logged_in_uid, next, &mut last_pushed_status);
+        if let Some(next) = &bridge_status {
+            reading.detail = Some(known_detail(&next.label));
         }
-        if !account.hand_sync.lock().unwrap().set_status(generation, status, requested) { return; }
-        tokio::time::sleep(POLL_INTERVAL).await;
+        {
+            // Under the lock, so that a sign-out meanwhile is always the last thing the game hears.
+            let mut sync = account.hand_sync.lock().unwrap();
+            if !sync.set_reading(generation, status, requested, reading) { return; }
+            if let (Some(target), Some(next)) = (&target, bridge_status) {
+                push_status(&bridge, target, logged_in_uid, next, &mut last_pushed_status);
+            }
+        }
+        pause(&bridge, POLL_INTERVAL).await;
     }
 }
 
@@ -686,7 +916,7 @@ mod tests {
             });
             server.session_manager().insert(session.clone());
             for _ in 0..2 {
-                push_status(&server, &session, Some(101), ("unavailable".into(), None, None), &mut last);
+                push_status(&server, &session, Some(101), HandStatus::new("unavailable"), &mut last);
             }
             assert!(rx.try_recv().unwrap().contains("unavailable"));
             assert!(rx.try_recv().is_err());
@@ -773,14 +1003,14 @@ mod tests {
         });
         server.session_manager().insert(session.clone());
         assert!(sync.set_status(0, "busy", StatusTarget::from_session(&session)));
-        assert_eq!(sync.status_with_bridge(&server)["status"], "busy");
+        assert_eq!(sync.status_with_bridge(&server, |_| false)["status"], "busy");
         session.room_id = Some(51);
         server.session_manager().insert(session.clone());
-        assert_eq!(sync.status_with_bridge(&server)["status"], "waiting_match");
+        assert_eq!(sync.status_with_bridge(&server, |_| false)["status"], "waiting_match");
         assert!(sync.set_status(0, "forwarded", StatusTarget::from_session(&session)));
-        assert_eq!(sync.status_with_bridge(&server)["status"], "forwarded");
+        assert_eq!(sync.status_with_bridge(&server, |_| false)["status"], "forwarded");
         server.session_manager().remove("one");
-        assert_eq!(sync.status_with_bridge(&server)["status"], "waiting_match");
+        assert_eq!(sync.status_with_bridge(&server, |_| false)["status"], "waiting_match");
     }
 
     #[test]
@@ -847,7 +1077,7 @@ mod tests {
         sync.logged_in_uid = Some(2115497);
 
         // 1. No connected game yet
-        let empty = sync.status_with_bridge(&server);
+        let empty = sync.status_with_bridge(&server, |_| false);
         assert_eq!(empty["connectedGames"], 0);
         assert_eq!(empty["identifiedGames"], 0);
         assert_eq!(empty["inPveMatch"], false);
@@ -857,7 +1087,7 @@ mod tests {
         // 2. Relocated Bilibili client connected, before lobby identity arrives
         let unid = RuntimeSession::new("bili_1", "BILIBILI", 4200, "吉星派对.exe", None, "1.0.0-game-ui-r8.89", 1, "UNBOUND");
         server.session_manager().insert(unid);
-        let awaiting = sync.status_with_bridge(&server);
+        let awaiting = sync.status_with_bridge(&server, |_| false);
         assert_eq!(awaiting["connectedGames"], 1);
         assert_eq!(awaiting["identifiedGames"], 0);
         assert_eq!(awaiting["accountMismatch"], false);
@@ -865,7 +1095,7 @@ mod tests {
 
         // 3. Another UID is signed into the running game -> mismatch flagged
         server.session_manager().update_player_id("bili_1", 999999);
-        let mismatch = sync.status_with_bridge(&server);
+        let mismatch = sync.status_with_bridge(&server, |_| false);
         assert_eq!(mismatch["identifiedGames"], 1);
         assert_eq!(mismatch["accountMismatch"], true);
         assert_eq!(mismatch["activeGame"]["playerId"], 999999);
@@ -886,10 +1116,219 @@ mod tests {
             sequence: 3,
             ..Default::default()
         });
-        let matched = sync.status_with_bridge(&server);
+        let matched = sync.status_with_bridge(&server, |_| false);
         assert_eq!(matched["accountMismatch"], false);
         assert_eq!(matched["inPveMatch"], true);
         assert_eq!(matched["activeGame"]["roomId"], 888123);
         assert_eq!(matched["activeGame"]["matchKind"], "PVE");
+    }
+
+    const MAIN: i64 = 111;
+    const ALT: i64 = 222;
+
+    fn local_pair() -> (BridgeServer, tokio::sync::mpsc::Receiver<String>) {
+        use crate::xing_shu::bridge::{connection::ActiveConnection, session::RuntimeBinding};
+        let server = BridgeServer::new_test();
+        server.configure_runtime_bindings(vec![
+            RuntimeBinding { platform_id: "STEAM_CN".into(), player_id: MAIN, role: "MAIN".into() },
+            RuntimeBinding { platform_id: "TAPTAP".into(), player_id: ALT, role: "USER_SPECTATOR".into() },
+        ]).unwrap();
+        let (tx, rx) = tokio::sync::mpsc::channel(16);
+        server.connection_manager().insert(ActiveConnection::new("main", "STEAM_CN", 1001, 1, tx));
+        let mut main = RuntimeSession::new("main", "STEAM_CN", 1001, "game.exe", Some(MAIN),
+            "1.0.0-game-ui-r9.12", 1, "UNBOUND");
+        main.room_id = Some(50);
+        main.in_match = true;
+        main.match_context = Some(RuntimeMatchContext {
+            local_player_id: Some(MAIN), roster_player_ids: vec![MAIN, 333], match_state: "MAIN_IN_MATCH".into(),
+            match_kind: Some("PVE".into()), sequence: 3, ..Default::default()
+        });
+        server.session_manager().insert(main);
+        (server, rx)
+    }
+
+    fn connect_alt(server: &BridgeServer) {
+        let mut alt = RuntimeSession::new("alt", "TAPTAP", 2002, "game.exe", Some(ALT), "1.0.0-game-ui-r9.12", 1, "UNBOUND");
+        alt.room_id = Some(50);
+        server.session_manager().insert(alt);
+    }
+
+    fn feed(server: &BridgeServer) {
+        server.send_hand_truth_mirror_to_main("alt", &SpectatorHandPayload {
+            schema_version: "1.1.0".into(), room_id: 50, spectator_account_player_id: ALT as u64, ..Default::default()
+        }).unwrap();
+    }
+
+    fn target(server: &BridgeServer) -> Option<StatusTarget> {
+        server.cloud_hand_target_for(Some(MAIN)).as_ref().and_then(StatusTarget::from_session)
+    }
+
+    #[test]
+    fn status_explains_the_current_match_without_changing_the_old_fields() {
+        let (server, _rx) = local_pair();
+        let mut sync = CloudHandSync { status: "waiting_match", logged_in_uid: Some(MAIN), ..Default::default() };
+        let own = |uid: &str| uid == "4001";
+        let idle = sync.status_with_bridge(&server, own);
+        for key in ["detail", "poolWatching", "poolTotal", "observer", "source"] {
+            assert!(idle[key].is_null() && idle.get(key).is_some(), "{key}");
+        }
+        let reading = HandReading { detail: Some("busy"), pool_watching: Some(29), pool_total: Some(33), ..Default::default() };
+        assert!(sync.set_reading(0, "busy", target(&server), reading));
+        let busy = sync.status_with_bridge(&server, own);
+        assert_eq!((&busy["status"], &busy["detail"], &busy["source"]), (&json!("busy"), &json!("busy"), &Value::Null));
+        assert_eq!((&busy["poolWatching"], &busy["poolTotal"]), (&json!(29), &json!(33)));
+        for (uid, is_own) in [("4001", true), ("4002", false)] {
+            let reading = HandReading { detail: Some("ready"), observer: Some(uid.into()), ..Default::default() };
+            assert!(sync.set_reading(0, "forwarded", target(&server), reading));
+            let ready = sync.status_with_bridge(&server, own);
+            assert_eq!(ready["observer"], json!({"uid": uid, "own": is_own}));
+            assert_eq!((&ready["source"], &ready["detail"]), (&json!("cloud"), &json!("ready")));
+        }
+        // None of it may survive into another match, or outside of one.
+        let mut main = server.get_runtime_session("main").unwrap();
+        main.room_id = Some(51);
+        server.session_manager().insert(main.clone());
+        let next = sync.status_with_bridge(&server, own);
+        assert_eq!(next["status"], "waiting_match");
+        assert!(next["detail"].is_null() && next["observer"].is_null() && next["source"].is_null());
+        main.match_context.as_mut().unwrap().match_kind = Some("PVP".into());
+        server.session_manager().insert(main);
+        assert!(sync.status_with_bridge(&server, own)["detail"].is_null());
+    }
+
+    #[test]
+    fn raw_replies_become_one_of_the_agreed_details() {
+        for known in ["ready", "busy", "connecting", "idle", "waiting_cards", "unsupported", "identity_mismatch", "unavailable"] {
+            assert_eq!(known_detail(known), known);
+        }
+        assert_eq!(known_detail("something_new"), "waiting_cards");
+        assert_eq!(uid_from(&json!("004001")).as_deref(), Some("4001"));
+        assert_eq!(uid_from(&json!({})["observerId"]), None);
+    }
+
+    #[test]
+    fn local_account_is_reported_from_its_record_connection_and_feed() {
+        let (server, _rx) = local_pair();
+        let sync = CloudHandSync { status: "busy", logged_in_uid: Some(MAIN), ..Default::default() };
+        let alt = |sync: &CloudHandSync| sync.status_with_bridge(&server, |_| false)["localAlt"].clone();
+        assert_eq!(alt(&sync), json!({"connected": false, "playerId": "222", "platformId": "TAPTAP", "roomId": null, "feeding": false}));
+        connect_alt(&server);
+        assert_eq!(alt(&sync), json!({"connected": true, "playerId": "222", "platformId": "TAPTAP", "roomId": 50, "feeding": false}));
+        feed(&server);
+        assert_eq!(alt(&sync)["feeding"], true);
+        server.configure_runtime_bindings(Vec::new()).unwrap();
+        assert!(alt(&sync).is_null());
+    }
+
+    #[test]
+    fn local_hands_take_over_at_once_and_hand_back_at_once() {
+        let (server, _rx) = local_pair();
+        connect_alt(&server);
+        let mut sync = CloudHandSync { status: "busy", logged_in_uid: Some(MAIN), ..Default::default() };
+        let reading = HandReading { detail: Some("busy"), pool_total: Some(33), observer: Some("4001".into()), ..Default::default() };
+        assert!(sync.set_reading(0, "busy", target(&server), reading));
+        feed(&server);
+        let look = |sync: &CloudHandSync| {
+            let status = sync.status_with_bridge(&server, |_| true);
+            (status["status"].clone(), status["source"].clone(), status["detail"].clone(), status["observer"].clone(), status["poolTotal"].clone())
+        };
+        let local = (json!("forwarded"), json!("local"), json!("ready"), Value::Null, Value::Null);
+        assert_eq!(look(&sync), local);
+        assert!(sync.set_reading(0, "forwarded", target(&server), HandReading::local()));
+        assert_eq!(look(&sync), local);
+        server.session_manager().remove("alt");
+        // The poll has not had its turn yet, but these hands are already gone.
+        assert_eq!(look(&sync), (json!("waiting_snapshot"), Value::Null, Value::Null, Value::Null, Value::Null));
+        // Signed out, the local account still works. The login status keeps its own meaning.
+        connect_alt(&server);
+        feed(&server);
+        sync.sign_out();
+        let out = look(&sync);
+        assert_eq!((out.0, out.1), (json!("signed_out"), json!("local")));
+    }
+
+    #[test]
+    fn the_cloud_seat_is_returned_while_the_local_account_feeds_the_match() {
+        let (server, _rx) = local_pair();
+        connect_alt(&server);
+        let needs_cloud = || server.cloud_hand_target_for(Some(MAIN)).is_some_and(|t| !server.has_local_hands(Some(&t)));
+        let mut lease = HandLease::default();
+        lease.track(50, MAIN, Some(MAIN));
+        assert_eq!(lease.release_for(needs_cloud()), None);
+        feed(&server);
+        assert_eq!(lease.release_for(needs_cloud()), Some(MAIN));
+        lease.finish_release(None);
+        assert_eq!(lease.release_for(needs_cloud()), None);
+        server.session_manager().remove("alt");
+        assert!(needs_cloud());
+    }
+
+    #[test]
+    fn a_held_seat_is_known_until_it_is_returned_or_the_login_ends() {
+        assert_eq!(release_body(MAIN), json!({"playerId": "111", "release": true}));
+        let mut sync = CloudHandSync::default();
+        assert_eq!(sync.held_seat(), None);
+        sync.lease.track(50, MAIN, Some(MAIN));
+        assert_eq!(sync.held_seat(), Some(MAIN));
+        sync.lease.finish_release(None);
+        assert_eq!(sync.held_seat(), None);
+        for end in [CloudHandSync::sign_out, CloudHandSync::expire, CloudHandSync::stop] {
+            sync.lease.track(50, MAIN, Some(MAIN));
+            end(&mut sync);
+            assert_eq!(sync.held_seat(), None);
+        }
+    }
+
+    #[test]
+    fn signing_out_and_expiring_both_reach_the_game() {
+        let (server, mut rx) = local_pair();
+        let mut sync = CloudHandSync { logged_in_uid: Some(MAIN), ..Default::default() };
+        sync.sign_out();
+        assert_eq!(sync.status, "signed_out");
+        let mut heard = |uid, reason, last: &mut _| {
+            push_signed_out(&server, uid, reason, last);
+            rx.try_recv().ok().map(|line| serde_json::from_str::<Value>(&line).unwrap()["payload"].clone())
+        };
+        let mut last = None;
+        assert_eq!(heard(Some(MAIN), None, &mut last), Some(json!({"roomId": 50, "status": "signed_out"})));
+        assert_eq!(heard(Some(MAIN), None, &mut last), None);
+        let expired = Some(json!({"roomId": 50, "status": "signed_out", "reason": "expired"}));
+        assert_eq!(heard(Some(MAIN), Some("expired"), &mut last), expired);
+        // Nobody has been identified yet when a saved login turns out to be expired at startup.
+        assert_eq!(heard(None, Some("expired"), &mut None), expired);
+        let mut main = server.get_runtime_session("main").unwrap();
+        main.match_context.as_mut().unwrap().match_kind = Some("PVP".into());
+        server.session_manager().insert(main);
+        assert_eq!(heard(Some(MAIN), Some("expired"), &mut last), None);
+        assert!(last.is_none());
+    }
+
+    #[tokio::test]
+    async fn the_expired_notice_does_not_run_inside_the_task_that_expiry_stops() {
+        let mut sync = CloudHandSync::default();
+        let (done, finished) = tokio::sync::oneshot::channel::<()>();
+        sync.task = Some(tokio::spawn(async move { std::future::pending::<()>().await; drop(done); }));
+        let generation = sync.generation;
+        sync.expire();
+        assert!(finished.await.is_err());
+        assert!(sync.task.is_none() && sync.generation != generation);
+        assert!(!sync.set_status(generation, "busy", None));
+        assert_eq!(sync.status, "signed_out");
+    }
+
+    #[tokio::test]
+    async fn waiting_ends_early_when_the_local_account_starts_or_stops() {
+        let (server, _rx) = local_pair();
+        connect_alt(&server);
+        let long = Duration::from_secs(60);
+        let returns = async |wait| tokio::time::timeout(Duration::from_millis(200), pause(&server, wait)).await.is_ok();
+        assert!(!returns(long).await);
+        assert!(returns(Duration::from_millis(5)).await);
+        feed(&server);
+        assert!(returns(long).await);
+        assert!(!returns(long).await);
+        server.session_manager().remove("alt");
+        assert!(!server.has_local_hands(None));
+        assert!(returns(long).await);
     }
 }

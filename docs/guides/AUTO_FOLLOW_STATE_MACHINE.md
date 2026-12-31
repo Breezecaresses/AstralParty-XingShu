@@ -25,7 +25,7 @@ In competitive ladder matches or tournament play:
 | **1. IDLE** | 空闲待命 | Main client is in Main Menu, Lobby, or offline. No active match to follow. Auto-follow engine is idle. | `MAIN_MATCH_DETECTED` → `MAIN_IN_MATCH` / `SPECTATOR_READY` / `SPECTATOR_CLIENT_OFFLINE` |
 | **2. MAIN_IN_MATCH** | 主账号对局已检测 | Main client has entered a match (`roomId > 0` detected). Hub evaluates spectator readiness. | Evaluates spectator status: → `SPECTATOR_READY` / `WAITING_SPECTATOR_RUNTIME` / `WAITING_SPECTATOR_LOGIN` / `SPECTATOR_CLIENT_OFFLINE` / `MAIN_MATCH_ENDED` |
 | **3. SPECTATOR_CLIENT_OFFLINE** | 观战客户端离线 | Main player is in match, but TapTap spectator process is not running. | `CLIENT_LAUNCH_INITIATED` → `LAUNCHING_SPECTATOR_CLIENT`<br>`MAIN_MATCH_ENDED` → `MAIN_MATCH_ENDED` |
-| **4. LAUNCHING_SPECTATOR_CLIENT** | 正在拉起观战端 | Hub process launcher has dispatched `launchGameUri('taptap://open')`. Waiting for OS process spawn. | `PROCESS_STATUS(running=true)` → `WAITING_SPECTATOR_RUNTIME`<br>`CLIENT_LAUNCH_TIMEOUT` → `AUTO_JOIN_FAILED`<br>`MAIN_MATCH_ENDED` → `MAIN_MATCH_ENDED` |
+| **4. LAUNCHING_SPECTATOR_CLIENT** | 正在拉起观战端 | Hub process launcher has dispatched `launchGameUri('taptap://open')`. Waiting for OS process spawn. | `PROCESS_STATUS(running=true)` → `WAITING_SPECTATOR_RUNTIME`<br>`CLIENT_LAUNCH_TIMEOUT` → `AUTO_JOIN_FAILED`<br>`CLIENT_LAUNCH_HELD` → `SPECTATOR_CLIENT_OFFLINE`<br>`MAIN_MATCH_ENDED` → `MAIN_MATCH_ENDED` |
 | **5. WAITING_SPECTATOR_RUNTIME** | 等待运行时连接 | TapTap process PID is alive. Waiting for XingShu runtime `version.dll` hook to establish loopback TCP socket to port 25890 and complete `HELLO` handshake. | `RUNTIME_CONNECTED` (playerId=3045259) → `SPECTATOR_READY`<br>`RUNTIME_CONNECTED` (playerId=null) → `WAITING_SPECTATOR_LOGIN`<br>`RUNTIME_CONNECTED` (wrong playerId) → `AUTO_JOIN_FAILED`<br>`RUNTIME_TIMEOUT` → `AUTO_JOIN_FAILED` |
 | **6. WAITING_SPECTATOR_LOGIN** | 等待账号登录识别 | TapTap XingShu runtime is connected, but player identity has not yet been resolved or user is at login screen. | `IDENTITY_RESOLVED` (3045259) → `SPECTATOR_READY`<br>`IDENTITY_RESOLVED` (≠3045259) → `AUTO_JOIN_FAILED`<br>`LOGIN_TIMEOUT` → `AUTO_JOIN_FAILED`<br>`SPECTATOR_DISCONNECTED` → `WAITING_SPECTATOR_RUNTIME` |
 | **7. SPECTATOR_READY** | 观战端已就绪 | TapTap runtime is connected, authenticated, and verified as bound `USER_SPECTATOR` (PlayerId `3045259`). Ready to dispatch watch command. | `WATCH_TARGET_DISPATCHED` → `AUTO_JOINING`<br>`SPECTATOR_DISCONNECTED` → `WAITING_SPECTATOR_RUNTIME`<br>`MAIN_MATCH_ENDED` → `MAIN_MATCH_ENDED` |
@@ -57,6 +57,7 @@ stateDiagram-v2
 
     LAUNCHING_SPECTATOR_CLIENT --> WAITING_SPECTATOR_RUNTIME: PROCESS_STATUS (PID alive)
     LAUNCHING_SPECTATOR_CLIENT --> AUTO_JOIN_FAILED: CLIENT_LAUNCH_TIMEOUT
+    LAUNCHING_SPECTATOR_CLIENT --> SPECTATOR_CLIENT_OFFLINE: CLIENT_LAUNCH_HELD (unattended)
     LAUNCHING_SPECTATOR_CLIENT --> MAIN_MATCH_ENDED: Main match ended
 
     WAITING_SPECTATOR_RUNTIME --> WAITING_SPECTATOR_LOGIN: RUNTIME_CONNECTED (PID null)
@@ -119,6 +120,13 @@ stateDiagram-v2
 ### 4.6. Mid-Stream Spectator Disconnection
 - **Scenario**: TapTap client crashes or closes while `SPECTATING`.
 - **Handling**: Engine transitions to `AUTO_JOIN_FAILED` (`SPECTATOR_DISCONNECTED`), preserving the last known match target so the user can easily relaunch and resume.
+
+### 4.7. Unattended Following (Spectator Page Closed)
+- **Who drives**: `AltFollower` (mounted in the launcher layout) feeds runtime sessions while the spectator page is closed. When the page opens, the page takes over. Both use the same `autoFollowService`, so a follow in progress is kept, and only one of them drives at a time.
+- **When it runs**: Both accounts are recorded and the user has chosen to spectate with their own alt. Otherwise nothing is polled.
+- **No launching**: `autoFollowService.setUnattended(true)` holds every client launch (`CLIENT_LAUNCH_HELD`). The engine waits in `SPECTATOR_CLIENT_OFFLINE` and joins once the alt connects. Opening the page makes up the held launch once.
+- **Scope**: Only co-op (PVE) matches are started unattended. A match that is already being followed is left alone.
+- **Retry**: Failures caused by the alt being away are retried when it comes back. Rejected or timed-out joins are not; the engine waits for the next match.
 
 ---
 

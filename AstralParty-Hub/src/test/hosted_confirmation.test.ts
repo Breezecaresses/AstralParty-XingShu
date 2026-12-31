@@ -9,14 +9,26 @@ import {
 const source = (name: string) => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
 const read = (file: string) => source('xs/launcher/' + file + '.tsx');
 const view = read('tools/spectator/HostedObserverPanel');
+// The panel and the hands guide share one copy of the sign-in and its checks.
+const auth = source('xs/launcher/hands/useHostedAuth.ts');
+const guide = read('hands/HostAlt');
 const rust = source('../src-tauri/src/hosted_spectator.rs');
 const commands = source('../src-tauri/src/lib.rs');
 const poll = rust.slice(rust.indexOf('pub async fn hosted_observer_poll_auth'), rust.indexOf('pub async fn hosted_observer_confirm'));
 assert.ok(poll.length > 10 && !poll.includes('/hosted-observers/enroll'));
 assert.ok(commands.includes('hosted_spectator::hosted_observer_confirm'));
 assert.ok(commands.includes('hosted_spectator::hosted_observer_has_history'));
-assert.ok(view.includes('confirmHostedObserver(') && view.includes('查看托管的小号'));
-assert.ok(!view.includes('err instanceof Error') && !view.includes('自动将其纳入'));
+assert.ok(auth.includes('confirmHostedObserver(') && view.includes('查看托管的小号'));
+for (const screen of [view, guide]) {
+  assert.ok(screen.includes('useHostedAuth({') && !/HostedObserver(Auth|NativeAuth|QrAuth)\(|confirmHostedObserver\(/.test(screen), 'no screen signs in or confirms on its own');
+  assert.ok(screen.includes('agreement.clauses.map(') && screen.includes('auth.agree('), 'the terms are shown and ticked');
+  assert.ok(screen.includes('requireAck') && screen.includes('isMain') && screen.includes('allowConfirm'));
+}
+// Consent, the main account and an unknown UID are each checked before anything is hosted.
+assert.ok(auth.includes('if (!agreed ||') && auth.includes('agreementAccepted: true'));
+assert.match(auth, /allowConfirm = agreed && !confirming && !held && !isMain && !!approvalUid && \(!requireAck \|\| checked\)/);
+assert.ok(auth.includes('uid === ownerMainUid || uid === String(boundId)'));
+for (const text of [view, auth, guide]) assert.ok(!text.includes('err instanceof Error') && !text.includes('自动将其纳入'));
 assert.match(errorText({code:'HOSTED_SPECTATOR_AUTH', message:'请先登录。'}, true), /登录/);
 for (const file of ['account/GameAccountsPage', 'data/AccountBar', 'data/LibraryGate']) {
   const page = read(file);
@@ -36,8 +48,10 @@ assert.equal(listed([{ uid: 3002, state: 'paused', paused: false }])?.[0].paused
 assert.equal(listed([{ uid: '3002', state: 'yielded' }])?.[0].yielded, true);
 assert.equal(listed([{ uid: '3002', state: 'watching' }])?.[0].watching, true);
 assert.equal(listed([{ uid: '3002', status: 'idle' }])?.[0].state, 'idle');
-assert.match(view, /首次验证[^。]*掉线/);
-assert.match(view, /[Vv]erification may disconnect/);
+for (const screen of [view, guide]) {
+  assert.match(screen, /首次验证[^。]*掉线/);
+  assert.match(screen, /[Vv]erification may disconnect/);
+}
 assert.equal(needsSeparateAck('3001', '3002'), false);
 assert.equal(needsSeparateAck(undefined, '3002'), true, 'no known main to compare');
 assert.equal(needsSeparateAck('3001', null), true);

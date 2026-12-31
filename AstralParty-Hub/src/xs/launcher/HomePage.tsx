@@ -1,7 +1,10 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { normalizeModuleSlug } from '../../pages/launcher/launcherModMeta';
+import { gameAccountService } from '../../services/gameAccountService';
 import { appUpdateStore, useAppUpdateState } from '../../shared/appUpdateStore';
-import { isLauncherPreview } from '../../shared/runtime';
+import { isLauncherPreview, isTauriRuntime } from '../../shared/runtime';
 import { CareerBlock, CareerEmpty, LastMatch } from './CareerBlock';
 import { Halves, Sentences } from './controls';
 import { counted } from './counted';
@@ -15,6 +18,7 @@ import { useMods, versionChoicePrompt } from './modsController';
 import { useGameNews } from './useGameNews';
 import { pausedAfter, pausedNote, pausedTitle, readaptWords } from './pluginIssue';
 import { useCareer } from './useHomeStats';
+import { useWindowReturn } from './useWindowReturn';
 import './help.css';
 
 /**
@@ -56,6 +60,31 @@ function useSteadyTop(launching: boolean) {
   return home;
 }
 
+type HandSync = { status: string; expired?: boolean };
+/** 上次问到的。回到主页时直接照它摆，那一条不会晚一步才冒出来。 */
+let lastHandSync: HandSync | null = null;
+
+/** 看队友手牌要用的登录。后端明确说没登录才返回，没问到就当不知道。 */
+function useHandsSignedOut(ask: boolean): HandSync | null {
+  const [sync, setSync] = useState(lastHandSync);
+  const asked = useRef(0);
+  const read = useCallback(() => {
+    const mine = ++asked.current;
+    if (!ask || !isTauriRuntime()) return;
+    void invoke<HandSync | null>('cloud_hand_sync_status').catch(() => null).then((value) => {
+      if (mine !== asked.current) return;
+      lastHandSync = value;
+      setSync(value);
+    });
+  }, [ask]);
+  useEffect(() => {
+    read();
+    return () => void asked.current++;
+  }, [read]);
+  useWindowReturn(read);
+  return ask && sync?.status === 'signed_out' ? sync : null;
+}
+
 export function HomePage() {
   const launch = useLaunch();
   const mods = useMods();
@@ -76,6 +105,12 @@ export function HomePage() {
   const { news, notice, read, readNotice } = useGameNews();
   // 没有启用要靠插件的模组时，启动不会去装插件，冲突就不碍事。
   const stuck = launch.conflict && blocked > 0;
+
+  // 国际服没有星枢插件，登录了也看不到，不请人去登录。
+  const watchesHands = mods.mine.some((item) => item.enabled && !item.paused && normalizeModuleSlug(item.id) === 'hand-monitor');
+  const handsOut = useHandsSignedOut(account === null && watchesHands && launch.target.channel !== 'STEAM_GLOBAL');
+  // 正开着的是自己记录的小号，本来就和登录的主账号不同，不用换。
+  const altRunning = String(gameAccountService.getBindingByRole('USER_SPECTATOR')?.playerId) === session?.playerId;
 
   // -- 标题：一句完整的话说现在的状态 --------------------------------------
   const attention: [string, string] = zh ? ['有件事', '需要你看一下。'] : ['Something needs', 'your attention.'];
@@ -126,13 +161,24 @@ export function HomePage() {
   if (skipped) todos.push(skipped);
   if (plugin && (blocked > 0 || officialOnly)) todos.push(plugin);
   if (newer) todos.push(newer);
-  if (launch.uidMismatch) {
+  if (launch.uidMismatch && !altRunning) {
     todos.push({
       key: 'uid',
       title: zh ? '游戏与星枢登录的游戏账号不一致' : 'Game and XingShu use different game accounts',
-      note: zh ? '如需查看自己的战绩和云端资料，请切换为同一个游戏账号。' : 'Use the same account to see your stats.',
+      note: zh ? '这样看不到队友的手牌和自己的战绩，请切换为同一个游戏账号。' : 'Teammates’ hands and your own stats stay hidden until both use the same account.',
       action: zh ? '查看账号' : 'View accounts',
       run: () => navigate(`/player/accounts?platform=${launch.target.channel}`),
+    });
+  }
+  if (handsOut) {
+    todos.push({
+      key: 'hands',
+      title: zh ? '还看不到队友的手牌' : 'Teammates’ hands cannot be shown yet',
+      note: handsOut.expired
+        ? zh ? '游戏账号的登录过期了，重新登录后，合作局里会再次显示。' : 'The game account sign-in expired. Sign in again to see them in co-op.'
+        : zh ? '“手牌监视”已启用，还要登录游戏账号，合作局里才会显示。' : 'Hand Monitor is on, but it needs a game account sign-in to work in co-op.',
+      action: zh ? '前往设置' : 'Set it up',
+      run: () => navigate('/hands'),
     });
   }
   if (launch.componentUpdate) {

@@ -90,8 +90,8 @@ export function refusalText(said: string | null | undefined, zh: boolean): strin
   if (text.startsWith(GAME_CODE)) {
     const code = text.slice(GAME_CODE.length);
     return zh
-      ? `游戏拒绝了此次观战（错误码 ${code}），可能是房间不允许观战，或观战码已失效。`
-      : `The game refused to let the alt spectate (code ${code}). The room may not allow it, or the watch code has expired.`;
+      ? `游戏拒绝了此次观战（错误码 ${code}），可能是观战码已失效，或房间已经关闭。`
+      : `The game refused to let the alt spectate (code ${code}). The watch code may have expired, or the room may be closed.`;
   }
   const known = [...PLUGIN_REASONS, ...HUB_REASONS].find(([start]) => text.startsWith(start));
   return known ? known[zh ? 1 : 2] : '';

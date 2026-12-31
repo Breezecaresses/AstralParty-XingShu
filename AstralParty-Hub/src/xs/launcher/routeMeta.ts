@@ -35,6 +35,7 @@ const TOP_LEVEL: Record<string, TabKey> = {
 const SUB_PAGES: Array<[prefix: string, tab: TabKey, titleZh: string, titleEn: string]> = [
   ['/extensions/import', 'mods', '从文件安装模组', 'Install from a file'],
   ['/mod/', 'mods', '模组介绍', 'Mod details'],
+  ['/hands', 'mods', '看到队友的手牌', 'See teammates’ hands'],
   ['/author/', 'mods', '作者主页', 'Author'],
   ['/player/replay', 'data', '回放分析', 'Replay analysis'],
   ['/player/profile', 'data', '玩家资料', 'Player profile'],

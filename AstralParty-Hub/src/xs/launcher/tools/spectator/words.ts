@@ -26,8 +26,8 @@ export function matchKindText(kind: string | null | undefined, zh: boolean): str
 export function followText(state: AutoFollowState, altPlatform: string, recognised: boolean, zh: boolean): string {
   if (!recognised && (state === 'IDLE' || state === 'MAIN_MATCH_ENDED')) {
     return zh
-      ? '登录完成后，小号会自动跟随你的对局，请保持此页打开。已登录仍未识别时，让它进入一次观战房间即可。'
-      : 'Once it is logged in, the alt follows your matches by itself; keep this page open. If it is logged in and still not recognised, let it enter a spectator room once.';
+      ? '登录完成后，小号会自动跟随你的对局，请保持启动器打开。已登录仍未识别时，让它进入一次观战房间即可。'
+      : 'Once it is logged in, the alt follows your matches by itself; keep XingShu open. If it is logged in and still not recognised, let it enter a spectator room once.';
   }
   switch (state) {
     case 'MAIN_IN_MATCH':
@@ -35,13 +35,13 @@ export function followText(state: AutoFollowState, altPlatform: string, recognis
     case 'SPECTATOR_CLIENT_OFFLINE':
       return zh ? '你已在对局中，但小号的游戏尚未启动。' : 'You are in a match, but the alt’s game is not running.';
     case 'LAUNCHING_SPECTATOR_CLIENT':
-      return zh ? `${altPlatform} 上的游戏启动并登录后，小号会自动进入你的房间。请保持此页打开。` : `Once the game on ${altPlatform} is up and logged in, the alt joins your room by itself. Keep this page open.`;
+      return zh ? `${altPlatform} 上的游戏启动并登录后，小号会自动进入你的房间。请保持启动器打开。` : `Once the game on ${altPlatform} is up and logged in, the alt joins your room by itself. Keep XingShu open.`;
     case 'WAITING_SPECTATOR_RUNTIME':
-      return zh ? '连接并登录后，小号会自动进入你的房间。请保持此页打开。' : 'Once it is connected and logged in, the alt joins your room by itself. Keep this page open.';
+      return zh ? '连接并登录后，小号会自动进入你的房间。请保持启动器打开。' : 'Once it is connected and logged in, the alt joins your room by itself. Keep XingShu open.';
     case 'WAITING_SPECTATOR_LOGIN':
       return zh
-        ? '登录完成后，小号会自动进入你的房间，请保持此页打开。已登录仍未识别时，让它进入一次观战房间即可。'
-        : 'Once it is logged in, the alt joins your room by itself; keep this page open. If it is logged in and still not recognised, let it enter a spectator room once.';
+        ? '登录完成后，小号会自动进入你的房间，请保持启动器打开。已登录仍未识别时，让它进入一次观战房间即可。'
+        : 'Once it is logged in, the alt joins your room by itself; keep XingShu open. If it is logged in and still not recognised, let it enter a spectator room once.';
     case 'SPECTATOR_READY':
       return zh ? '小号已就位，即将进房。' : 'The alt is ready and about to join.';
     case 'AUTO_JOINING':
@@ -51,10 +51,10 @@ export function followText(state: AutoFollowState, altPlatform: string, recognis
     case 'AUTO_JOIN_FAILED':
       return zh ? '小号未能进入你的对局。' : 'The alt could not join your match.';
     case 'MAIN_MATCH_ENDED':
-      return zh ? '你开始下一局时，小号会再次自动跟随。请保持此页打开。' : 'The alt will follow again when you start the next one. Keep this page open.';
+      return zh ? '你开始下一局时，小号会再次自动跟随。合作局只要开着启动器；其他模式请保持此页打开。' : 'The alt will follow again when you start the next one. For co-op, keep XingShu open; for other modes, keep this page open.';
     case 'IDLE':
     default:
-      return zh ? '你进入对局后，小号会自动跟随，四家手牌会显示在这里。请保持此页打开。' : 'The alt follows as soon as you enter a match, and all four hands show up here. Keep this page open.';
+      return zh ? '你进入对局后，小号会自动跟随，四家手牌会显示在这里。合作局只要开着启动器；其他模式，或者要星枢帮你打开小号的游戏时，请保持此页打开。' : 'The alt follows as soon as you enter a match, and all four hands show up here. For co-op, keep XingShu open; for other modes, or to have XingShu open the alt’s game, keep this page open.';
   }
 }
 

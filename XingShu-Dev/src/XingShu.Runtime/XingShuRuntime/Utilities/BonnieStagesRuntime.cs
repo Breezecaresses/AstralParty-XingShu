@@ -327,6 +327,12 @@ internal sealed class BonnieStagesRuntime : MonoBehaviour
 
     // ── what comes over its place ──
 
+    // For what can go somewhere else: where it is on the screen now, in units of GRoot.
+    internal static void Occupied(List<PanelBox> boxes)
+    {
+        if (_instance != null && _instance._view.Seen) boxes.Add(_instance._view.Box);
+    }
+
     private bool Aside(UIBattleInfoPanel home)
     {
         PanelBox box = _view.Box;

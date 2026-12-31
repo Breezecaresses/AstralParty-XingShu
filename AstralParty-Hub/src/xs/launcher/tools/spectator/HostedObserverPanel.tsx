@@ -2,18 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import {
-  cancelHostedObserverAuth,
-  confirmHostedObserver,
   DEFAULT_HOSTED_OBSERVER_AGREEMENT,
   hostedActionConfirmed,
   listMyHostedObservers,
-  needsSeparateAck,
-  pollHostedObserverAuth,
   readHostedObservers,
   removeHostedObserver,
   setHostedObserverPaused,
-  startHostedObserverNativeAuth,
-  startHostedObserverQrAuth,
   yieldHostedObserver,
   type HostedObserverAgreement,
   type HostedObserverItem,
@@ -22,9 +16,8 @@ import { gameAccountService } from '../../../../services/gameAccountService';
 import { isTauriRuntime } from '../../../../shared/runtime';
 import { plainRichGameName } from '../../../../shared/richGameName';
 import { errorText } from '../../errorText';
+import { readAgreement, useHostedAuth, type HostedNotice } from '../../hands/useHostedAuth';
 import { platformText } from './words';
-
-type LocalChannel = { platform: string; appId: string; label: string; updatedAt: number };
 
 const HOSTED_PLATFORM_LABELS: Record<string, [string, string]> = {
   STEAM_CN: ['Steam 国服', 'Steam CN'],
@@ -93,62 +86,23 @@ export function HostedObserverPanel({
   const [observers, setObservers] = useState<HostedObserverItem[]>([]);
   const [lastListPool, setPoolSummary] = useState<{ total: number; idle: number } | null>(null);
   const poolSummary = cloudSelected ? currentPool : lastListPool;
-  const [localChannels, setLocalChannels] = useState<LocalChannel[]>([]);
   const [loading, setLoading] = useState(false);
   const [enrollingOpen, setEnrollingOpen] = useState(false);
-  const [agreed, setAgreed] = useState(false);
-  const [qrGrant, setQrGrant] = useState<{ attemptId: string; loginUrl: string; qrPng: string; expiresIn: number } | null>(null);
-  const [activeAttemptId, setActiveAttemptId] = useState('');
-  const [waitingLabel, setWaitingLabel] = useState('');
-  const [notice, setNotice] = useState<{ text: string; tone: 'info' | 'ok' | 'error' } | null>(null);
+  const [notice, setNotice] = useState<HostedNotice>(null);
   const [busyUid, setBusyUid] = useState('');
   const [listError, setListError] = useState('');
   const ownerRevision = useRef(0);
   const actionPending = useRef(false);
   const previewTitle = useRef<HTMLElement>(null);
-  const [copiedUrl, setCopiedUrl] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState('');
 
-  const pollTimerRef = useRef<number | null>(null);
-  const attemptRef = useRef('');
-  const [preview, setPreview] = useState<{ uid: string | null; nick: string } | null>(null);
-  const [manualUid, setManualUid] = useState('');
-  const [checked, setChecked] = useState(false);
-  const [confirming, setConfirming] = useState(false);
   const [showList, setShowList] = useState(false);
   const [hasHistory, setHasHistory] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const fetchList = cloudSelected || enrollingOpen || showList || hasHistory;
   const boundId = gameAccountService.getBindingByRole('MAIN')?.playerId;
   const ownerMainUid = mainPlayerId || boundId ? String(mainPlayerId || boundId) : undefined;
-  const approvalUid = preview?.uid || manualUid.trim().replace(/^0+/, '');
-  const isMain = !!approvalUid && (approvalUid === ownerMainUid || approvalUid === String(boundId));
-  const requireAck = needsSeparateAck(ownerMainUid, preview?.uid ?? null);
-  const allowConfirm = agreed && !confirming && !loading && !busyUid && !isMain && !!approvalUid && (!requireAck || checked);
-  const authGeneration = useRef(0);
   const listGeneration = useRef(0);
-  const submitting = useRef(false);
-
-  const invalidate = useCallback(() => {
-    authGeneration.current++;
-    if (pollTimerRef.current !== null) window.clearTimeout(pollTimerRef.current);
-    pollTimerRef.current = null;
-    const active = attemptRef.current;
-    attemptRef.current = '';
-    if (active && !submitting.current) void cancelHostedObserverAuth(active);
-    submitting.current = false;
-  }, []);
-
-  const clearAuthAttempt = useCallback(() => {
-    invalidate();
-    setActiveAttemptId('');
-    setQrGrant(null);
-    setWaitingLabel('');
-    setPreview(null);
-    setManualUid('');
-    setChecked(false);
-    setConfirming(false);
-    setCopiedUrl(false);
-  }, [invalidate]);
 
   const refresh = useCallback(async () => {
     if (!desktop) return;
@@ -159,11 +113,8 @@ export function HostedObserverPanel({
       const res = await listMyHostedObservers(ownerMainUid);
       if (request !== listGeneration.current) return;
       const items = readHostedObservers(res?.observers);
-      const terms = res?.agreement;
-      if (terms && typeof terms.title === 'string' && typeof terms.version === 'string' &&
-          Array.isArray(terms.clauses) && terms.clauses.length && terms.clauses.every(c => typeof c === 'string')) {
-        setAgreement(terms);
-      }
+      const terms = readAgreement(res?.agreement);
+      if (terms) setAgreement(terms);
       if (!items) {
         throw new Error(zh ? '暂时无法读取托管列表。' : 'Could not load hosted alts.');
       }
@@ -184,6 +135,33 @@ export function HostedObserverPanel({
       if (request === listGeneration.current) setLoading(false);
     }
   }, [desktop, ownerMainUid, zh]);
+
+  const auth = useHostedAuth({
+    zh,
+    open: enrollingOpen,
+    agreement,
+    ownerMainUid,
+    boundId,
+    held: loading || !!busyUid,
+    pending: actionPending,
+    setNotice,
+    onEnrolled: async (uid) => {
+      setEnrollingOpen(false);
+      setHasHistory(true);
+      setNotice({
+        text: uid
+          ? zh ? `小号 UID ${uid} 已加入云端观战池。` : `Alt UID ${uid} joined the cloud pool.`
+          : zh ? '已提交托管，请在列表中核对账号。' : 'Hosting submitted. Check the account in the list.',
+        tone: 'ok',
+      });
+      onPoolChanged?.();
+      await refresh();
+    },
+  });
+  const {
+    localChannels, agreed, qrGrant, activeAttemptId, attemptRef, waitingLabel, preview, manualUid, checked, confirming,
+    approvalUid, isMain, requireAck, allowConfirm, clearAuthAttempt, startLogin, confirm,
+  } = auth;
 
   // This check is entirely local. Do not query the pool just to decide whether to show the list.
   useEffect(() => {
@@ -210,8 +188,6 @@ export function HostedObserverPanel({
   }, [fetchList, refresh, boundId]);
 
   useEffect(() => {
-    clearAuthAttempt();
-    setAgreed(false);
     setNotice(null);
     setObservers([]);
     setPoolSummary(null);
@@ -221,117 +197,12 @@ export function HostedObserverPanel({
     return () => {
       ownerRevision.current++;
       actionPending.current = false;
-      invalidate();
     };
-  }, [ownerMainUid, boundId, clearAuthAttempt, invalidate]);
+  }, [ownerMainUid, boundId]);
 
   useEffect(() => {
     if (preview) previewTitle.current?.focus();
   }, [preview]);
-
-  useEffect(() => {
-    // A changed agreement needs fresh consent even if a QR code was already open.
-    clearAuthAttempt();
-    setAgreed(false);
-  }, [agreement.version, clearAuthAttempt]);
-
-  useEffect(() => {
-    if (!enrollingOpen || !desktop) return;
-    let active = true;
-    void invoke<{ channels: LocalChannel[] }>('detect_local_channel_tokens').then((res) => {
-      if (active) setLocalChannels(Array.isArray(res?.channels) ? res.channels : []);
-    }).catch(() => { if (active) setLocalChannels([]); });
-    return () => { active = false; };
-  }, [enrollingOpen, desktop]);
-
-  const startLogin = async (ch?: LocalChannel) => {
-    if (!agreed || submitting.current || actionPending.current || loading || (waitingLabel && !qrGrant)) return;
-    clearAuthAttempt();
-    const generation = authGeneration.current;
-    setNotice(null);
-    setWaitingLabel(zh ? '正在验证小号身份…' : 'Checking the alt account…');
-    const fail = (err: unknown) => {
-      if (generation !== authGeneration.current) return;
-      clearAuthAttempt();
-      setNotice({ text: errorText(err, zh), tone: 'error' });
-    };
-    try {
-      const common = { agreementAccepted: true, agreementVersion: agreement.version, ownerMainUid };
-      const grant = ch
-        ? await startHostedObserverNativeAuth({ ...common, platform: ch.platform, appId: ch.appId, label: ch.label })
-        : await startHostedObserverQrAuth(common);
-      const id = grant.attemptId;
-      if (generation !== authGeneration.current) {
-        void cancelHostedObserverAuth(id);
-        return;
-      }
-      if ('qrPng' in grant) setQrGrant(grant);
-      attemptRef.current = id;
-      setActiveAttemptId(id);
-      setWaitingLabel(zh ? '登录后请核对账号，再确认托管。' : 'Check the account after sign-in, then confirm hosting.');
-      const step = async () => {
-        if (generation !== authGeneration.current) return;
-        try {
-          const result = await pollHostedObserverAuth(id);
-          if (generation !== authGeneration.current) return;
-          if (result.status === 'confirm') {
-            // The live main and the account bound on this PC can differ during a switch.
-            const uid = String(result.uid ?? '').trim().replace(/^0+/, '');
-            if (uid && (uid === ownerMainUid || uid === String(boundId))) {
-              fail(zh ? `UID ${uid} 是主账号，已阻止托管。请使用专用小号登录。`
-                : `UID ${uid} is your main. Hosting was blocked. Sign in with an alt.`);
-              return;
-            }
-            setQrGrant(null);
-            setWaitingLabel('');
-            setPreview({ uid: /^\d{1,20}$/.test(uid) ? uid : null, nick: plainRichGameName(result.nick || '') });
-            return;
-          }
-          if (result.status === 'pending' || result.status === 'waiting' || result.status === 'scanned') {
-            pollTimerRef.current = window.setTimeout(() => void step(), 2000);
-            return;
-          }
-          fail(result.message || (zh ? '本次授权已失效，请重新登录小号。' : 'Authorization expired. Sign in to the alt again.'));
-        } catch (err) { fail(err); }
-      };
-      pollTimerRef.current = window.setTimeout(() => void step(), 1800);
-    } catch (err) { fail(err); }
-  };
-
-  const confirm = async () => {
-    if (!allowConfirm || !preview || submitting.current || actionPending.current || !attemptRef.current) return;
-    const owner = ownerRevision.current;
-    const generation = authGeneration.current;
-    submitting.current = true;
-    setConfirming(true);
-    setNotice(null);
-    try {
-      const result = await confirmHostedObserver(attemptRef.current, approvalUid, ownerMainUid, requireAck && checked);
-      if (generation !== authGeneration.current) return;
-      if (result?.enrolled !== true || result.status !== 'succeeded' ||
-          (result.observer?.uid != null && String(result.observer.uid) !== approvalUid)) {
-        throw new Error(zh ? '无法确认托管的小号，请核对托管列表。' : 'Check the hosted list to confirm which alt was enrolled.');
-      }
-      clearAuthAttempt();
-      setEnrollingOpen(false);
-      setAgreed(false);
-      setHasHistory(true);
-      const uid = result.observer?.uid;
-      setNotice({
-        text: uid
-          ? zh ? `小号 UID ${uid} 已加入云端观战池。` : `Alt UID ${uid} joined the cloud pool.`
-          : zh ? '已提交托管，请在列表中核对账号。' : 'Hosting submitted. Check the account in the list.',
-        tone: 'ok',
-      });
-      if (owner === ownerRevision.current) onPoolChanged?.();
-      await refresh();
-    } catch (err) {
-      if (generation !== authGeneration.current) return;
-      submitting.current = false;
-      clearAuthAttempt();
-      setNotice({ text: errorText(err, zh), tone: 'error' });
-    }
-  };
 
   const changeObserver = async (item: HostedObserverItem, action: 'yield' | 'remove' | 'pause' | 'resume') => {
     if (busyUid || confirming || loading || actionPending.current) return;
@@ -377,8 +248,8 @@ export function HostedObserverPanel({
     const attempt = qrGrant.attemptId;
     void Promise.resolve().then(() => navigator.clipboard.writeText(qrGrant.loginUrl)).then(() => {
       if (attempt !== attemptRef.current) return;
-      setCopiedUrl(true);
-      window.setTimeout(() => { if (attempt === attemptRef.current) setCopiedUrl(false); }, 2000);
+      setCopiedUrl(attempt);
+      window.setTimeout(() => { if (attempt === attemptRef.current) setCopiedUrl(''); }, 2000);
     }).catch(() => {
       if (attempt === attemptRef.current) setNotice({ text: zh ? '未能复制链接，请扫码登录。' : 'Could not copy the link. Scan the code instead.', tone: 'error' });
     });
@@ -418,8 +289,7 @@ export function HostedObserverPanel({
             disabled={confirming}
             onClick={() => {
               if (enrollingOpen) {
-                clearAuthAttempt();
-                setAgreed(false);
+                auth.agree(false);
                 setEnrollingOpen(false);
               } else {
                 setEnrollingOpen(true);
@@ -463,8 +333,7 @@ export function HostedObserverPanel({
                 checked={agreed}
                 disabled={confirming || loading}
                 onChange={(e) => {
-                  if (!e.target.checked) clearAuthAttempt();
-                  setAgreed(e.target.checked);
+                  auth.agree(e.target.checked);
                   if (e.target.checked && notice?.tone === 'error') setNotice(null);
                 }}
               />
@@ -491,7 +360,7 @@ export function HostedObserverPanel({
                   <input className="xs-input" inputMode="numeric" maxLength={20} value={manualUid}
                     aria-label={zh ? '小号 UID' : 'Alt UID'} placeholder={zh ? '输入小号 UID' : 'Enter alt UID'}
                     disabled={confirming}
-                    onChange={(e) => { if (/^[0-9]*$/.test(e.target.value)) { setManualUid(e.target.value); setChecked(false); } }} />
+                    onChange={(e) => auth.typeUid(e.target.value)} />
                 </>
               )}
               {requireAck && (
@@ -501,7 +370,7 @@ export function HostedObserverPanel({
                     : 'No main account has been identified. Make sure the account you just signed in to is a dedicated alt.'}</p>}
                   <label className="xs-hosted-agree">
                     <input type="checkbox" checked={checked} disabled={confirming || !approvalUid || isMain}
-                      onChange={(e) => setChecked(e.target.checked)} />
+                      onChange={(e) => auth.setChecked(e.target.checked)} />
                     {zh ? '我已核对刚登录的是这个专用小号。' : 'I checked that I signed in to this dedicated alt.'}
                   </label>
                 </>
@@ -626,7 +495,7 @@ export function HostedObserverPanel({
                     className="xs-btn xs-btn--outline xs-btn--sm"
                     onClick={handleCopyUrl}
                   >
-                    {copiedUrl ? (zh ? '已复制链接' : 'Copied') : zh ? '复制授权链接' : 'Copy link'}
+                    {copiedUrl === qrGrant.attemptId ? (zh ? '已复制链接' : 'Copied') : zh ? '复制授权链接' : 'Copy link'}
                   </button>
                 </div>
               </div>

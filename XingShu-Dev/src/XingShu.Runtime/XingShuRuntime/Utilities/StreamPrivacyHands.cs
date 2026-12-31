@@ -147,7 +147,7 @@ namespace XingShuRuntime.Utilities
                 if (total > known)
                 {
                     if (known > 0) text.Append(" · ");
-                    text.Append(total - known).Append(" 张牌面待同步");
+                    text.Append(total - known).Append(" 张还看不到牌面");
                 }
                 else if (known == 0) text.Append("—");
                 text.Append("\r\n");

@@ -141,6 +141,9 @@ internal static class XingShuConfigKeys
 	internal const bool HandRosterAutoExpandOnEnterDefault = false;
 	internal const string HandRosterAutoCollapseSeconds = "XINGSHU_HAND_ROSTER_AUTO_COLLAPSE";
 	internal const int HandRosterAutoCollapseSecondsDefault = 0;
+	// 展开过一次队友的手牌以后，不再提示“点一下卡背”。
+	internal const string HandRosterOpenedOnce = "XINGSHU_HAND_ROSTER_OPENED_ONCE";
+	internal const bool HandRosterOpenedOnceDefault = false;
 
 	// Phase HS4-P1.6: 实时手牌悬浮窗进入观战自动开启偏好
 	internal const string HandCardSpectatorAutoOpen = "XINGSHU_HAND_CARD_SPECTATOR_AUTO_OPEN";

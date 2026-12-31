@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {
   buildLauncherModDeepLink,
   buildLauncherRouteForMod,
+  HANDS_GUIDE_ROUTE,
+  HANDS_GUIDE_URI,
   isSafeLauncherModRef,
   parseLauncherDeepLink,
 } from '../shared/launcherDeepLink.ts';
@@ -40,5 +42,10 @@ assert.equal(parseLauncherDeepLink('xingshu://mod/../evil'), null);
 assert.equal(parseLauncherDeepLink('xingshu://mod/%2e%2e'), null);
 assert.equal(parseLauncherDeepLink('xingshu://exec/calc'), null);
 assert.equal(parseLauncherDeepLink(`xingshu://mod/${'a'.repeat(550)}`), null);
+
+// 4. The hands guide has an address of its own and is never mistaken for a mod
+assert.equal(HANDS_GUIDE_URI, 'xingshu://hands');
+assert.equal(HANDS_GUIDE_ROUTE, '/hands');
+assert.equal(parseLauncherDeepLink(HANDS_GUIDE_URI), null);
 
 console.log('launcher_deep_link.test.ts passed');

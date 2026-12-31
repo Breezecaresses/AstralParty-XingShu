@@ -28,6 +28,7 @@ private static void BindTeam(CenterStore s)
         if (on && SpectatorStateStore.IsInSpectatorSession()) HandCardDisplayManager.RefreshAllWidgets();
     }, XingShuConfigKeys.HandCardEnabledDefault);
     s.Note("hand-monitor/login", TeamLoginNote);
+    s.Press("hand-monitor/guide", HandsDoor.Open).LabelNow(() => HandsDoor.Label);
     s.Press("hand-monitor/sync", () => XingShuUICenter.OpenFullPage(1));
     s.Switch("hand-monitor/backs", () => HandCardRoster.Enabled, on => HandCardRoster.Enabled = on, true);
     s.Choice("hand-monitor/lines", () => HandCardRoster.OneLine ? 1 : 0, i => HandCardRoster.OneLine = i == 1,
@@ -208,26 +209,13 @@ private static void TeamSetMetric(int index, bool on)
     BattleStatsOverlay.RefreshWidgetPreferences();
 }
 
-// Null as long as nothing has to be done about an account.
+// Null as long as the player has nothing to do for the hands of the others.
 private static string TeamLoginNote()
 {
-#if XINGSHU_ANDROID_PREVIEW
-    CloudHandDiagnosticState state = AndroidCloudHands.CurrentHandDiagnostic;
-    return state == CloudHandDiagnosticState.Unbound || state == CloudHandDiagnosticState.AccountMismatch ? AndroidCloudHands.Status : null;
-#else
-    if (HandTruthSource.CurrentMode == HandTruthSourceMode.HUB_MIRROR_FROM_SPECTATOR || SpectatorStateStore.IsInSpectatorSession()) return null;
-    if (!XingShuBridgeClient.Instance.IsHandshakeComplete)
-        return "还没有连上星枢启动器，看不到队友的牌。请打开启动器，并在“游戏账号”页登录游戏账号。";
-    // Only known during a match: the launcher reports it for the room.
-    switch (HandTruthSource.GetActiveCloudHandStatus(HandSessionLifecycle.ActiveRoomId(), out _, out _))
-    {
-        case CloudHandDiagnosticState.Unbound:
-            return "还没有登录游戏账号，看不到队友的牌。请在启动器的“游戏账号”页登录，不是右上角的星枢账号。";
-        case CloudHandDiagnosticState.AccountMismatch:
-            return "这一局用的账号和启动器里登录的游戏账号不一致，看不到队友的牌。请在启动器的“游戏账号”页切换。";
-        default:
-            return null;
-    }
-#endif
+    // Hands that the launcher passes on from an account of their own do not need the cloud.
+    if (HandTruthSource.CurrentMode == HandTruthSourceMode.HUB_MIRROR_FROM_SPECTATOR) return null;
+    CloudHandDiagnosticState state = HandTruthSource.GetHandsHelpState();
+    return HandsHelp.For(state, MobileCloudPollPolicy.OnPhone).HasTag
+        ? MobileCloudPollPolicy.DescribeStatusForUi(state, false, cloud: HandTruthSource.CloudState) + "。" : null;
 }
 }

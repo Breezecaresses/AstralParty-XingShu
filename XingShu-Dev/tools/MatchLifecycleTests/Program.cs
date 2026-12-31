@@ -20,6 +20,16 @@ class Program {
         HandSessionLifecycle.Observe();
         Check(!HandTruthSource.IsInSession && !SpectatorStateStore.Active, "same room rematch clears both stores without Hub");
         Check(HandSessionLifecycle.RetiredMirrorEpoch == 500, "previous match epoch remains retired after clearing stores");
+        SpectatorStateStore.LastRelayedEpoch = 510; manager.room.curRoomInfo.info.StartTime = 210; HandSessionLifecycle.Observe();
+        Check(HandSessionLifecycle.RetiredMirrorEpoch == 510, "hands that ended before their match retire with it");
+        scene.currentType.Value = SceneType.Home; SpectatorStateStore.LastRelayedEpoch = 520; HandSessionLifecycle.Observe();
+        Check(HandSessionLifecycle.RetiredMirrorEpoch == 520, "hands retire when the match is left");
+        scene.currentType.Value = SceneType.Battle; HandSessionLifecycle.Observe();
+        Check(HandSessionLifecycle.RetiredMirrorEpoch == 510, "and are back in use in the same match after a lost connection");
+        scene.currentType.Value = SceneType.Home; HandSessionLifecycle.Observe();
+        manager.replay.Session.IsReplay = true; scene.currentType.Value = SceneType.Battle; HandSessionLifecycle.Observe();
+        Check(HandSessionLifecycle.RetiredMirrorEpoch == 520, "but not in a replay of it");
+        manager.replay.Session.IsReplay = false;
         Seed(); manager.room.curRoomInfo.Id = 72; HandSessionLifecycle.Observe();
         Check(!SpectatorStateStore.Active && HandSessionLifecycle.ActiveRoomId() == 72, "room switch clears old hands and changes authoritative room");
         Seed(); manager.room.roomController.roomStateType = RoomStateType.SETTLEMENT; HandSessionLifecycle.Observe();
@@ -89,12 +99,18 @@ class Program {
             "non-200 HTTP maps to ServerUnavailable");
         Check(XingShu.Runtime.MobileCloudPollPolicy.ShortRosterTileLabel(XingShu.Runtime.CloudHandDiagnosticState.Unbound, false, 3, false) == "未登录\n账号",
             "unbound diagnostic renders short tile label");
-        Check(XingShu.Runtime.MobileCloudPollPolicy.ShortRosterTileLabel(XingShu.Runtime.CloudHandDiagnosticState.NoObserverInRoom, true, 3, false) == "等待\n观战",
+        Check(XingShu.Runtime.MobileCloudPollPolicy.ShortRosterTileLabel(XingShu.Runtime.CloudHandDiagnosticState.NoObserverInRoom, true, 3, false) == "等待\n观战号",
             "bot room without observer renders short tile label");
         Check(XingShu.Runtime.MobileCloudPollPolicy.ShortUnknownTailCaption(XingShu.Runtime.CloudHandDiagnosticState.HubDisconnected) == "未连星枢",
             "hub disconnected renders short caption");
-        Check(XingShu.Runtime.MobileCloudPollPolicy.ShortRosterTileLabel(XingShu.Runtime.CloudHandDiagnosticState.HubDisconnected, false, 3, false) == "未连\n星枢",
+        Check(XingShu.Runtime.MobileCloudPollPolicy.ShortRosterTileLabel(XingShu.Runtime.CloudHandDiagnosticState.HubDisconnected, false, 3, false) == "启动器\n没开",
             "hub disconnected renders short tile label");
+        Check(XingShu.Runtime.MobileCloudPollPolicy.ShortUnknownTailCaption(XingShu.Runtime.CloudHandDiagnosticState.LoginExpired) == "登录过期",
+            "expired login renders short caption");
+        Check(XingShu.Runtime.MobileCloudPollPolicy.ShortUnknownTailCaption(XingShu.Runtime.CloudHandDiagnosticState.OwnAltLost) == "小号掉线",
+            "lost own account renders short caption");
+        Check(XingShu.Runtime.MobileCloudPollPolicy.ShortRosterTileLabel(XingShu.Runtime.CloudHandDiagnosticState.Unbound, false, 3, false, phone: true) == "未绑定\n账号",
+            "a phone is told to bind, not to log in");
     }
 }
 namespace Tools { public static class SimpleSingletonProvider<T> where T:new() { public static T inst = new T(); } }
@@ -106,7 +122,9 @@ namespace GameLogic {
     public class Controller { public RoomStateType roomStateType; }
     public class RoomLogic { public Room curRoomInfo; public Controller roomController = new Controller(); }
     public class Watch { public bool Watching; public bool PlayerIsWatcher() => Watching; }
-    public class GameLogicManager { public RoomLogic room = new RoomLogic(); public Watch watch = new Watch(); }
+    public class Session { public bool IsReplay; }
+    public class ReplayLogic { public Session Session = new Session(); }
+    public class GameLogicManager { public RoomLogic room = new RoomLogic(); public Watch watch = new Watch(); public ReplayLogic replay = new ReplayLogic(); }
 }
 namespace XingShu.Truth { public static class HandTruthSource { public static bool IsInSession; public static Action OnReset; public static void ResetSession(string _) { IsInSession = false; OnReset?.Invoke(); } } }
-namespace XingShu.Spectator { public static class SpectatorStateStore { public static bool Active; public static long RoomId; public static long SpectatorSessionEpoch; public static Action OnReset; public static bool IsInSpectatorSession() => Active; public static void Reset() { Active = false; RoomId = 0; SpectatorSessionEpoch = 0; OnReset?.Invoke(); } } }
+namespace XingShu.Spectator { public static class SpectatorStateStore { public static bool Active; public static long RoomId; public static long SpectatorSessionEpoch; public static long LastRelayedEpoch; public static Action OnReset; public static bool IsInSpectatorSession() => Active; public static void Reset() { Active = false; RoomId = 0; SpectatorSessionEpoch = 0; OnReset?.Invoke(); } } }

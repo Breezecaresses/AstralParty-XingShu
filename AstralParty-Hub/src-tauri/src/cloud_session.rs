@@ -142,7 +142,7 @@ pub(super) fn clear_local_session(root: &Path, state: &AccountLogin) -> HubResul
     forget(root)?;
     *credentials = Credentials::default();
     state.cloud_session.fetch_add(1, Ordering::SeqCst);
-    state.hand_sync.lock().unwrap().stop();
+    state.hand_sync.lock().unwrap().sign_out();
     Ok(())
 }
 
@@ -157,6 +157,10 @@ pub(super) fn sign_out(root: &Path, state: &AccountLogin, expected: Option<&str>
 pub(super) fn is_current(state: &AccountLogin, id: u64) -> bool {
     let credentials = state.credentials.lock().unwrap();
     revision(state) == id && !credentials.expired
+}
+
+pub(super) fn is_expired(state: &AccountLogin) -> bool {
+    state.credentials.lock().unwrap().expired
 }
 
 // A response from a previous login must neither publish its data nor expire

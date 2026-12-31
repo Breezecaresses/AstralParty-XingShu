@@ -7,6 +7,8 @@ import { areModVersionsEquivalent } from '../../shared/workshopUpdate.ts';
  * 网页用 xingshu:// 唤起启动器，后端（src-tauri/src/deep_link.rs）核对过，再换成启动器里的一个地址
  * /extensions/launcher?openMod=…&openVer=… 交过来。模组页认出它，转到那个模组的介绍页，
  * 由用户核对后自己点安装。任何时候都不自动安装。
+ *
+ * 游戏里看不到队友手牌时的提示也走同一条路，交过来的是 /hands，由 app/LauncherApp.tsx 直接转过去，不经过这里。
  */
 
 export interface WebOpen {

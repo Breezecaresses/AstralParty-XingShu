@@ -38,6 +38,8 @@ internal sealed class BonnieView
     // Where it is on the screen, whether it can be seen right now or not.
     internal PanelBox Box { get; private set; }
 
+    internal bool Seen => _drawn && PanelParts.OnScreen(_root);
+
     // What there is to say, a few times in a second.
     internal void Show(UIBattleInfoPanel home, BonnieScene scene, BonnieStyle style, float size)
     {

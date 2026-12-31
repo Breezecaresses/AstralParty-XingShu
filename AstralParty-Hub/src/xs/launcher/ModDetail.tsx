@@ -160,7 +160,7 @@ export function ModCard({ item, onFlip }: DetailProps) {
         {short !== item.brief && <p className="xs-mcard-short">{short}</p>}
         <p className="xs-mcard-full">{item.brief}</p>
         {/* 模组现在用不了时，不说账号联动的事。 */}
-        {normalizeModuleSlug(item.id) === 'hand-monitor' && !item.paused && !launch.waitsForPlugin && <HandMonitorLinkNote zh={zh} compact />}
+        {normalizeModuleSlug(item.id) === 'hand-monitor' && !item.paused && !launch.waitsForPlugin && <HandMonitorLinkNote zh={zh} on={item.enabled} compact />}
         {item.hasInGameSettings && (
           <p className="xs-mcard-hint">
             {zh ? `如需调整设置：进入游戏后点击悬浮球，在功能中心找到“${item.name}”。` : `To adjust it: open the floating ball in game and find “${item.name}”.`}
@@ -206,11 +206,17 @@ export function ModBar({ item, onFlip }: DetailProps) {
       : item.enabled && !why && then && then !== (zh ? '下次启动游戏时生效' : 'From the next launch')
         ? `${now}${zh ? '，' : ', '}${then}`
         : shortBrief(item, zh);
+  const handMonitor = item.mine && normalizeModuleSlug(item.id) === 'hand-monitor';
   return (
     <aside className="xs-mbar" aria-label={zh ? '模组详情' : 'Mod details'}>
       <ModGlyph id={item.id} name={item.name} />
       <h2>{item.name}</h2>
-      <p title={item.adaptation || line}>{line}</p>
+      {/* 窄窗口没有说明卡，看队友手牌还差什么、去哪里设置，写在这一条里。 */}
+      {handMonitor && !item.adaptation && !item.paused && !launch.waitsForPlugin ? (
+        <HandMonitorLinkNote zh={zh} on={item.enabled} instead={line} compact />
+      ) : (
+        <p title={item.adaptation || line}>{line}</p>
+      )}
       {item.workshopId && (
         <Link className="xs-btn xs-btn--quiet" to={`/mod/${encodeURIComponent(item.workshopId)}`}>
           {zh ? '查看介绍' : 'Details'}

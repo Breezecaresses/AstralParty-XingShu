@@ -9,6 +9,7 @@ use crate::xing_shu::bridge::server::BridgeServer;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
+    path::Path,
     sync::{
         Mutex as SyncMutex,
         atomic::{AtomicU64, Ordering},
@@ -218,7 +219,7 @@ pub(super) fn set_yield_platform(app: &AppHandle, state: &AccountLogin, token: O
     }
 }
 
-fn uid_from(value: &Value) -> Option<String> {
+pub(super) fn uid_from(value: &Value) -> Option<String> {
     let uid = match value {
         Value::Number(n) => n.as_u64()?.to_string(),
         Value::String(s) => validate_uid_opt(Some(s.clone())),
@@ -263,6 +264,15 @@ fn cache_hosted_uids(app: &AppHandle, state: &AccountLogin, value: &Value, revis
             notify_local_player_active(app, uid);
         }
     }
+}
+
+/// Whether this observer is one the player contributed from this computer.
+pub(super) fn is_own_observer(state: &AccountLogin, root: Option<&Path>, uid: &str) -> bool {
+    let mut ids = state.hosted_spectator.known_hosted_uids.lock().unwrap();
+    if let Some(root) = root {
+        ids.load(root);
+    }
+    ids.contains(uid)
 }
 
 #[tauri::command]
@@ -1281,5 +1291,15 @@ mod tests {
         );
         assert_ne!(first.is_some(), second.is_some());
         assert!(take_attempt(&pending, "second").await.is_none());
+    }
+
+    #[test]
+    fn own_observers_are_known_from_the_saved_list_only() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("hosted-observer-uids.json"), br#"["4001"]"#).unwrap();
+        let state = AccountLogin::default();
+        assert!(!is_own_observer(&state, None, "4001"));
+        assert!(is_own_observer(&state, Some(temp.path()), "4001"));
+        assert!(!is_own_observer(&state, Some(temp.path()), "4002"));
     }
 }

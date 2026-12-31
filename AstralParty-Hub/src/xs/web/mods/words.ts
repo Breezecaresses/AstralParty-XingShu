@@ -161,7 +161,7 @@ const WORDS: Record<string, Words> = {
  * 没有的（作者新加的）照样显示中文。
  */
 const OFFICIAL_EN: Record<string, Two> = {
-  'hand-monitor': ['Hand Monitor', 'See your teammates’ hands in co‑op matches'],
+  'hand-monitor': ['Hand Monitor', 'See your teammates’ hands in co‑op matches; needs a game account sign-in'],
   'battle-stats': ['Match Stats', 'Damage dealt and taken, healing and coins for every player'],
   'shop-tracker': ['Shop Tracker', 'What the shops sell, cards already bought and teammates’ transfers'],
   'chip-tracker': ['Chip Tracker', 'The chips everyone is offered and what they rerolled'],

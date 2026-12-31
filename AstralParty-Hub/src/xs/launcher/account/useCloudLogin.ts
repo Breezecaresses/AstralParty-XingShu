@@ -41,6 +41,21 @@ export type CloudHandState = {
   inPveMatch?: boolean;
   accountMismatch?: boolean;
   activeGame?: CloudHandGameState | null;
+  /**
+   * 这一局的原始情况：ready、busy、connecting、idle、waiting_cards、unsupported、identity_mismatch、unavailable。
+   * 不在合作局时是空的。从这一项起，旧的后端都不给。
+   */
+  detail?: string | null;
+  /** 存着的登录过期了。 */
+  expired?: boolean;
+  poolWatching?: number | null;
+  poolTotal?: number | null;
+  /** 这一局用的是哪个观战号；own 是自己交给星枢云端的小号。 */
+  observer?: { uid: string; own: boolean } | null;
+  /** 这一局的牌从哪来：云端的观战号（cloud），还是这台电脑上开着的小号（local）。 */
+  source?: 'cloud' | 'local' | null;
+  /** 记录为小号的那个游戏，在这台电脑上怎样了。没有记录小号时是空的。 */
+  localAlt?: { connected: boolean; playerId: string | null; platformId: string | null; roomId: number | null; feeding: boolean } | null;
 };
 
 const channelKey = (channel: Pick<CloudChannel, 'platform' | 'appId'>) => `${channel.platform}:${channel.appId}`;

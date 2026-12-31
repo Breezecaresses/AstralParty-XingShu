@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import { createBrowserRouter, Navigate, RouterProvider, useNavigate } from 'react-router-dom';
 import { I18nProvider } from '../i18n';
 import { api, type DeepLinkPayload } from '../shared/api/tauri';
+import { HANDS_GUIDE_ROUTE } from '../shared/launcherDeepLink';
 import { isTauriRuntime } from '../shared/runtime';
 import { HomePage } from '../xs/launcher/HomePage';
 import { ModsPage } from '../xs/launcher/ModsPage';
@@ -11,6 +12,7 @@ import { ImportModsPage } from '../xs/launcher/ImportPage';
 import { SettingsPage } from '../xs/launcher/SettingsPage';
 import { PageTrouble } from '../xs/launcher/PageTrouble';
 import { feedbackDesk } from '../xs/launcher/feedback/feedbackDesk';
+import { AltFollower } from '../xs/launcher/hands/AltFollower';
 import { DesktopLayout } from './layout/Layout';
 import '../App.css';
 import '../pages/player/library.css';
@@ -39,7 +41,7 @@ function LauncherLayout() {
     return () => { active = false; stop?.(); };
   }, [navigate]);
 
-  // 网页上的“用星枢启动器安装”、游戏里的“写反馈”会用 xingshu:// 唤起启动器，后端把它换成启动器里的一个地址交过来。
+  // 网页上的“用星枢启动器安装”、游戏里的“写反馈”和看不到队友手牌时的提示会用 xingshu:// 唤起启动器，后端把它换成启动器里的一个地址交过来。
   // 这里只负责转到那个地址，装不装由用户在页面上决定。
   // 启动器原本没开时，地址先存在后端，等页面准备好了来取；已经开着时，后端直接发事件。
   // 先听事件、再去取，两步之间来的也不会漏。
@@ -50,7 +52,7 @@ function LauncherLayout() {
     const open = (link: DeepLinkPayload | null | undefined) => {
       if (!active || !link?.route) return;
       if (link.route === '/feedback') feedbackDesk.open({ mod: 'system.runtime', platform: 'pc' });
-      else if (link.route.startsWith('/extensions/launcher')) navigate(link.route);
+      else if (link.route === HANDS_GUIDE_ROUTE || link.route.startsWith('/extensions/launcher')) navigate(link.route);
     };
     void listen<DeepLinkPayload>('xingshu:deep-link', ({ payload }) => {
       open(payload);
@@ -64,7 +66,12 @@ function LauncherLayout() {
     });
     return () => { active = false; stop?.(); };
   }, [navigate]);
-  return <DesktopLayout />;
+  return (
+    <>
+      <AltFollower />
+      <DesktopLayout />
+    </>
+  );
 }
 
 const router = isModulePanel ? null : createBrowserRouter([{
@@ -88,6 +95,7 @@ const router = isModulePanel ? null : createBrowserRouter([{
       { path: 'platform-account', lazy: async () => ({ Component: (await import('../xs/launcher/account/AccountPage')).AccountPage }) },
       { path: 'author/:authorKey', lazy: async () => ({ Component: (await import('../xs/launcher/account/AuthorPage')).AuthorPage }) },
       { path: 'mod/:modId', lazy: async () => ({ Component: (await import('../xs/launcher/ModPage')).ModPage }) },
+      { path: 'hands', lazy: async () => ({ Component: (await import('../xs/launcher/hands/HandsGuidePage')).HandsGuidePage }) },
       { path: 'tools', element: <ToolsPage /> },
       { path: 'tools/plugin-guide', lazy: async () => ({ Component: (await import('../pages/tools/PluginSdkGuidePage')).PluginSdkGuidePage }) },
       { path: 'player/replay', lazy: async () => ({ Component: (await import('../xs/launcher/data/replay/ReplayPage')).default }) },
