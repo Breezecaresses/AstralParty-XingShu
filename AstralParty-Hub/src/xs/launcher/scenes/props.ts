@@ -84,6 +84,9 @@ export function lantern(stage: Stage, x: number, y: number, sway = 0) {
 export const packet = (stage: Stage, x: number, y: number) =>
   stage.art(x, y, ['#######', '#rrrrr#', '#rYyYr#', '#rryrr#', '#rrrrr#', '#######'], INKS);
 
+/** 一枚星币。 */
+export const coin = (stage: Stage, x: number, y: number) => stage.art(x, y, ['.###.', '#yYy#', '#yOy#', '#yyy#', '.###.'], INKS);
+
 /** 一杯热饮。 */
 export const cup = (stage: Stage, x: number, y: number, ink = 't') =>
   stage.art(x, y, ['######.', '#aaaa##', '#aaaa.#', '#aaaa##', '.####..'], { a: INKS[ink] });

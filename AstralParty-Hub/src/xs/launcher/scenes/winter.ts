@@ -1,4 +1,4 @@
-import { confetti, cup, digits, ground, INKS, mark, parcel, snowfall, steam, stick, toss } from './props.ts';
+import { coin, confetti, cup, digits, ground, INKS, mark, parcel, snowfall, steam, stick, toss } from './props.ts';
 import type { Scene } from './scene.ts';
 import { EDGE, type Stage } from './stage.ts';
 
@@ -507,4 +507,174 @@ const bonnie: Scene = {
   },
 };
 
-export const WINTER: readonly Scene[] = [teru, mochi, snowman, hearth, curry, games, snowfight, skating, parcels, owl, bonnie];
+/** 雅央柜子上的电池恐龙早就不响了，她还是想给它换电池。 */
+const dinosaur: Scene = {
+  id: 'dinosaur',
+  name: { zh: '雅央给旧恐龙玩具换电池，它还是不响', en: 'New batteries, but Masao’s old toy dinosaur stays quiet' },
+  season: 'winter',
+  beats: 20,
+  still: 14,
+  draw(stage, beat, poke) {
+    ground(stage, '#7a6fa8', '#564d7d');
+    // 窗外在下雪。
+    stage.box(43, 3, 15, 14, EDGE);
+    stage.box(44, 4, 13, 12, '#2f4f9e');
+    for (let i = 0; i < 7; i += 1) stage.dot(44 + ((i * 5 + 2) % 13), 4 + ((i * 5 + beat) % 12), i % 2 ? INKS.w : INKS.s);
+    stage.box(44, 9, 13, 1, EDGE);
+    stage.box(50, 4, 1, 12, EDGE);
+    stage.box(42, 16, 17, 2, EDGE);
+    stage.box(43, 16, 15, 1, INKS.n);
+    // 柜子。
+    stage.box(1, 16, 20, 12, EDGE);
+    stage.box(2, 17, 18, 11, INKS.b);
+    stage.box(2, 17, 18, 1, INKS.n);
+    stage.box(2, 22, 18, 1, EDGE);
+    stage.box(10, 19, 2, 1, INKS.y);
+    stage.box(10, 25, 2, 1, INKS.y);
+    const shake = poke !== undefined && poke < 5 ? (poke % 2 ? 1 : -1) : 0;
+    stage.figure(1072, 3 + shake, 0);
+    const battery = (x: number, y: number) => stage.art(x, y, ['.##.', '#ll#', '#kk#', '#oo#', '#oo#', '####'], INKS);
+    const flying = beat >= 5 && beat <= 8 && poke === undefined;
+    const back = beat >= 17 && poke === undefined;
+    const held = poke !== undefined || beat < 5;
+    const hop = poke !== undefined ? poke % 2 * 2 : flying ? 2 : 0;
+    stage.figure(MASAO, 25, 12 - hop);
+    if (held) battery(38, 14 - hop - (beat % 2));
+    else if (flying) battery(...toss([35, 10], [17, 6], (beat - 5) / 3, 5));
+    else if (back) battery(...toss([19, 8], [38, 22], (beat - 17) / 2, 3));
+    if ((beat >= 11 && beat <= 16 && poke === undefined) || (poke !== undefined && poke > 2)) mark(stage, 20, 4, '…');
+    if (beat >= 13 && beat <= 16 && poke === undefined) mark(stage, 34, 5, '?');
+  },
+};
+
+const mushroom = (stage: Stage, x: number, y: number) => stage.art(x, y, ['.####.', '#rwrr#', '#rrrw#', '.#qq#.', '.####.'], INKS);
+
+/** 采集小熊把到处收来的可爱蘑菇送来下锅。它的原型可能就是雅央沙发上那只旧小熊。 */
+const mushrooms: Scene = {
+  id: 'mushrooms',
+  name: { zh: '采集小熊送来可爱的蘑菇，雅央煮了一锅', en: 'The gatherer bear brings cute mushrooms for Masao’s pot' },
+  season: 'winter',
+  beats: 24,
+  still: 9,
+  draw(stage, beat, poke) {
+    ground(stage, '#c9a27a', '#8e6a48');
+    // 沙发。
+    stage.box(38, 10, 22, 18, EDGE);
+    stage.box(39, 11, 20, 17, INKS.T);
+    stage.box(39, 11, 20, 1, INKS.t);
+    stage.figure(MASAO, 42, 10 - (beat >= 12 && beat <= 15 ? beat % 2 : 0));
+    stage.box(38, 23, 22, 5, EDGE);
+    stage.box(39, 24, 20, 4, INKS.t);
+    stage.box(48, 24, 1, 4, INKS.T);
+    // 小桌、炉子和锅。
+    stage.box(19, 24, 18, 2, EDGE);
+    stage.box(20, 24, 16, 1, INKS.n);
+    stage.box(21, 26, 2, 2, EDGE);
+    stage.box(33, 26, 2, 2, EDGE);
+    stage.art(21, 17, ['.############.', '#OOwOOrOOwOOO#', '#############.', '.#kkkkkkkkkk#.', '.#kmkkkkkkkk#.', '..#kkkkkkkk#..', '...########...'], INKS);
+    steam(stage, 25, 15, beat);
+    steam(stage, 31, 15, beat + 4);
+    const big = poke !== undefined;
+    const x = big ? 2 : beat < 8 ? -14 + beat * 2 : beat < 17 ? 2 : 2 - (beat - 16) * 2;
+    const y = 12 - (big ? (poke % 2) : beat < 8 || beat > 16 ? beat % 2 : beat >= 13 && beat <= 15 ? beat % 2 * 2 : 0);
+    stage.figure(1073, x, y, { flip: !big && beat > 16 });
+    if (big) {
+      stage.art(1, y - 11, ['.....########.....', '...##rrrrwwrr##...', '..#rwwrrrwwrrrr#..', '.#rrwwrrrrrrrwwr#.', '#rrrrrrwwrrrrwwrr#', '#rwwrrrwwrrrrrrrr#', '.################.', '.....#qqqqqq#.....', '.....#qkqqkq#.....', '.....#qqppqq#.....', '......######......'], INKS);
+      if (poke < 6) mark(stage, 38, 3, '★');
+    } else if (beat < 9) mushroom(stage, x + 5, y - 4);
+    else if (beat < 13) mushroom(stage, ...toss([8, 7], [25, 14], (beat - 9) / 3, 5));
+    if (!big && beat === 13) for (const [a, b] of [[23, 14], [27, 12], [31, 13], [34, 15]]) stage.dot(a, b, INKS.O);
+  },
+};
+
+/** 休眠的海盗王在补觉，海盗鲨鱼只会往前拱，宝藏桶每次只肯蹦一枚金币。 */
+const pirates: Scene = {
+  id: 'pirates',
+  name: { zh: '海盗王嘎呜放假赖床，鲨鱼还在拱宝藏桶', en: 'King Gawu sleeps in while the shark bumps the treasure barrel' },
+  season: 'winter',
+  beats: 16,
+  still: 3,
+  draw(stage, beat, poke) {
+    ground(stage, '#4f7f9e', '#335a73');
+    const awake = poke !== undefined;
+    // 床铺和枕头。
+    stage.box(0, 23, 27, 5, EDGE);
+    stage.box(1, 24, 25, 4, INKS.b);
+    stage.box(1, 24, 25, 1, INKS.n);
+    if (awake) stage.figure(1004, 6, poke % 2 ? 6 : 7);
+    else {
+      stage.box(0, 16, 7, 8, EDGE);
+      stage.box(1, 17, 5, 6, INKS.w);
+      stage.figure(1004, 2, 9, { turn: 3 });
+    }
+    // 被子，睡着时一起一伏。
+    const puff = awake ? 0 : beat % 8 < 4 ? 0 : 1;
+    const from = awake ? 4 : 12;
+    const top = awake ? 18 : 12 - puff;
+    stage.box(from, top, 27 - from, 26 - top, EDGE);
+    stage.box(from + 1, top + 1, 25 - from, 24 - top, INKS.u);
+    stage.box(from + 1, top + 1, 2, 24 - top, INKS.w);
+    for (let y = top + 3; y < 24; y += 4) for (let x = from + 6; x < 25; x += 5) stage.box(x, y, 2, 1, INKS.y);
+    if (!awake) {
+      mark(stage, 9, 6 - (beat % 2), 'z');
+      if (beat % 8 > 2) mark(stage, 14, 2 - (beat % 2), 'Z');
+    } else if (poke < 6) mark(stage, 23, 4, '!');
+    // 鲨鱼拱一下，桶蹦一枚金币。
+    const step = beat % 8;
+    const push = [0, 0, 1, 3, 1, 0, -1, 0][step];
+    const hit = step === 3;
+    stage.figure(1002, 27 + push, 12 - (step === 5 ? 1 : 0), { flip: true });
+    stage.figure(1059, 44 + (hit ? 1 : 0), 12);
+    const up = awake ? poke : step - 3;
+    if (up >= 0 && up < 5) coin(stage, 49 + (up > 2 ? up - 2 : 0), [7, 3, 1, 2, 6][up]);
+  },
+};
+
+/** 芬妮顺着雪地上的脚印查谁偷吃了炸物，墨影就躲在雪堆后面。 */
+const pawprints: Scene = {
+  id: 'pawprints',
+  name: { zh: '芬妮追查雪地上的爪印，墨影躲着偷吃', en: 'Fanny follows the paw prints; InkShadow hides with the snacks' },
+  season: 'winter',
+  beats: 24,
+  still: 12,
+  draw(stage, beat, poke) {
+    stage.box(2, 28, 56, 2, INKS.s);
+    for (let x = 2; x < 58; x += 1) if ((x * 7) % 5 < 2) stage.dot(x, 29, INKS.S);
+    for (let x = 4; x < 40; x += 6) {
+      stage.box(x, 28, 2, 1, INKS.m);
+      stage.dot(x + (x % 4 ? 2 : -1), 28, INKS.m);
+    }
+    const found = poke !== undefined;
+    const peek = found ? [9, 5, 3, 3, 4, 6, 9, 13][poke] : beat >= 10 && beat <= 21 ? [15, 13, 11, 10, 10, 11, 11, 10, 10, 11, 13, 16][beat - 10] : 20;
+    if (peek < 20) {
+      stage.figure(111, 42, peek, { rows: 27 - peek });
+      if (peek < 13) stage.art(39, peek + 5, ['.###.', '#xOx#', '#OxO#', '.###.'], INKS);
+    }
+    // 雪堆。
+    for (let y = 17; y < 28; y += 1) {
+      const half = [4, 6, 8, 9, 10, 10, 11, 11, 11, 11, 11][y - 17];
+      stage.box(48 - half, y, half * 2, 1, EDGE);
+      if (y > 17) stage.box(49 - half, y, half * 2 - 2, 1, y > 25 ? INKS.S : y > 22 ? INKS.s : INKS.w);
+    }
+    if (peek >= 20) stage.art(55, 14 + (beat % 4 < 2 ? 0 : 1), ['.##.', '#yk#', '.#k#', '.#k#'], INKS);
+    // 芬妮。
+    const away = beat >= 16;
+    const x = found ? 18 : beat < 10 ? 2 + Math.round(beat * 1.7) : beat < 16 ? 18 : 18 - (beat - 15) * 2;
+    const y = found ? [10, 8, 9, 11, 12, 12, 12, 12][poke] : 12 - (beat < 10 || away ? beat % 2 : 0);
+    stage.figure(102, x, y, { flip: away && !found });
+    // 放大镜。
+    const glass = away && !found ? x - 6 : x + 14;
+    stage.art(glass, y + 6, ['.###.', '#ccw#', '#ccc#', '#ccc#', '.###.'], INKS);
+    stick(stage, glass + (away && !found ? 5 : 0), y + 11, glass + (away && !found ? 6 : -1), y + 12, INKS.b);
+    if (found) {
+      if (poke < 6) mark(stage, 26, 2, '!');
+      for (let i = 0; i < 3; i += 1) {
+        const [a, b] = toss([x + 6, 10], [x - 12 + i * 11, 22], Math.min(1, poke / 6), 5);
+        if (poke < 7) coin(stage, a, b);
+      }
+    } else if (beat >= 11 && beat < 16) mark(stage, 26, 5, '?');
+    snowfall(stage, beat, 24, 9);
+  },
+};
+
+export const WINTER: readonly Scene[] = [teru, mochi, snowman, hearth, curry, games, snowfight, skating, parcels, dinosaur, mushrooms, pirates, pawprints, owl, bonnie];

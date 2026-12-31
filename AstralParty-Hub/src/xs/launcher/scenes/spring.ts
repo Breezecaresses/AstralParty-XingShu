@@ -1,4 +1,4 @@
-import { confetti, ground, INKS, lantern, mark, packet, steam, stick, toss } from './props.ts';
+import { coin, confetti, ground, INKS, lantern, mark, packet, steam, stick, toss } from './props.ts';
 import type { Scene } from './scene.ts';
 import { EDGE, type Stage } from './stage.ts';
 
@@ -197,4 +197,165 @@ const firewatch: Scene = {
   },
 };
 
-export const SPRING: readonly Scene[] = [lion, couplet, sweep, firewatch];
+/** 过年捞金鱼：真梦梓捞得一丝不苟，可金小鱼总是躲得开。 */
+const goldfish: Scene = {
+  id: 'goldfish',
+  name: { zh: '真梦梓捞金小鱼总是捞空，姑姑苍鲤在旁边笑', en: 'The goldfish dodges Mamushi’s net, and Aunt Souri laughs' },
+  season: 'spring',
+  beats: 20,
+  still: 3,
+  draw(stage, beat, poke) {
+    ground(stage, INKS.r, INKS.R);
+    for (const x of [18, 32]) lantern(stage, x, 0, beat % 4 < 2 ? 0 : 1);
+    const jump = poke !== undefined;
+    const swipe = beat % 10;
+    // 网从哪边下来，鱼就在另一边冒头。
+    const side = beat < 10 ? 0 : 1;
+    const laughing = jump || (swipe >= 6 && swipe <= 8);
+    stage.figure(126, 1, 12 - (swipe === 5 && !jump ? 1 : 0));
+    stage.figure(130, 44, laughing && beat % 2 ? 11 : 12, { flip: true });
+    const up = [15, 15, 14, 13, 13, 17, 13, 12, 13, 14][swipe];
+    if (jump) stage.figure(1030, ...toss([22, 14], [22, 14], (poke + 1) / 8, 11), { flip: poke > 3 });
+    else stage.figure(1030, (side === 0) === (swipe < 5) ? 19 : 26, up, { flip: swipe >= 5, rows: 24 - up });
+    // 木盆。
+    stage.box(16, 21, 28, 7, EDGE);
+    stage.box(17, 22, 26, 2, INKS.c);
+    stage.box(17, 24, 26, 4, INKS.b);
+    stage.box(17, 25, 26, 1, INKS.n);
+    for (let x = 20; x < 43; x += 5) stage.box(x, 24, 1, 4, INKS.B);
+    for (let i = 0; i < 4; i += 1) stage.box(18 + ((i * 7 + beat) % 24), 22 + (i % 2), 2, 1, INKS.w);
+    // 纸网。
+    const over = side === 0 ? 20 : 27;
+    const dip = jump ? 16 : [9, 9, 10, 11, 15, 18, 18, 16, 13, 10][swipe];
+    stick(stage, 15, 20, over, dip + 2, INKS.n);
+    stage.art(over, dip, ['.#####.', '#wswsw#', '#swsws#', '.#####.'], INKS);
+    if (!jump && (swipe === 5 || swipe === 6)) for (const x of [over - 2, over + 1, over + 6, over + 9]) stage.dot(x, 18 - (x % 3), INKS.c);
+    if (jump) for (let i = 0; i < 6; i += 1) stage.box(20 + i * 4, 19 - ((i * 3 + poke * 2) % 7), 1, 1, INKS.c);
+    if ((swipe >= 7 && !jump) || (jump && poke > 1)) mark(stage, 7, 7, '…');
+  },
+};
+
+/** 小浣熊只喜欢亮晶晶的东西：红包里的星币留下，红包袋扔掉。 */
+const shiny: Scene = {
+  id: 'shiny',
+  name: { zh: '小浣熊拆红包，只留下亮晶晶的星币', en: 'The raccoon keeps the shiny coins and drops the red packets' },
+  season: 'spring',
+  beats: 20,
+  still: 8,
+  draw(stage, beat, poke) {
+    ground(stage, '#c9a27a', '#8e6a48');
+    // 年桔树，挂着金灿灿的小挂饰。
+    stage.art(43, 5, ['......####......', '....##gggg##....', '...#ggoggggg#...', '..#gggggGgogg#..', '.#ggoggggggggg#.', '.#gggggyggggog#.', '#ggGggggggoggGg#', '#gogggoggggggyg#', '.#gggggggGgggg#.', '..############..', '......#bb#......', '......#bb#......', '......#bb#......', '...##########...', '...#rrryyrrr#...', '...#rryrryrr#...', '...#rrryyrrr#...', '....#rrrrrr#....', '....########....'].slice(0, 23), INKS);
+    if (beat % 4 < 2) for (const [x, y] of [[50, 9], [56, 11]]) stage.dot(x, y, INKS.Y);
+    // 扔掉的红包袋。
+    for (const [x, y] of [[35, 24], [38, 22]]) packet(stage, x, y);
+    const startled = poke !== undefined;
+    // 星币堆。
+    const spots = [[1, 23], [6, 23], [11, 23], [3, 19], [8, 19], [6, 15]];
+    const kept = startled && poke < 5 ? 3 : beat >= 11 ? 6 : 5;
+    spots.slice(0, kept).forEach(([x, y]) => coin(stage, x, y));
+    if (beat % 6 < 3) mark(stage, 1, 10, '★');
+    const shake = beat < 6 && !startled;
+    stage.figure(1001, startled && poke > 1 && poke < 6 ? 14 : 19, startled ? (poke < 2 ? 9 : 12) : 12 - (beat >= 14 && beat < 18 ? beat % 2 * 2 : 0), { flip: beat < 14 || startled });
+    if (startled) {
+      const part = poke < 4 ? poke / 3 : (7 - poke) / 3;
+      [[14, 4], [26, 6], [32, 14]].forEach(([x, y]) => coin(stage, ...toss([9, 18], [x, y], part, 3)));
+      if (poke < 5) mark(stage, 29, 4, '!');
+    } else if (beat < 14) {
+      if (beat < 10) packet(stage, 24 + (shake ? (beat % 2 ? 1 : -1) : 0), 5);
+      else packet(stage, ...toss([24, 5], [36, 20], (beat - 10) / 3, 3));
+      if (beat >= 5 && beat < 11) coin(stage, ...toss([22, 8], [6, 15], (beat - 5) / 5, 4));
+    }
+  },
+};
+
+/** 隆兴饭店炸丸子。墨影最禁不起油炸的东西，从影子里探出来偷吃。 */
+const meatballs: Scene = {
+  id: 'meatballs',
+  name: { zh: '姬梦枫炸年货丸子，墨影在桌后偷吃', en: 'Fen fries New Year meatballs, and InkShadow sneaks a few' },
+  season: 'spring',
+  beats: 20,
+  still: 10,
+  draw(stage, beat, poke) {
+    ground(stage, '#c9a27a', '#8e6a48');
+    lantern(stage, 24, 0, beat % 4 < 2 ? 0 : 1);
+    const caught = poke !== undefined;
+    const ball = (x: number, y: number) => stage.art(x, y, ['.##.', '#xx#', '#Bx#', '.##.'], INKS);
+    // 墨影从桌子后面探出来。
+    const peek = caught ? [6, 1, -1, 0, 3, 7, 12, 18][poke] : beat >= 7 && beat <= 14 ? [16, 12, 9, 8, 8, 9, 13, 17][beat - 7] : 20;
+    if (peek < 20) stage.figure(111, 43, peek, { flip: true });
+    if (peek < 14 && (caught || beat >= 10)) ball(41, peek + 9);
+    // 桌子，铺着红布。
+    stage.box(34, 20, 26, 8, EDGE);
+    stage.box(35, 21, 24, 7, INKS.r);
+    stage.box(35, 21, 24, 1, INKS.y);
+    for (let x = 37; x < 59; x += 4) stage.box(x, 25, 2, 1, INKS.y);
+    // 一盘丸子，被拿走一个就少一个。
+    const gone = caught || beat >= 10;
+    const plate = [[35, 15], [38, 15], [41, 15], [37, 12], [40, 12]];
+    plate.slice(0, gone ? 4 : beat >= 5 ? 5 : 4).forEach(([x, y]) => ball(x, y));
+    stage.box(34, 18, 13, 2, EDGE);
+    stage.box(35, 18, 11, 1, INKS.w);
+    // 灶和油锅。
+    stage.box(18, 21, 14, 7, EDGE);
+    stage.box(19, 22, 12, 6, INKS.m);
+    stage.box(22, 24, 6, 4, '#1d0f12');
+    for (let x = 0; x < 4; x += 1) stage.box(23 + x, 26 - ((x + beat) % 3), 1, 2 + ((x + beat) % 3), x % 2 ? INKS.o : INKS.y);
+    stage.art(17, 17, ['################', '#yOxxOyyxxOyyxO#', '.#kkkkkkkkkkkk#.', '..############..'], INKS);
+    for (let i = 0; i < 4; i += 1) stage.behind(20 + i * 3, 16 - ((beat + i * 2) % 4), INKS.Y);
+    const hop = caught && poke < 5 ? poke % 2 * 2 : 0;
+    stage.figure(113, 1, 12 - hop);
+    const lift = caught ? 0 : beat < 2 ? 0 : beat < 5 ? 4 : 0;
+    stick(stage, 15, 20 - hop, 21, 16 - lift, INKS.l);
+    stage.box(20, 15 - lift, 5, 2, EDGE);
+    stage.box(21, 15 - lift, 3, 1, INKS.l);
+    if (!caught && beat >= 2 && beat < 5) ball(...toss([22, 9], [40, 12], (beat - 2) / 3, 4));
+    if (caught) {
+      if (poke < 6) mark(stage, 14, 5, '!');
+    } else if (beat >= 15) mark(stage, 14, 5, '?');
+  },
+};
+
+/** 帕露南为集团年会穿什么发愁，打电话请姬梦枫帮忙，最后穿成了财神。 */
+const fortune: Scene = {
+  id: 'fortune',
+  name: { zh: '帕露南请姬梦枫挑年会衣服，换成了财神', en: 'Fen helps Parunan dress for the gala: the god of wealth' },
+  season: 'spring',
+  beats: 24,
+  still: 14,
+  draw(stage, beat, poke) {
+    ground(stage, '#d9b45a', '#9c7a2e');
+    // 衣架。
+    stage.box(0, 6, 17, 2, EDGE);
+    stage.box(1, 6, 15, 1, INKS.n);
+    stage.box(1, 8, 2, 20, EDGE);
+    stage.box(14, 8, 2, 20, EDGE);
+    stage.box(1, 8, 1, 20, INKS.n);
+    stage.box(14, 8, 1, 20, INKS.n);
+    const done = beat >= 9 || poke !== undefined;
+    ['u', 'p', done ? 'g' : 'r'].forEach((ink, i) => stage.art(2 + i * 4, 8, ['..#..', '.#a#.', '#aaa#', '#aaa#', '#aaa#', '#aaa#', '#aaaa', '#####'].map((row) => row.slice(0, 5)), { a: INKS[ink] }));
+    const y = 12 - (done && beat % 6 === 3 ? 1 : 0);
+    stage.figure(101, 21, y);
+    if (done) {
+      // 红袍和财神帽。
+      stage.art(23, y + 10, ['.#rryrr#.', '#rryyyrr#', '#rrryrrr#', '#yyyyyyy#', '.#######.'].map((row) => row.padEnd(9, '.')), INKS);
+      stage.art(20, y - 5, ['......######......', '.....#rryyrr#.....', '.###.#ryrryr#.###.', '#yyy##rryyrr##yyy#', '.####yyyyyyyy####.', '....##########....'], INKS);
+      // 元宝。
+      stage.art(35, y + 9, ['#..##..#', '##yYYy##', '#yyyyyy#', '.#yOOy#.', '..####..'], INKS);
+    } else if (beat < 7) mark(stage, 27, 5 - (beat % 4 < 2 ? 0 : 1), '?');
+    else for (const [a, b] of [[18, 10], [22, 7], [30, 6], [36, 9], [38, 15], [19, 18], [26, 12], [31, 16]]) stage.box(a, b + (beat % 2), 3, 2, b % 2 ? INKS.w : INKS.l);
+    stage.figure(113, 44, done && beat % 4 === 1 ? 11 : 12, { flip: true });
+    if (beat >= 10 && beat <= 13 && poke === undefined) {
+      mark(stage, 18, 1, '★');
+      mark(stage, 40, 3, '★');
+    }
+    if (poke !== undefined) {
+      for (let i = 0; i < 7; i += 1) {
+        const fall = poke * 5 - (i * 4) % 11;
+        if (fall > 0 && fall < 27) coin(stage, 2 + i * 8, fall - 2);
+      }
+    }
+  },
+};
+
+export const SPRING: readonly Scene[] = [lion, couplet, sweep, firewatch, goldfish, shiny, meatballs, fortune];
