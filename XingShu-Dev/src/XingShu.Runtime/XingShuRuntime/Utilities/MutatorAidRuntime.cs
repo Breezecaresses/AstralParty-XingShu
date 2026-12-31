@@ -384,9 +384,9 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
         }
         PanelBox button = Box(leave);
         _fee.Slips.Write(_fee.Sayings, _shop.sortingOrder + 1, _brief, scale);
-        // In full beside the button. In brief on its upper edge, where it covers no letter of it.
-        if (_brief) _fee.Slips.Put(button.Right - _fee.Slips.Width - 14f, button.Y - _fee.Slips.Height * .55f, 1f, scale);
-        else Settle(_fee, Mathf.Max(Margin * 2f, button.X - _fee.Slips.Width - 12f), button.MiddleY - _fee.Slips.Height * .5f, 1f, scale);
+        // In full beside the button. In brief on its left end, where it covers neither a letter of it nor the cards above.
+        float right = _brief ? button.X + 18f : button.X - 12f;
+        Settle(_fee, Mathf.Max(Margin * 2f, right - _fee.Slips.Width), button.MiddleY - _fee.Slips.Height * .5f, 1f, scale);
     }
 
     // ── playing an effect card ──
@@ -555,8 +555,10 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
             spot.Next = Time.unscaledTime + BetweenLooks;
             LookAround(spot);
             float rim = 7f * scale;
+            // In the shop the players on the left are hidden, and higher up are the cards.
+            bool shop = ReferenceEquals(spot, _fee);
             spot.Aside.Choose(new PanelBox(x - rim, y - rim, spot.Slips.Width + 2f * rim, spot.Slips.Height + 2f * rim), _around,
-                TeamPickLook.RowsRight + TeamPickLook.FromHand, GRoot.inst.width, false, Time.unscaledTime);
+                shop ? Margin * 2f : TeamPickLook.RowsRight + TeamPickLook.FromHand, GRoot.inst.width, shop, Time.unscaledTime);
         }
         spot.Aside.Move(Time.unscaledDeltaTime);
         spot.Slips.Put(x + spot.Aside.X, y + spot.Aside.Y, lean, scale);

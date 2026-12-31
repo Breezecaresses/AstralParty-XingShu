@@ -55,6 +55,14 @@ class MutatorAid(unittest.TestCase):
             self.assertIn(part, around)
         self.assertIn("MutatorAidRuntime.Occupied(_slips)", read("Engine/MonsterHeadBadgeHost.cs"))
 
+    def test_the_slip_of_the_shop_stays_beside_its_button(self):
+        shop = AID.split("private void PresentFee(", 1)[1].split("// ── playing an effect card", 1)[0]
+        self.assertIn("button.MiddleY", shop)
+        self.assertNotIn("Slips.Put(", shop)
+        settle = AID.split("private void Settle(", 1)[1].split("private void LookAround(", 1)[0]
+        self.assertIn("bool shop = ReferenceEquals(spot, _fee);", settle)
+        self.assertIn("GRoot.inst.width, shop, Time.unscaledTime", settle)
+
     def test_the_server_messages_arrive_without_the_monster_module(self):
         for name in ("Use", "Round"):
             body = COOLDOWN.split("static void Observe" + name + "(", 1)[1]
