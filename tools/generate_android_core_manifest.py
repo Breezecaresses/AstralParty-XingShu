@@ -51,6 +51,7 @@ MODULE_GROUP_BY_ID = {
     "monster-status": "战术推演",
     "event-spawn-preview": "战术推演",
     "chip-price": "战术推演",
+    "mutator-aid": "对局信息",
     "select-map-name": "战术推演",
     "megath-damage": "战术推演",
     "action-assist": "战术推演",

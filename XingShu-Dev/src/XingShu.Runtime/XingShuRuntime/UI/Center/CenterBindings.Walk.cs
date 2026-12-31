@@ -197,6 +197,18 @@ internal static partial class CenterBindings
         s.Switch("chip-price/on", () => ChipPriceRuntime.IsEnabled, ChipPriceRuntime.SetEnabled, XingShuConfigKeys.ChipPriceEnabledDefault);
         s.Percent("chip-price/size", () => ChipPriceRuntime.Scale, ChipPriceRuntime.SetScale, XingShuConfigKeys.ChipPriceScaleDefault);
 
+        // mutator-aid
+        s.Switch("mutator-aid/on", () => MutatorAidRuntime.IsEnabled, MutatorAidRuntime.SetEnabled, XingShuConfigKeys.MutatorAidEnabledDefault);
+        s.Choice("mutator-aid/style", () => MutatorAidRuntime.Style, MutatorAidRuntime.SetStyle, XingShuConfigKeys.MutatorAidStyleDefault);
+        var aids = new CenterBinding[MutatorAidPolicy.Count];
+        for (int i = 0; i < aids.Length; i++)
+        {
+            var aid = (MutatorAid)i;
+            aids[i] = CenterStore.SwitchOf(() => MutatorAidRuntime.Shows(aid), on => MutatorAidRuntime.SetShows(aid, on), XingShuConfigKeys.MutatorAidShowDefault);
+        }
+        s.Many("mutator-aid/show", aids);
+        s.Percent("mutator-aid/size", () => MutatorAidRuntime.Scale, MutatorAidRuntime.SetScale, XingShuConfigKeys.MutatorAidScaleDefault);
+
         // event-spawn-preview
         s.Switch("event-spawn-preview/on", () => EventMonsterSpawnRuntime.IsEnabled, EventMonsterSpawnRuntime.SetEnabled,
             XingShuConfigKeys.EventSpawnPreviewEnabledDefault);

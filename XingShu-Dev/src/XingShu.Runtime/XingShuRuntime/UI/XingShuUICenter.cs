@@ -344,6 +344,7 @@ namespace XingShuRuntime.UI
             42, // 局内查看主页 (battle-profile)
             48, // 任务面板 (mission-panel)
             49, // 角色专属 (hero-tools)
+            50, // 畸变辅助 (mutator-aid)
             19, // 信誉与车队 (credit-guard)
             16, // 角色状态 (player-combat-hud)
             17, // 角色Buff (player-star-buffs)
@@ -422,8 +423,9 @@ namespace XingShuRuntime.UI
             "自定义手牌",     // 45
             "筹码价格",        // 46
             "自动置前",        // 47
-            "任务面板",       // 48
-            "角色专属"        // 49
+            "任务面板",        // 48
+            "角色专属",        // 49
+            "畸变辅助"         // 50
         };
 
         internal static void Install(GameObject host)
@@ -2235,6 +2237,7 @@ namespace XingShuRuntime.UI
                 case 48: return LauncherModules.CanLoad("MissionPanelRuntime");
                 // Every part of it is a class of its own.
                 case 49: return LauncherModules.CanLoad("BonnieStagesRuntime");
+                case 50: return LauncherModules.CanLoad("MutatorAidRuntime");
                 default: return true;
             }
         }

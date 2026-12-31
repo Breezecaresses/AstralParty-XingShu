@@ -44,6 +44,7 @@ internal static class CenterPictures
         ["monster-status"] = Match(680, 230, 260, MonsterStatus),
         ["event-spawn-preview"] = Match(600, 0, 330, EventSpawn),
         ["chip-price"] = Match(560, 60, 340, ChipPrice),
+        ["mutator-aid"] = Match(450, 98, 320, MutatorAid),
         ["knockback-preview"] = Fight(Knockback),
         ["player-combat-hud"] = Match(0, 200, 330, CombatHud),
         ["player-star-buffs"] = Match(0, 50, 260, StarBuffs),
@@ -339,6 +340,18 @@ internal static class CenterPictures
     private static void ChipPrice(CenterSketch s)
     {
         PriceTag(s, U3[0], U3[1] + 20f, "够买", 10, true);
+    }
+
+    private static void MutatorAid(CenterSketch s)
+    {
+        // A teammate on the way to the next tile.
+        s.Head(102, U1[0] - 22f, U1[1] - 40f, 44f, 1f);
+        float x = U2[0] + 20f, y = U2[1] + 40f;
+        float[] paper = { x - 86f, y - 18f, x + 94f, y - 18f, x + 86f, y + 18f, x - 94f, y + 18f };
+        s.Shape(paper, 3f, Ink);
+        s.Shape(paper, 0f, Yellow);
+        s.Words("路过队友 -1", x - 15f, y + 7f, 20f, OnYellow);
+        s.Heart(x + 66f, y - 9f, 22f);
     }
 
     private static void PriceTag(CenterSketch s, float x, float y, string word, int price, bool enough)

@@ -76,6 +76,7 @@ internal static class PluginEngineIsolationTests
             Check(!LauncherModules.CanLoad("ChipPriceRuntime"), "ChipPriceRuntime blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("MissionPanelRuntime"), "MissionPanelRuntime blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("BonnieStagesRuntime"), "BonnieStagesRuntime blocked when 0 mods installed");
+            Check(!LauncherModules.CanLoad("MutatorAidRuntime"), "MutatorAidRuntime blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("CustomLobbyBackground"), "CustomLobbyBackground blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("ThinkingTime"), "ThinkingTime blocked when 0 mods installed");
         }

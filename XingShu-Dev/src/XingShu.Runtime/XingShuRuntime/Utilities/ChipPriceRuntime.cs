@@ -180,8 +180,25 @@ internal sealed class ChipPriceRuntime : MonoBehaviour
         _on = false;
     }
 
+    // For a window that looks for a place on the board: where the plates are, in units of the interface.
+    internal static void Occupied(List<PanelBox> boxes)
+    {
+        if (_instance == null || !_instance._on || !_instance._shown) return;
+        foreach (Sign sign in _instance._signs) if (sign.Seen) boxes.Add(sign.Box);
+    }
+
+    // Whether something fits there: on the screen, off the display of the game, and not over anything else.
+    internal static bool Free(PanelBox box, List<PanelBox> taken)
+    {
+        if (box.X < 0f || box.Y < 0f || box.Right > GRoot.inst.width || box.Bottom > GRoot.inst.height ||
+            MonsterHeadBadgeHost.IntersectsHud(box.X, box.Y, box.W, box.H)) return false;
+        foreach (PanelBox other in taken)
+            if (box.Meets(other)) return false;
+        return true;
+    }
+
     // Where the upper side of a tile is on the screen, in units of the interface.
-    private static bool TileBox(Camera camera, UnitLand land, out PanelBox box)
+    internal static bool TileBox(Camera camera, UnitLand land, out PanelBox box)
     {
         box = default;
         // A tile is a flat block: its upper side is above its origin.
@@ -254,15 +271,6 @@ internal sealed class ChipPriceRuntime : MonoBehaviour
             }
             if (!Seen) _behind = false;
             PanelParts.Show(_group, Seen);
-        }
-
-        private static bool Free(PanelBox box, List<PanelBox> taken)
-        {
-            if (box.X < 0f || box.Y < 0f || box.Right > GRoot.inst.width || box.Bottom > GRoot.inst.height ||
-                MonsterHeadBadgeHost.IntersectsHud(box.X, box.Y, box.W, box.H)) return false;
-            foreach (PanelBox other in taken)
-                if (box.Meets(other)) return false;
-            return true;
         }
 
         private void Build()
