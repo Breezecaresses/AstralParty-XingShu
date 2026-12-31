@@ -16,6 +16,8 @@ internal struct MonsterHitRules
 
     private bool _capOne, _immune, _unresolved;
     private long _reduction, _amplification;
+    // What it can still lose before the limit of the two bosses stops it.
+    private int _spare;
     internal int EntryDefense { get; private set; }
     // What whoever attacks it gains with the challenge.
     internal int EntryAttack { get; private set; }
@@ -26,6 +28,24 @@ internal struct MonsterHitRules
     internal int More => (int)System.Math.Min(_amplification, 1000000);
     internal bool CapOne => _capOne;
     internal bool Immune => _immune;
+    // It cannot fall below so many percent for now, or 0.
+    internal int LockPercent { get; private set; }
+    internal string LockNote => LockPercent > 0 && !_immune ? "锁血，最多降到 " + LockPercent + "%" : "";
+
+    // The two bosses of the academy, until their deputy is there (STRSkill 101813 and 101913). values:
+    // that share of the HP in thousandths, the round in which the deputy comes at the latest, and who
+    // that is. called: the deputy has been seen. carried: it has the state of that skill, which goes
+    // with it. watched: from the first round on, so that nobody can have come and gone before. A boss
+    // can be healed above the limit again, so its HP alone prove nothing. Whatever is not certain
+    // counts as no limit.
+    internal void OnLock(System.Collections.Generic.IReadOnlyList<int> values, int hp, int maxHp, int round, bool called, bool carried, bool watched)
+    {
+        if (called || !carried && !watched || values == null || values.Count < 3 || values[0] <= 0 || values[0] >= 1000 || maxHp <= 0 || round <= 0 || round >= values[1]) return;
+        int floor = (int)((long)maxHp * values[0] / 1000);
+        if (floor <= 0 || hp < floor) return;
+        LockPercent = values[0] / 10;
+        _spare = hp - floor;
+    }
 
     internal void OnChallenge(int monster, bool inFight, bool passiveActive, bool attackerTagged)
     {
@@ -100,6 +120,15 @@ internal struct MonsterHitRules
     {
         get
         {
+            string states = States, held = LockNote;
+            return held.Length == 0 ? states : states.Length == 0 ? held : states + "；" + held;
+        }
+    }
+
+    private string States
+    {
+        get
+        {
             if (_immune) return "当前不会受到伤害";
             if (_unresolved) return "效果层数异常";
             string head = _capOne ? "单次伤害至多 1 点"
@@ -117,7 +146,7 @@ internal struct MonsterHitRules
         int point, bool estimated, int mark, KillProbabilityMath.Distribution attackDie = null,
         KillProbabilityMath.Distribution defenseDie = null, int more = 0)
     {
-        if (_immune || _capOne && hp > 1) return new KillProbabilityMath.Result(0);
+        if (_immune || LockPercent > 0 || _capOne && hp > 1) return new KillProbabilityMath.Result(0);
         if (_unresolved) return null;
         if (EntryAttack > 0)
         {
@@ -161,6 +190,11 @@ internal struct MonsterHitRules
             // Nothing, or all of it. With some dice it is only one of the two.
             if (Dodge == AnyPoint ? MonsterDice.Most(attackDie) > 0 : Dodge < 6 && MonsterDice.Most(attackDie) >= Dodge) most = Taken(strongest + mark);
             if (Dodge < 6 && MonsterDice.Least(attackDie) >= Dodge) least = Taken(weakest + mark);
+        }
+        if (LockPercent > 0)
+        {
+            least = System.Math.Min(least, _spare);
+            most = System.Math.Min(most, _spare);
         }
         return true;
     }

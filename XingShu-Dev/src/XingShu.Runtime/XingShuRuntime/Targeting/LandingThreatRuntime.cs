@@ -672,6 +672,7 @@ namespace XingShuRuntime.Targeting
             var monsters = new List<LandingMonsterActor>(8);
             // All players move before the monsters do, in the order of their slots.
             int actorSlot = -1, lastSlot = -1;
+            int blamed = MonsterTargetRuntime.CardToBlame(data);
 
             for (int i = 0; i < data.Count; i++)
             {
@@ -707,6 +708,7 @@ namespace XingShuRuntime.Targeting
                         if (MonsterTargetMath.PassedInPeace(bid)) cp.IsPassedInPeace = true;
                     }
                 }
+                cp.WillBeBlamed = MonsterTargetRuntime.Holds(bpd, blamed);
                 liveHeroes.Add(cp);
             }
 
@@ -787,6 +789,8 @@ namespace XingShuRuntime.Targeting
                     Provoked = provoked,
                     Rests = MonsterTargetRuntime.Rests(bpd, data),
                     AwakeBoss = MonsterTargetRuntime.IsAwakeBoss(bpd, data),
+                    LockdownNeed = LandingThreatMath.LockdownNeed(MonsterKillProbability.PassiveParams(heroId, LandingThreatMath.LockdownSkill),
+                        bpd.Property.HP.Value, bpd.Property.maxHP),
                 });
             }
 

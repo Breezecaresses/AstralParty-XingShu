@@ -168,7 +168,7 @@ internal static class CenterCatalog
         new CenterFeature
         {
             Group = "walk", Id = "landing-threat-count", Tab = 35, Title = "落点|预警", Old = "落点受击预警 胶囊 纸条 危险 可能性 概率",
-            What = "你选方向时，在每个落点旁边写出停在那里被怪物打到的可能性。用怪物突击门选怪物时，写在每只怪物下面。红纸表示五成以上。只在有怪物的对局里有。",
+            What = "你选方向时，在每个落点旁边写出停在那里被怪物打到的可能性。用怪物突击门选怪物时，写在每只怪物下面。红纸表示五成以上。怪物的技能不算在内。只在有怪物的对局里有。",
             First = new[]
             {
                 S("which", "指着落点时列出是哪几只"), S("team", "队友选方向时也显示"), S("dice", "用遥控骰子选点时也显示"),

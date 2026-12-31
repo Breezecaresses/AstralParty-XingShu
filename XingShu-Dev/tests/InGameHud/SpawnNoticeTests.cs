@@ -25,6 +25,7 @@ internal static class SpawnNoticeTests
         Impatience();
         SameTileAgain();
         Words();
+        Cards();
         Console.WriteLine("PASS: " + _checks + " spawn notice checks");
     }
 
@@ -244,6 +245,29 @@ internal static class SpawnNoticeTests
         match.Events.Add(new EventSpawnSpec { EventId = 90003, EventName = "u", TriggerProgress = 12, LandUnitGroupIds = { 9 } });
         match.Refresh();
         Check(match.Waves.Count == 1 && match.Waves[0].Place == SpawnPlace.Unknown && match.Tiles.Count == 0, "an unknown place is only told on the bar");
-        Check(SpawnNotice.About(match.Waves[0], null).Length > 0, "and explained there");
+        Check(SpawnNotice.About(match.Waves[0], null) == "暂无这一波的落点记录。" && match.Waves[0].Brief == "", "and explained there");
+        match.Events[0].EventDesc = "刷新2个果冻护卫。所有怪物攻击力+1，防御力+1";
+        match.Refresh();
+        Check(match.Waves[0].Brief == "果冻护卫×2", "its card tells who comes");
+        Check(SpawnNotice.About(match.Waves[0], null) == "刷新2个果冻护卫。所有怪物攻击力+1，防御力+1\n暂无这一波的落点记录。", "and is there in full on request");
+        match.Events[0].EventDesc = "代理院长登场，刷新1个果冻巫师";
+        match.Refresh();
+        Check(match.Waves[0].Brief == "" && SpawnNotice.About(match.Waves[0], null).StartsWith("代理院长登场"), "what cannot be shortened is only there in full");
+    }
+
+    // The texts of the events. Whatever is written in another way is left alone.
+    private static void Cards()
+    {
+        foreach (string[] card in new[]
+        {
+            new[] { "刷新1个果冻护卫", "果冻护卫" }, new[] { "刷新2个果冻护卫。所有怪物攻击力+1，防御力+1", "果冻护卫×2" },
+            new[] { "刷新1个果冻战士，2个果冻护卫", "果冻战士、果冻护卫×2" }, new[] { "刷新1个果冻护卫，1个果冻巫师，3个魔法茶壶", "果冻护卫、果冻巫师、魔法茶壶×3" },
+            new[] { "刷新1个冰冷蓝灵，1个狂躁红灵，1个刀剑灵体。天王寺开始行动", "冰冷蓝灵、狂躁红灵、刀剑灵体" },
+            new[] { "代理院长登场，刷新1个果冻巫师", "" }, new[] { "刷新1个果冻巫师。典狱长登场", "" }, new[] { "刷新1个看守，刀剑灵体1个", "" },
+            new[] { "刷新1个看守，所有怪物攻击力+1", "" }, new[] { "刷新3个", "" }, new[] { "刷新个果冻", "" }, new[] { "刷新0个果冻护卫", "" }, new[] { "随机刷新1个果冻护卫", "" },
+            new[] { "刷新1个果冻护卫或果冻战士，", "" }, new[] { "Spawns 2 guards", "" }, new[] { "", "" }, new[] { null, "" }
+        })
+            Check(SpawnNotice.Brief(card[0]) == card[1], card[0] + " becomes " + SpawnNotice.Brief(card[0]));
+        Check(SpawnNotice.Nothing(false) == "近 2 轮无刷怪" && SpawnNotice.Nothing(true) == "选举结束后首领登场", "nothing is announced");
     }
 }

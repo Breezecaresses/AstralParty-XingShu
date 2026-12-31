@@ -284,6 +284,27 @@ internal static class SpawnMarkLayoutTests
         bar.Arrange(waves, SpawnBarState.Waves, true, 400f, 1f, Width);
         Tidy(bar, waves);
         Check(Says(bar, "event 落点未知") && bar.Zones.Count == 2 && bar.Zones[1].Face == -1, "an event without a known place is named");
+        // Its card may tell who comes. Where there is no room for that, the event is named again.
+        unknown.Brief = "果冻战士、果冻护卫×2";
+        bar.Arrange(waves, SpawnBarState.Waves, true, 400f, 1f, Width);
+        Tidy(bar, waves);
+        float whole = bar.Width;
+        Check(Says(bar, "果冻战士、果冻护卫×2 落点未知") && bar.Suits(400f), "who comes, by the card");
+        bar.Arrange(waves, SpawnBarState.Waves, true, whole - 10f, 1f, Width);
+        Tidy(bar, waves);
+        Check(Says(bar, "event 落点未知") && bar.Width < whole - 10f && !bar.Suits(whole), "the name of the event is shorter");
+        waves = new List<SpawnWave> { Wave(1, "A"), unknown };
+        unknown.Turns = 2;
+        bar.Arrange(waves, SpawnBarState.Waves, true, 900f, 1f, Width);
+        whole = bar.Width;
+        bar.Arrange(waves, SpawnBarState.Waves, true, whole - 10f, 1f, Width);
+        Check(Says(bar, "A") && Says(bar, "event 落点未知"), "the later wave gives way first");
+        bar.Arrange(none, SpawnBarState.Calm, true, 400f, 1f, Width);
+        float calm = bar.Width;
+        Check(Says(bar, "近 2 轮无刷怪"), "nothing to come");
+        bar.Arrange(none, SpawnBarState.Vote, true, 400f, 1f, Width);
+        Tidy(bar, none);
+        Check(Says(bar, "选举结束后首领登场") && bar.Zones.Count == 1 && bar.Width < calm + 40f, "nothing before the vote: " + bar.Width);
         SpawnWave random = Wave(2, "A*4");
         random.Place = SpawnPlace.Random;
         waves = new List<SpawnWave> { random };

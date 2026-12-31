@@ -223,6 +223,9 @@ internal static class FightHudLayoutTests
         Says(FightHudDraw.Plan(a), "这次打不倒", FightPaper.Mute, "打掉 2~9 血", -1);
         a.Least = a.Most = 1;
         Says(FightHudDraw.Plan(a), "这次打不倒", FightPaper.Mute, "打掉 1 血", -1);
+        a.Held = "锁血，最多降到 70%";
+        Says(FightHudDraw.Plan(a), "锁血，最多降到 70%", FightPaper.Mute, "打掉 1 血", -1);
+        a.Held = "";
         a.Least = a.Most = 0;
         Says(FightHudDraw.Plan(a), "这次打不倒", FightPaper.Mute, "对方不会受伤", -1);
         a.Least = a.Most = -1;
@@ -246,7 +249,7 @@ internal static class FightHudLayoutTests
         var said = new List<FightAdvice> { Blow(18, 63, blade), Blow(18, 63, blade, all), Blow(18, 63, blade, all, blade) };
         foreach (int knock in new[] { 0, 18, 59, 60, 88, 100 })
         foreach (int best in new[] { knock, 100 })
-        for (int kind = 0; kind < 8; kind++)
+        for (int kind = 0; kind < 16; kind++)
         {
             FightAdvice a = Blow(knock, best);
             a.HasCards = (kind & 1) != 0;
@@ -254,6 +257,7 @@ internal static class FightHudLayoutTests
             a.Rival = (kind & 4) != 0;
             a.Least = 23;
             a.Most = 148;
+            if ((kind & 8) != 0) a.Held = "锁血，最多降到 70%";
             said.Add(a);
         }
         foreach (FightAdvice a in said)

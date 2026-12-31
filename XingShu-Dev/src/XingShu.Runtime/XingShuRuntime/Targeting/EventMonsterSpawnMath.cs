@@ -24,6 +24,8 @@ namespace XingShuRuntime.Targeting
         public string EventName = "";
         public string EventDesc = "";
         public int TriggerProgress;
+        // The event that has to begin before this one, if there is one.
+        public int AfterEventId;
         public bool IsDelayedSchedule;
         public EventSpawnScheduleSource ScheduleSource;
         public List<int> Params1 = new List<int>();
@@ -103,6 +105,35 @@ namespace XingShuRuntime.Targeting
         internal static bool IsLikelyMonsterUnitId(int id)
         {
             return id >= 1000 && id < 20000;
+        }
+
+        /// <summary>
+        /// A boss that comes once the players have voted for it: its event waits for the monster with the
+        /// most votes, which is neither a progress nor another event, and then activates the boss.
+        /// </summary>
+        internal static bool IsElectedBossEvent(IReadOnlyList<int> triggerParams, EventSpawnSpec spec, int progressLimit)
+        {
+            return triggerParams != null && triggerParams.Count > 0 && progressLimit > 0 && triggerParams[0] > progressLimit
+                && IsLikelyMonsterUnitId(triggerParams[0]) && spec?.ActiveBossIds != null && spec.ActiveBossIds.Count > 0;
+        }
+
+        /// <summary>
+        /// Whether the vote is still to come. After a reconnect nobody has seen the event begin, but what
+        /// follows it is already scheduled then.
+        /// </summary>
+        internal static bool AwaitsElectedBoss(
+            IReadOnlyList<EventSpawnSpec> elected,
+            IReadOnlyList<EventSpawnSpec> scheduled,
+            IReadOnlyDictionary<int, int> triggeredEventProgress)
+        {
+            if (elected == null || elected.Count == 0) return false;
+            foreach (EventSpawnSpec spec in elected)
+            {
+                if (triggeredEventProgress != null && triggeredEventProgress.ContainsKey(spec.EventId)) return false;
+                for (int i = 0; scheduled != null && i < scheduled.Count; i++)
+                    if (scheduled[i].EventId == spec.EventId || scheduled[i].AfterEventId == spec.EventId) return false;
+            }
+            return true;
         }
 
         internal static bool IsSmallAttrBuffTail(IReadOnlyList<int> list, int startIndex)
@@ -546,7 +577,11 @@ namespace XingShuRuntime.Targeting
             }
 
             sb.Append("（").Append(PositionSummary(plan)).Append("）");
-            if (plan.Points.Count == 0) return sb.ToString();
+            if (plan.Points.Count == 0)
+            {
+                if (!string.IsNullOrEmpty(plan.EventDesc)) sb.Append("：").Append(TrimShort(plan.EventDesc, 60));
+                return sb.ToString();
+            }
             sb.Append(" ");
             int limit = Math.Min(plan.Points.Count, 6);
             for (int i = 0; i < limit; i++)

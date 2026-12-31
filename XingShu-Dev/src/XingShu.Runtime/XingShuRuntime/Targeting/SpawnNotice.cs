@@ -25,6 +25,8 @@ internal sealed class SpawnWave
 {
     internal int EventId, Turns, Progress;
     internal string Event = "";
+    // What the card of the event says, and who comes according to it. Empty if it does not plainly say so.
+    internal string Card = "", Brief = "";
     internal SpawnPlace Place;
     internal readonly List<SpawnFace> Faces = new List<SpawnFace>();
 }
@@ -66,6 +68,36 @@ internal static class SpawnNotice
 
     internal static string When(int turns) => turns > 0 ? turns + "轮后" : "本轮";
 
+    // Nothing is announced. vote: the players still have to vote for the boss, and nobody can say in
+    // which round it comes.
+    internal static string Nothing(bool vote) => vote ? "选举结束后首领登场" : "近 2 轮无刷怪";
+
+    // "刷新1个果冻战士，2个果冻护卫。……" becomes "果冻战士、果冻护卫×2". Anything else in there, or
+    // somebody who comes besides them, and it is left to the card itself.
+    internal static string Brief(string card)
+    {
+        const string Comes = "刷新";
+        string text = (card ?? "").Trim();
+        if (!text.StartsWith(Comes, System.StringComparison.Ordinal)) return "";
+        int end = text.IndexOf('。');
+        string rest = end < 0 ? "" : text.Substring(end + 1);
+        if (rest.Contains(Comes) || rest.Contains("登场") || rest.Contains("出场")) return "";
+        var brief = new StringBuilder();
+        foreach (string part in text.Substring(Comes.Length, (end < 0 ? text.Length : end) - Comes.Length).Split('，', '、'))
+        {
+            int digits = 0;
+            while (digits < part.Length && part[digits] >= '0' && part[digits] <= '9') digits++;
+            if (digits == 0 || digits > 2 || digits + 1 >= part.Length || part[digits] != '个' && part[digits] != '只') return "";
+            int count = int.Parse(part.Substring(0, digits));
+            string name = part.Substring(digits + 1);
+            foreach (char letter in name)
+                if (!char.IsLetter(letter)) return "";
+            if (count == 0) return "";
+            brief.Append(brief.Length > 0 ? "、" : "").Append(name).Append(count > 1 ? "×" + count : "");
+        }
+        return brief.ToString();
+    }
+
     internal static List<SpawnWave> Waves(IReadOnlyList<UpcomingEventSpawnPlan> plans)
     {
         var waves = new List<SpawnWave>(plans.Count);
@@ -76,6 +108,11 @@ internal static class SpawnNotice
                 EventId = plan.EventId, Turns = plan.TurnsAhead, Progress = plan.TriggerProgress, Event = plan.EventName,
                 Place = plan.IsRandomTileEvent ? SpawnPlace.Random : plan.Points.Count > 0 ? SpawnPlace.Known : SpawnPlace.Unknown
             };
+            if (wave.Place == SpawnPlace.Unknown)
+            {
+                wave.Card = (plan.EventDesc ?? "").Trim();
+                wave.Brief = Brief(wave.Card);
+            }
             if (wave.Place == SpawnPlace.Known)
                 foreach (ResolvedSpawnPoint point in plan.Points) Add(wave.Faces, point);
             for (int i = 0; wave.Place == SpawnPlace.Random && i < plan.RandomRoster.Count; i++)
@@ -151,7 +188,7 @@ internal static class SpawnNotice
         switch (wave.Place)
         {
             case SpawnPlace.Random: return "落点随机，出现前无法确定位置。";
-            case SpawnPlace.Unknown: return "暂无这一波的落点记录。";
+            case SpawnPlace.Unknown: return (wave.Card.Length > 0 ? wave.Card + "\n" : "") + "暂无这一波的落点记录。";
             default:
                 string places = face.Nodes.Count > 1 ? "共 " + face.Nodes.Count + " 处，依次点击可逐一查看。" : "点击可将镜头移到落点。";
                 if (face.Varies) places += Rarely;

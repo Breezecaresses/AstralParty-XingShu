@@ -23,7 +23,12 @@ namespace XingShuRuntime.Targeting
         public bool Rests;
         // A boss that starts a fight once it is awake. The list of attackers does not know it.
         public bool AwakeBoss;
+        // With so many problem students it challenges all of them at the end of its turn, wherever they
+        // are. 0: it does nothing like that.
+        public int LockdownNeed;
     }
+
+    public enum LandingLockdown { None, Maybe, Sure }
 
     public sealed class LandingMonsterThreatDetail
     {
@@ -60,11 +65,15 @@ namespace XingShuRuntime.Targeting
         public string Goal;
         // It is such a gate. Whoever stops there may go on to a monster.
         public bool OnGate;
+        // Whether the officer challenges whoever stands there from afar. No way leads out of its reach.
+        public LandingLockdown Lockdown;
         // The likeliest first.
         public readonly List<LandingMonsterThreatDetail> Threats = new List<LandingMonsterThreatDetail>();
 
         // Only a possibility, nothing that could be put into a number.
         public bool OnlyUnsure => AnyUnsure && Chance <= 0.0;
+        // There is more to it than what the number says.
+        public bool AtLeast => AnyUnsure || Lockdown != LandingLockdown.None;
         public int Percent => LandingThreatMath.Percent(Chance);
     }
 
@@ -156,6 +165,8 @@ namespace XingShuRuntime.Targeting
             {
                 return result;
             }
+            foreach (LandingMonsterActor monster in monsters)
+                if (monster != null && monster.LockdownNeed > 0) result.Lockdown = Lockdown(monster.LockdownNeed, hypotheticalPlayers, actorPlayerId);
 
             double spared = 1.0;
             for (int m = 0; m < monsters.Count; m++)
@@ -163,6 +174,8 @@ namespace XingShuRuntime.Targeting
                 var threat = Judge(monsters[m], graphEdges, branchPriorities, hypotheticalPlayers, actorPlayerId, landingNodeId, actorHasCrime);
                 if (threat == null) continue;
                 result.Threats.Add(threat);
+                // Whoever it has fought on its way is no problem student any more when its turn ends.
+                if (monsters[m].LockdownNeed > 0 && result.Lockdown == LandingLockdown.Sure) result.Lockdown = LandingLockdown.Maybe;
                 if (threat.Unsure) result.AnyUnsure = true;
                 else spared *= 1.0 - threat.Chance;
             }
@@ -175,6 +188,33 @@ namespace XingShuRuntime.Targeting
                 return order != 0 ? order : a.MonsterId.CompareTo(b.MonsterId);
             });
             return result;
+        }
+
+        // "Lockdown" of the officer (STRSkill 101812). values: the state, how many of them it takes, a
+        // share of its HP in thousandths, and how many it takes below that.
+        public const int LockdownSkill = 101812;
+
+        public static int LockdownNeed(IReadOnlyList<int> values, int hp, int maxHp)
+        {
+            if (values == null || values.Count < 4 || maxHp <= 0) return 0;
+            return Math.Max(0, hp * 1000L < maxHp * (long)values[2] ? values[3] : values[1]);
+        }
+
+        private static LandingLockdown Lockdown(int need, List<CandidatePlayer> players, long actorPlayerId)
+        {
+            int students = 0;
+            bool concerned = false, sure = false;
+            foreach (CandidatePlayer player in players)
+            {
+                if (!player.IsValid || !player.IsAlive || !player.IsStudentForOfficer) continue;
+                students++;
+                if (player.PlayerId != actorPlayerId) continue;
+                concerned = !player.IsUntargetable;
+                sure = !player.IsPassedInPeace;
+            }
+            if (!concerned || students < need) return LandingLockdown.None;
+            // Whoever it fights on its way is no problem student any more, and then there is one less.
+            return sure && students > need ? LandingLockdown.Sure : LandingLockdown.Maybe;
         }
 
         // Null when it cannot get there, or does nothing to whoever is there.
@@ -297,11 +337,18 @@ namespace XingShuRuntime.Targeting
         public static string Title(LandingThreatResult result)
         {
             string there = result.Goal != null ? "突击后停在它那一格，" : "停在这一格，";
+            if (result.Threats.Count == 0 && result.Lockdown != LandingLockdown.None) return there + Called(result) + "被安全官远程挑战";
             if (result.Threats.Count == 0) return there + (result.TargetUntargetable ? "不会被怪物挑战" : "怪物打不到");
             if (result.OnlyUnsure) return there + "可能会被怪物打到";
             if (result.Percent >= 100) return there + "一定会被怪物打到";
-            return there + "被打的可能性" + (result.AnyUnsure ? "至少是 " : "是 ") + result.Percent + "%";
+            return there + "被打的可能性" + (result.AtLeast ? "至少是 " : "是 ") + result.Percent + "%";
         }
+
+        private static string Called(LandingThreatResult result) => result.Lockdown == LandingLockdown.Sure ? "会" : "可能会";
+
+        // The line about the officer, or nothing.
+        public static string FromAfar(LandingThreatResult result, bool self) =>
+            result.Lockdown == LandingLockdown.None ? "" : "安全官回合结束时" + Called(result) + "远程挑战" + (self ? "你" : "队友") + "。";
 
         // self: the reader is the one who is going to stand there, and not a teammate.
         public static string Say(LandingMonsterThreatDetail threat, bool self)
@@ -319,8 +366,10 @@ namespace XingShuRuntime.Targeting
         public static string Remark(LandingThreatResult result, bool waiting)
         {
             int more = result.Threats.Count - CardRows;
-            string text = more > 0 ? "另外还有 " + more + " 只。" : "";
-            if (result.Threats.Count == 0) text = result.TargetUntargetable ? "不能被挑战的状态消失以后，结果会变。怪物的技能不算在内。" : "怪物的技能和新出现的怪物不算在内。";
+            // The challenge from afar is a skill as well, and that one is counted.
+            string skills = result.Lockdown != LandingLockdown.None ? "怪物的其他技能" : "怪物的技能";
+            string text = (more > 0 ? "另外还有 " + more + " 只。" : "") + skills + "不算在内。";
+            if (result.Threats.Count == 0) text = result.TargetUntargetable ? "不能被挑战的状态消失以后，结果会变。" + skills + "不算在内。" : skills + "和新出现的怪物不算在内。";
             if (result.OnGate) text = "这一格是怪物突击门，选了怪物会换到它那一格。" + text;
             return waiting ? text + "后面还有人没走，结果可能会变。" : text;
         }
@@ -339,9 +388,10 @@ namespace XingShuRuntime.Targeting
                 text.Append('\n').Append(string.IsNullOrEmpty(called) ? "落点" : called);
                 if (result.TotalStep > 0) text.Append("（").Append(result.TotalStep).Append(" 步）");
                 text.Append("：");
-                if (result.Threats.Count == 0) text.Append(result.TargetUntargetable ? "不会被打" : "怪物打不到");
+                if (result.Threats.Count == 0 && result.Lockdown != LandingLockdown.None) text.Append(Called(result)).Append("被安全官远程挑战");
+                else if (result.Threats.Count == 0) text.Append(result.TargetUntargetable ? "不会被打" : "怪物打不到");
                 else if (result.OnlyUnsure) text.Append("可能会被打到");
-                else text.Append("被打的可能性").Append(result.AnyUnsure ? "至少 " : " ").Append(result.Percent).Append('%');
+                else text.Append("被打的可能性").Append(result.AtLeast ? "至少 " : " ").Append(result.Percent).Append('%');
                 for (int k = 0; k < result.Threats.Count && k < 3; k++)
                     text.Append(k == 0 ? "，" : "、").Append(result.Threats[k].MonsterName);
                 if (result.Threats.Count > 3) text.Append("等 ").Append(result.Threats.Count).Append(" 只");

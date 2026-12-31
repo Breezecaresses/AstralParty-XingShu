@@ -510,7 +510,7 @@ internal sealed class SpawnBarView : IHitTest
         foreach (SpawnWave wave in waves)
         {
             key.Append('|').Append(wave.EventId).Append(' ').Append(wave.Turns).Append(' ').Append((int)wave.Place);
-            if (wave.Faces.Count == 0) key.Append(' ').Append(wave.Event);
+            if (wave.Faces.Count == 0) key.Append(' ').Append(wave.Event).Append(' ').Append(wave.Brief);
             foreach (SpawnFace face in wave.Faces) key.Append(',').Append(face.MonsterId).Append(face.Caption).Append(face.Nodes.Count);
         }
         return key.ToString();

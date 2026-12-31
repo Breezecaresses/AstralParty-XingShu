@@ -307,7 +307,7 @@ internal sealed class LandingCardView
     private readonly List<Line> _lines = new List<Line>(LandingThreatMath.CardRows);
     private readonly List<LandingCard.Texts> _wide = new List<LandingCard.Texts>(LandingThreatMath.CardRows);
     private GComponent _home, _faces;
-    private PanelLabel _title, _remark;
+    private PanelLabel _title, _extra, _remark;
     private LandingMark _mark;
 
     // Everything it says, by which PanelTip knows that something has changed.
@@ -322,7 +322,7 @@ internal sealed class LandingCardView
             text.Append('\n').Append(threat.HeroId).Append(SpawnFigures.Ready(threat.HeroId) ? ' ' : '?').Append(threat.MonsterName)
                 .Append(' ').Append(LandingThreatMath.Say(threat, mark.Self)).Append(' ').Append(LandingThreatMath.Percent(threat.Chance));
         }
-        return text.Append('\n').Append(LandingThreatMath.Remark(result, mark.Waiting)).ToString();
+        return text.Append('\n').Append(LandingThreatMath.FromAfar(result, mark.Self)).Append('\n').Append(LandingThreatMath.Remark(result, mark.Waiting)).ToString();
     }
 
     // Returns how large it is.
@@ -332,6 +332,7 @@ internal sealed class LandingCardView
         LandingThreatResult result = _mark.Result;
         float pixel = PlayerPanelRows.Pixel, cell = BadgePaper.Cells(pixel);
         float title = _title.Write(LandingThreatMath.Title(result), LandingCard.TitleSize, PanelInk.Text);
+        float extra = _extra.Write(LandingThreatMath.FromAfar(result, _mark.Self), LandingCard.SaySize, PanelInk.Text);
         float remark = _remark.Write(LandingThreatMath.Remark(result, _mark.Waiting), LandingCard.SaySize, PanelInk.Soft);
         int count = Math.Min(result.Threats.Count, LandingThreatMath.CardRows);
         _wide.Clear();
@@ -352,8 +353,9 @@ internal sealed class LandingCardView
             if (threat != null) _wide.Add(wide);
             else line.Head.Hide();
         }
-        _card.Arrange(title, _wide, remark, cell);
+        _card.Arrange(title, _wide, remark, cell, extra);
         _title.Place(LandingCard.TextX, _card.TitleMiddle + LandingCard.TitleSize * PanelLabel.HalfWord);
+        _extra.Place(LandingCard.TextX, _card.ExtraMiddle + LandingCard.SaySize * PanelLabel.HalfWord);
         _remark.Place(LandingCard.TextX, _card.RemarkMiddle + LandingCard.SaySize * PanelLabel.HalfWord);
         for (int i = 0; i < count; i++)
         {
@@ -387,6 +389,7 @@ internal sealed class LandingCardView
         _home = into;
         _faces = PanelParts.Group(into);
         _title = new PanelLabel(into, PanelLabel.Words);
+        _extra = new PanelLabel(into, PanelLabel.Words);
         _remark = new PanelLabel(into, PanelLabel.Words);
     }
 }
