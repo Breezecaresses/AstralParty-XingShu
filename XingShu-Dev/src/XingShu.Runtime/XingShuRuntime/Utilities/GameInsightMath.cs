@@ -28,8 +28,6 @@ namespace XingShuRuntime.Utilities
         internal int Bonus;
         // How much of the attack that the game shows comes from it.
         internal int Inside;
-        // Only against the monster that it has been worked out for.
-        internal bool Aimed;
         // A few letters below the picture, and the whole sentence.
         internal string Word = "", Tell = "";
     }
@@ -64,7 +62,6 @@ namespace XingShuRuntime.Utilities
         internal int MaxMonsterMarkStacks;
         internal int MaxMonsterDefense;
         internal bool HasBossMonster;
-        internal bool AnyTargetSlowed;
         internal string MarkTargetName;
         internal ICollection<int> OwnedRelics;
     }
@@ -175,12 +172,12 @@ namespace XingShuRuntime.Utilities
             Knife(ChipUtilityKnifeSharp, "美工刀-锋利", 4);
             if (owned.Contains(ChipHawkeyeSight))
             {
-                // It puts a mark on the target before it counts them, and so does the other sight.
-                int before = 1 + (sight ? 1 : 0), after = mark + before;
-                Attack(ChipHawkeyeSight, InsightState.Adds, after * 2, "标记 " + after,
-                    mark > 0 ? $"鹰眼瞄具：先叠到 {after} 层标记，打{target}攻击力 +{after * 2}，打没有标记的怪物 +{before * 2}"
-                        : $"鹰眼瞄具：先叠到 {after} 层标记，打怪物攻击力 +{after * 2}").Aimed = mark > 0;
-                sum.MarkBonusVsTargetAtk = after * 2;
+                // Only the marks that the attack itself puts on: which monster it will be, and what marks that one has, is up to the player.
+                // The other sight goes first, so its mark counts as well.
+                int own = sight ? 2 : 1;
+                Attack(ChipHawkeyeSight, InsightState.Adds, own * 2, $"先叠 {own} 层",
+                    $"鹰眼瞄具：攻击时先叠 {own} 层标记{(sight ? "（含普通瞄具 1 层）" : "")}，攻击力 +{own * 2}。目标原来每有 1 层标记，再 +2");
+                sum.MarkBonusVsTargetAtk = own * 2;
             }
             if (owned.Contains(ChipStarCoinHammer))
             {
@@ -197,15 +194,9 @@ namespace XingShuRuntime.Utilities
                     more > 0 ? $"手电筒-强光：{starlight} 层星光，打怪物攻击力 +{more}" : $"手电筒-强光：每 4 层星光，打怪物攻击力 +1，现在 {starlight} 层");
                 sum.MonsterAttackBonusAtk += more;
             }
+            // Never in the total, even if there is a slowed monster: it may not be the one to be fought.
             if (owned.Contains(ChipSportWristband))
-            {
-                bool slowed = input.AnyTargetSlowed;
-                InsightChip chip = Attack(ChipSportWristband, slowed ? InsightState.Adds : InsightState.Waits, 4, slowed ? "已减速" : "要减速",
-                    slowed ? "运动手环：打移动速度受影响的怪物攻击力 +4" : "运动手环：打移动速度受影响的目标攻击力 +4，现在场上没有");
-                chip.Aimed = slowed;
-                chip.Inside = 1;
-                if (slowed) sum.MonsterAttackBonusAtk += 4;
-            }
+                Attack(ChipSportWristband, InsightState.Waits, 4, "要减速", "运动手环：打移动速度受影响的目标，攻击力再 +4，没有算进总数").Inside = 1;
             if (owned.Contains(ChipAdrenaline))
             {
                 // Healing by the ward can end what makes it impossible to strike back.
@@ -249,7 +240,7 @@ namespace XingShuRuntime.Utilities
                 int more = mark + (quiver && mark > 0 ? 1 : 0);
                 Other(ChipNinjutsuDart, more > 0 ? InsightState.Adds : InsightState.Waits, more, "标记 " + mark,
                     more > mark ? $"忍术飞镖：魔法箭袋先叠 1 层标记，第一张伤害效果牌 +{more}，之后 +{mark}"
-                        : more > 0 ? $"忍术飞镖：伤害效果牌打{target} +{more}" : "忍术飞镖：目标有几层标记，伤害效果牌就加几点，现在没有标记").Aimed = true;
+                        : more > 0 ? $"忍术飞镖：伤害效果牌打{target} +{more}" : "忍术飞镖：目标有几层标记，伤害效果牌就加几点，现在没有标记");
                 sum.EffectCardBonusDmg += more;
             }
             if (owned.Contains(ChipBookmark))
@@ -261,7 +252,7 @@ namespace XingShuRuntime.Utilities
             {
                 int more = Math.Max(0, input.MaxMonsterDefense);
                 Other(ChipPiercingGun, more > 0 ? InsightState.Adds : InsightState.Waits, more, "防御 " + more,
-                    $"贯穿之铳：效果牌加上目标的防御力，场上最高 {more}").Aimed = true;
+                    $"贯穿之铳：效果牌加上目标的防御力，场上最高 {more}");
                 sum.EffectCardBonusDmg += more;
             }
             // Damage of their own.

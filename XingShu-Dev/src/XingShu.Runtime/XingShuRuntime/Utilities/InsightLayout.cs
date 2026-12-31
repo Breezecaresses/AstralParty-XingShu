@@ -81,7 +81,6 @@ internal sealed class InsightScene
     internal int Hand;
 
     internal int Bonus => Sum.TotalAttackVsMonster - Sum.BasePanelAtk;
-    internal bool Aimed => Has(chip => chip.Attack && chip.Aimed && chip.State == InsightState.Adds);
     internal bool Empty => Blocks.Count == 0 && !Has(Shown);
 
     // Those that the attack has already are only in the text.
@@ -89,8 +88,8 @@ internal sealed class InsightScene
 
     internal bool Has(Predicate<InsightChip> which) => Sum.Chips != null && Sum.Chips.Exists(which);
 
-    // The most there can be, if a part of it only counts against one of the monsters.
-    internal string Title => $"{(Aimed ? "最高" : "总共")} {Sum.TotalAttackVsMonster} 攻击";
+    // What counts against every monster. The rest, which depends on the one that is chosen, is only in the text.
+    internal string Title => $"总共 {Sum.TotalAttackVsMonster} 攻击";
     internal string Sides => Bonus > 0 ? $"{Sum.BasePanelAtk} +{Bonus}" : "";
 
     internal string Attack()
