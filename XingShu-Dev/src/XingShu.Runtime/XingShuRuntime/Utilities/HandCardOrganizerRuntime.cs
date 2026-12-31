@@ -1009,10 +1009,15 @@ namespace XingShuRuntime.Utilities
             card.StopDrag();
             UIFight_Card table = FightTable();
             if (table != null) table.showHotZone.selectedIndex = 0;
-            if (_ui == null || _ui.isDisposed) return;
-            _ui.launchHotZone.selectedIndex = 0;
+            // Not only the hand that is arranged here: the maps for beginners have one as well.
+            UIHandCardPanel hand = SimpleSingletonProvider<GameLogicManager>.hasInstance
+                ? SimpleSingletonProvider<GameLogicManager>.inst.battle?.handCard?.UIObject : null;
+            if (hand != null && hand.isDisposed) hand = null;
+            if (hand != null) hand.launchHotZone.selectedIndex = 0;
             if (card.isDisposed || card.IsRelease || card.parent == null || card.sortingOrder != 100) return;
-            if (card.parent != _ui.container_Card && card.parent != table) return;
+            if (card.parent != hand?.container_Card && card.parent != table) return;
+            // There the game may play a card on its own accord, and moves it meanwhile.
+            if (!card.touchable) return;
             card.ZoomOutCard(true);
             // Shut since the drag began.
             card.onRollOver.Release();
@@ -1036,7 +1041,7 @@ namespace XingShuRuntime.Utilities
             // At once: the fight outlives the hand when the game connects anew.
             UIFight_Card table = FightTable();
             if (table != null) table.showHotZone.selectedIndex = 0;
-            if (_instance != null && _instance._ui != null) _instance._stoppedCard = card;
+            if (_instance != null) _instance._stoppedCard = card;
         }
 
         private static UIHandCard_Button_Card DraggedCard(HandCardPanel panel)
