@@ -13,6 +13,7 @@ namespace XingShuRuntime.Engine;
 internal sealed class MonsterHudToggle
 {
     // In a place of SideColumnPlace.Cell.
+    private const int LowOrder = 521;
     private const float EyeWide = 62f, EyeY = -15f, WordSize = 27f, WordY = 28f, Blink = .2f;
 
     private readonly MonsterHudSession _session = new MonsterHudSession();
@@ -55,7 +56,7 @@ internal sealed class MonsterHudToggle
             bool wanted = _onBoard && (Collapsed || HasHints);
             if (wanted) SideColumn.TakeFirst();
             else _move.Leave();
-            if (!wanted || covered || !TryPlace(logic))
+            if (!wanted || !Allowed(logic, covered) || !TryPlace())
             {
                 if (_button != null && !_button.isDisposed) _button.visible = false;
             }
@@ -69,17 +70,23 @@ internal sealed class MonsterHudToggle
         }
     }
 
-    private bool TryPlace(GameLogicManager logic)
+    // As long as the game keeps its own buttons over what it shows of a turn, this one stays too. In a match
+    // without those it goes by the board.
+    private static bool Allowed(GameLogicManager logic, bool covered)
     {
-        var root = GRoot.inst;
+        if (SideColumn.Stays) return true;
         var fight = logic.fight?.battleFightData;
         var panel = logic.battle?.handCard;
         // The hand is there as long as the board can be played, also between turns.
-        if (root == null || root.isDisposed || (fight != null && !fight.isEnd) ||
-            panel == null || !panel.IsOpen()) return false;
+        if (covered || (fight != null && !fight.isEnd) || panel == null || !panel.IsOpen()) return false;
         var hand = panel.UIObject;
-        if (hand == null || hand.isDisposed || !MonsterHeadBadgeHost.OnScreen(hand.btn_Move)) return false;
-        if (!SideColumn.TryPlace(0, ref _move, out PanelBox place)) return false;
+        return hand != null && !hand.isDisposed && MonsterHeadBadgeHost.OnScreen(hand.btn_Move);
+    }
+
+    private bool TryPlace()
+    {
+        var root = GRoot.inst;
+        if (root == null || root.isDisposed || !SideColumn.TryPlace(0, ref _move, out PanelBox place) || SideColumn.Pressed(0, place)) return false;
 
         if (_button == null || _button.isDisposed || _button.parent != root)
             Create(root);
@@ -87,6 +94,7 @@ internal sealed class MonsterHudToggle
         if (Mathf.Abs(_size - place.H) > .05f || _shut != shut || _open != open || _pixel != PlayerPanelRows.Pixel)
             Paint(place.H, shut, open);
         _button.SetXY(PanelGrid.Snap(place.X, _pixel), PanelGrid.Snap(place.Y, _pixel));
+        SideColumn.Raise(_button, SideColumn.FirstOrder, LowOrder);
         _button.visible = true;
         return true;
     }
@@ -97,7 +105,7 @@ internal sealed class MonsterHudToggle
         _button = new GComponent
         {
             name = "XINGSHU_MonsterHudToggle", opaque = true, touchable = true,
-            visible = false, sortingOrder = 521
+            visible = false, sortingOrder = LowOrder
         };
         GComponent face = _face = PanelParts.Group(_button);
         _plate = new PanelCanvas(face);
@@ -124,8 +132,7 @@ internal sealed class MonsterHudToggle
         {
             var logic = SimpleSingletonProvider<GameLogicManager>.inst;
             var info = logic?.room?.curRoomInfo?.info;
-            if (info == null || MonsterHeadBadgeHost.BadgesCovered() || logic.replay?.Session?.IsReplay == true ||
-                !TryPlace(logic)) return;
+            if (info == null || logic.replay?.Session?.IsReplay == true || !Allowed(logic, MonsterHeadBadgeHost.BadgesCovered()) || !TryPlace()) return;
             // On a phone one holds a finger on it to read, and lets go of it again.
             if (Stage.touchScreen && PanelTip.Open) return;
             // A new scene can replace the root between press and release.

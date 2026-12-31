@@ -239,7 +239,7 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 		{
 			try
 			{
-				if (_isWidgetShowing && StatsBoardSource.BoardShown) _board.Tick(_numbers, _mask);
+				if (_isWidgetShowing && (_board.Stays || StatsBoardSource.BoardShown)) _board.Tick(_numbers, _mask);
 				else _board.Hide();
 			}
 			catch (Exception ex)

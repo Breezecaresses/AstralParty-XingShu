@@ -16,6 +16,8 @@ internal sealed class OrderButton
     // On a phone the third place comes close to the round button that rolls the die.
     private const float Smaller = .84f;
 
+    private const int LowOrder = 519;
+
     internal const string Name = "XINGSHU_MonsterOrderButton";
 
     private readonly Func<string> _say;
@@ -35,7 +37,7 @@ internal sealed class OrderButton
     internal PanelBox Box => new PanelBox(_button.x, _button.y, _button.width, _button.height);
 
     // wanted: there is something to show. Once there it stays for the match, or those below it would go up and down.
-    // covered: something else is over the board.
+    // covered: something else is over the board. As long as the game keeps its own buttons over that, this one stays too.
     internal void Refresh(GameLogicManager logic, bool wanted, bool covered)
     {
         var info = logic?.room?.curRoomInfo?.info;
@@ -54,7 +56,7 @@ internal sealed class OrderButton
             return;
         }
         SideColumn.TakeLast();
-        if (covered || !Place()) PanelParts.Show(_button, false);
+        if (SideColumn.Over() || covered && !SideColumn.Stays || !Place()) PanelParts.Show(_button, false);
     }
 
     // The module is off, or neither of the two is wanted.
@@ -75,13 +77,14 @@ internal sealed class OrderButton
     {
         GRoot root = GRoot.inst;
         int order = SideColumn.LastFree;
-        if (!SideColumn.TryPlace(order, ref _move, out PanelBox place)) return false;
+        if (!SideColumn.TryPlace(order, ref _move, out PanelBox place) || SideColumn.Pressed(order, place)) return false;
         if (order > 1 && XingShuMobileUIHelper.IsMobile)
             place = new PanelBox(place.X + place.W * (1f - Smaller), place.Y, place.W * Smaller, place.H * Smaller);
         if (PanelParts.Lost(_button, root)) Create(root);
         float grown = _move.Grown(0, Time.unscaledTime);
         if (Mathf.Abs(_size - place.H) > .05f || _lit != Open || _grown != grown || _pixel != PlayerPanelRows.Pixel) Paint(place.H, grown);
         _button.SetXY(PanelGrid.Snap(place.X, _pixel), PanelGrid.Snap(place.Y, _pixel));
+        SideColumn.Raise(_button, SideColumn.LastOrder, LowOrder);
         PanelParts.Show(_button, true);
         return true;
     }
@@ -89,7 +92,7 @@ internal sealed class OrderButton
     private void Create(GRoot root)
     {
         PanelParts.Drop(ref _button);
-        _button = new GComponent { name = Name, opaque = true, touchable = true, visible = false, sortingOrder = 519 };
+        _button = new GComponent { name = Name, opaque = true, touchable = true, visible = false, sortingOrder = LowOrder };
         GComponent face = _face = PanelParts.Group(_button);
         _plate = new PanelCanvas(face);
         _caption = new PanelLabel(face, PanelLabel.Words);
@@ -100,7 +103,7 @@ internal sealed class OrderButton
         {
             context.StopPropagation();
             // On a phone one holds a finger on it to read, and lets go of it again.
-            if (!Visible || MonsterHeadBadgeHost.BoardCovered(false) || Stage.touchScreen && PanelTip.Open) return;
+            if (!Visible || Stage.touchScreen && PanelTip.Open) return;
             Open = !Open;
         }));
         _button.onRollOver.Add((EventCallback0)(() => face.SetScale(1.06f, 1.06f)));
