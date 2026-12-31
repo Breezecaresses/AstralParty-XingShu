@@ -9,7 +9,7 @@ namespace UnityEngine
 {
     internal enum KeyCode
     {
-        None = 0, Tab = 9, Escape = 27, BackQuote = 96, H = 104, K = 107, O = 111, V = 118,
+        None = 0, Tab = 9, Escape = 27, BackQuote = 96, H = 104, K = 107, O = 111, R = 114, V = 118,
         UpArrow = 273, DownArrow = 274, RightArrow = 275, LeftArrow = 276,
         F1 = 282, F6 = 287, F7 = 288, F8 = 289, F9 = 290, F10 = 291, F11 = 292, F15 = 296,
         RightShift = 303, LeftShift = 304, RightControl = 305, LeftControl = 306,
@@ -42,7 +42,7 @@ namespace XingShuRuntime.Core
     internal enum XingShuInputCaptureMode { KeyboardOnly }
     internal static class XingShuConfigKeys
     {
-        internal const string SpeedHotkey = "XINGSHU_CONFIG_SPEED_HOTKEY", StaticPortraitHotkey = "XINGSHU_STATIC_HOTKEY", AssistHotkey = "XINGSHU_ASSIST_HOTKEY", HandOrganizerHotkey = "XINGSHU_HAND_ORG_HOTKEY", StatsBoardHoldHotkey = "XINGSHU_STATS_BOARD_HOLD_HOTKEY", SkipAnimationHotkey = "XINGSHU_SKIP_ANIMATION_HOTKEY";
+        internal const string SpeedHotkey = "XINGSHU_CONFIG_SPEED_HOTKEY", StaticPortraitHotkey = "XINGSHU_STATIC_HOTKEY", AssistHotkey = "XINGSHU_ASSIST_HOTKEY", HandOrganizerHotkey = "XINGSHU_HAND_ORG_HOTKEY", StatsBoardHoldHotkey = "XINGSHU_STATS_BOARD_HOLD_HOTKEY", SkipAnimationHotkey = "XINGSHU_SKIP_ANIMATION_HOTKEY", QuickFocusHotkey = "XINGSHU_QUICK_FOCUS_HOTKEY";
     }
     internal static class XingShuConfigService
     {
@@ -84,12 +84,13 @@ internal static class HotkeySettingsTests
     {
         XingShuConfigService.Values[XingShuConfigKeys.SpeedHotkey] = KeyCode.F6;
         Check(XingShuHotkeys.Get(XingShuShortcut.SpeedPanel).Key == KeyCode.F6, "legacy binding survives migration");
-        Check(XingShuHotkeys.Count == 15
+        Check(XingShuHotkeys.Count == 16
             && XingShuHotkeys.Display(XingShuShortcut.HandCardDebug) == "Ctrl + Shift + H"
             && XingShuHotkeys.Display(XingShuShortcut.HandOrganizerToggle) == "Tab"
             && !Array.Exists(Enum.GetNames(typeof(XingShuShortcut)), name => name.Contains("Skip") && name != "SkipAnimationToggle")
             && XingShuHotkeys.Display(XingShuShortcut.StatsBoardHold) == "V"
-            && XingShuHotkeys.Display(XingShuShortcut.SkipAnimationToggle) == "未绑定",
+            && XingShuHotkeys.Display(XingShuShortcut.SkipAnimationToggle) == "未绑定"
+            && XingShuHotkeys.Display(XingShuShortcut.QuickFocus) == "R",
             "all bindings and default chords including HandOrganizerToggle, StatsBoard & SkipAnimation hotkeys");
         Check(Set(XingShuShortcut.SpeedPanel, KeyCode.K, XingShuHotkeyModifiers.Ctrl), "set chord");
         Check((KeyCode)XingShuConfigService.Values[XingShuConfigKeys.SpeedHotkey] == KeyCode.K &&

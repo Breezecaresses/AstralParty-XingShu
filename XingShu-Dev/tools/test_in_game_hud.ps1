@@ -42,6 +42,7 @@ $taskTests = [ordered]@{
     'InGameHud/SpawnNoticeTests' = 'Targeting/SpawnNotice', 'Targeting/EventMonsterSpawnMath', 'Targeting/EventMonsterSpawnCatalog', 'Targeting/EventMonsterSpawnMemory'
     'InGameHud/SpawnMarkLayoutTests' = 'Targeting/SpawnMarkLayout', 'Targeting/SpawnNotice', 'Targeting/EventMonsterSpawnMath', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape', 'CameraPort/PortMath'
     'InGameHud/ShopCoinsTests' = 'Utilities/ShopSkipPolicy'
+    'InGameHud/QuickPhraseTests' = 'Utilities/QuickPhrasePolicy'
     'InGameHud/SkipAskTests' = 'Utilities/SkipAskSlip', 'Utilities/ShopSkipPolicy', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape', 'Targeting/SpawnMarkLayout', 'Targeting/SpawnNotice', 'Targeting/EventMonsterSpawnMath', 'Engine/MonsterBadgeLayout', 'Engine/MonsterBadgeWords', 'Engine/MonsterBadgeModel', 'CameraPort/PortMath'
     'InGameHud/MutatorAidTests' = 'Utilities/MutatorAidPolicy', 'Utilities/MutatorSlip', 'Utilities/StatsBoardSheet', 'Utilities/SideColumnLayout', 'Targeting/SpawnMarkLayout', 'Targeting/SpawnNotice', 'Targeting/EventMonsterSpawnMath', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape', 'CameraPort/PortMath'
     'InGameHud/ChipPriceTagTests' = 'Utilities/ChipPriceTag', 'Targeting/SpawnMarkLayout', 'Targeting/SpawnNotice', 'Targeting/EventMonsterSpawnMath', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape', 'CameraPort/PortMath'

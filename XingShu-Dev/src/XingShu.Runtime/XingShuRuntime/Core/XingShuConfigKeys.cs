@@ -378,6 +378,15 @@ internal static class XingShuConfigKeys
 
 	internal const bool AutoThanksEnabledDefault = true;
 
+	// Quick phrases (quick-phrases): saying "focus this one" at once, and more of the game's own sentences in its list.
+	internal const string QuickPhrasesEnabled = "XINGSHU_QUICK_PHRASES_ENABLED";
+	internal const bool QuickPhrasesEnabledDefault = true;
+	internal const string QuickPhrasesFocus = "XINGSHU_QUICK_PHRASES_FOCUS";
+	internal const bool QuickPhrasesFocusDefault = true;
+	internal const string QuickPhrasesMore = "XINGSHU_QUICK_PHRASES_MORE";
+	internal const bool QuickPhrasesMoreDefault = true;
+	internal const string QuickFocusHotkey = "XINGSHU_QUICK_FOCUS_HOTKEY";
+
 	internal const string AutoPraiseEnabled = "XINGSHU_AUTO_PRAISE_ENABLED";
 
 	internal const bool AutoPraiseEnabledDefault = true;

@@ -731,6 +731,37 @@ namespace XingShuRuntime.Engine
             }
         }
 
+        // at: on the screen. The monster whose plate is there, whether or not anything of ours is on it. Of two the upper one.
+        // ours: it lies on what we have added, which says something under a finger that rests on it.
+        internal static bool TryPlateAt(Vector2 at, out BattlePlayerData monster, out bool ours)
+        {
+            monster = null;
+            ours = false;
+            var players = SimpleSingletonProvider<GameLogicManager>.hasInstance ? SimpleSingletonProvider<GameLogicManager>.inst.battle?.PlayerDatas : null;
+            for (int i = players == null ? -1 : players.Count - 1; i >= 0; i--)
+            {
+                if (!ReadNativePlate(players[i], out GTextField anchor, out PlateBox box, out _)) continue;
+                ours = _instance != null && _instance._visuals.TryGetValue(anchor, out MonsterBadgeView view) &&
+                    view.SeenInFrame >= Time.frameCount - 1 && view.Covers(at);
+                if (!ours && !Within(box) && !OnBandOrStates(players[i].CharacterInst.window.Com_AttrInfo)) continue;
+                monster = players[i];
+                return true;
+            }
+            return false;
+
+            bool Within(PlateBox box) => at.x >= box.X && at.x <= box.Right && at.y >= box.Y && at.y <= box.Bottom;
+
+            // The row of states is much wider than what is in it, and one sees others through the rest.
+            bool OnBandOrStates(UICom_AttrInfo info)
+            {
+                if (Displayed(info.txt_HP) && Within(Bounds(info.txt_HP))) return true;
+                if (!Displayed(info.list_Buff)) return false;
+                for (int state = 0; state < info.list_Buff.numChildren; state++)
+                    if (Displayed(info.list_Buff.GetChildAt(state)) && Within(Bounds(info.list_Buff.GetChildAt(state)))) return true;
+                return false;
+            }
+        }
+
         // name: as it was before the plate was moved. What is asked here has moved with it.
         private static void ReserveNativePlate(BattlePlayerData pd, PlateBox name, MonsterBadgeView view)
         {

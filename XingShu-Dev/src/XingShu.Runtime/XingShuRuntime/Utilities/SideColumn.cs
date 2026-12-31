@@ -104,7 +104,8 @@ internal static class SideColumn
         return place.Valid;
     }
 
-    private static ExpressionWindow Window()
+    // The window of the game with those buttons, as long as it is open.
+    internal static ExpressionWindow Window()
     {
         if (_window != null && !_window.isDisposed && _window.isShowing && _window.contentPane != null) return _window;
         _window = null;

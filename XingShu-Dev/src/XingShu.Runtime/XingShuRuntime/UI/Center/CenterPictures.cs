@@ -64,6 +64,7 @@ internal static class CenterPictures
         ["voice-subtitle"] = Match(280, 330, 400, VoiceSubtitle),
         ["mission-panel"] = Moment(240, 110, 480, MissionPanel, true),
         ["auto-thanks"] = Match(0, 60, 300, AutoThanks),
+        ["quick-phrases"] = Match(0, 60, 300, QuickPhrases),
         ["game-speed"] = Match(720, 330, 240, GameSpeed),
         ["skip-animation"] = Moment(240, 120, 480, SkipAnimation, true),
         ["thinking-time"] = Match(700, 380, 260, ThinkingTime),
@@ -906,6 +907,17 @@ internal static class CenterPictures
         s.Shape(tail, 0f, White);
         s.Rect(161f, y + 2.5f, 6f, 13f, 0f, White);
         s.Words("谢谢！", 218f, y + 14f, 21f, Pink);
+    }
+
+    private static void QuickPhrases(CenterSketch s)
+    {
+        float y = Row(1);
+        float[] tail = { 164f, y + 2f, 164f, y + 16f, 148f, y + 14f };
+        s.Shape(tail, 3f, Ink);
+        s.Box(160f, y - 14f, 132f, 40f, White, 12f);
+        s.Shape(tail, 0f, White);
+        s.Rect(161f, y + 2.5f, 6f, 13f, 0f, White);
+        s.Words("集火它！", 226f, y + 14f, 21f, Pink);
     }
 
     private static void GameSpeed(CenterSketch s)

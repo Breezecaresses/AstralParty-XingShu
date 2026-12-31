@@ -354,6 +354,7 @@ namespace XingShuRuntime.UI
             22, // 选人地图 (select-map-name)
             6,  // 战局守护 (action-guard)
             18, // 自动致谢 (auto-thanks)
+            51, // 快捷短语 (quick-phrases)
             20, // 结算点赞 (auto-praise)
             21, // 结算截图 (auto-screenshot)
             33, // 彩色名字 (color-nickname)
@@ -425,7 +426,8 @@ namespace XingShuRuntime.UI
             "自动置前",        // 47
             "任务面板",        // 48
             "角色专属",        // 49
-            "畸变辅助"         // 50
+            "畸变辅助",        // 50
+            "快捷短语"         // 51
         };
 
         internal static void Install(GameObject host)
@@ -2238,6 +2240,7 @@ namespace XingShuRuntime.UI
                 // Every part of it is a class of its own.
                 case 49: return LauncherModules.CanLoad("BonnieStagesRuntime");
                 case 50: return LauncherModules.CanLoad("MutatorAidRuntime");
+                case 51: return LauncherModules.CanLoad("QuickPhraseRuntime");
                 default: return true;
             }
         }
