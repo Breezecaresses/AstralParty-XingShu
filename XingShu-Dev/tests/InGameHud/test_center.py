@@ -352,6 +352,7 @@ class CenterContracts(unittest.TestCase):
         self.assertIn("HandCardOrganizerRuntime.NoteStoppedDrag(dragging);", overlay_input)
         organizer = (ROOT / "Utilities/HandCardOrganizerRuntime.cs").read_text(encoding="utf-8-sig")
         self.assertIn("if (card == null) card = _stoppedCard;", organizer)
+        self.assertEqual(2, organizer.count("if (table != null) table.showHotZone.selectedIndex = 0;"))
 
         for rel in (
             "Utilities/InsightView.cs",
