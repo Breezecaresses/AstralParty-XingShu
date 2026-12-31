@@ -117,8 +117,8 @@ namespace XingShuRuntime.Utilities
         internal const int ChipGoldenShootingStar = 50079;  // 金色飞星: 放过怪造成2伤, 首领额外+星光层数
         internal const int ChipBookmark = 50081;            // 书签: 效果牌伤害+2
         internal const int ChipWhetstone = 50082;           // 磨刀石: HP<=50% ATK+4，受伤-1
-        internal const int ChipElectricSword = 50085;       // 电流剑: 电流>7 ATK+2
-        internal const int ChipRailgun = 50091;             // 电磁炮: ATK+2, 挑战后耗4电流对同格怪造成50%攻
+        internal const int ChipElectricSword = 50085;       // 电流剑: 充能>7 ATK+2
+        internal const int ChipRailgun = 50091;             // 电磁炮: ATK+2, 挑战后耗4充能对同格怪造成50%攻
         internal const int ChipPerfectBranch = 50096;       // 完美的树枝: 每层超强精力 ATK+2
 
         internal static MimiSkillSummary ComputeMimiSkill(
@@ -221,8 +221,8 @@ namespace XingShuRuntime.Utilities
             if (owned.Contains(ChipElectricSword))
             {
                 bool on = electric > 7;
-                Attack(ChipElectricSword, on ? InsightState.Counted : InsightState.Waits, on ? 0 : 2, $"电流 {electric}/8",
-                    on ? $"电流剑：{electric} 层电流，攻击力 +2" : $"电流剑：超过 7 层电流时攻击力 +2，现在 {electric} 层").Inside = on ? 2 : 0;
+                Attack(ChipElectricSword, on ? InsightState.Counted : InsightState.Waits, on ? 0 : 2, $"充能 {electric}/8",
+                    on ? $"电流剑：{electric} 层充能，攻击力 +2" : $"电流剑：超过 7 层充能时攻击力 +2，现在 {electric} 层").Inside = on ? 2 : 0;
             }
             if (owned.Contains(ChipVengeanceHalberd))
                 Attack(ChipVengeanceHalberd, input.HasBlueCurse ? InsightState.Counted : InsightState.Waits, input.HasBlueCurse ? 0 : 5, "青之诅咒",
@@ -269,8 +269,8 @@ namespace XingShuRuntime.Utilities
             {
                 bool on = electric >= 4;
                 sum.RailgunAoeDmg = on ? sum.TotalAttackVsMonster / 2 : 0;
-                Other(ChipRailgun, on ? InsightState.Note : InsightState.Waits, sum.RailgunAoeDmg, on ? "同格怪" : $"电流 {electric}/4",
-                    on ? $"电磁炮：挑战后用掉 4 层电流，对同一格的怪物造成 {sum.RailgunAoeDmg} 点伤害" : $"电磁炮：挑战后用掉 4 层电流，对同一格的怪物造成一半攻击力的伤害，现在 {electric} 层").Inside = 2;
+                Other(ChipRailgun, on ? InsightState.Note : InsightState.Waits, sum.RailgunAoeDmg, on ? "同格怪" : $"充能 {electric}/4",
+                    on ? $"电磁炮：挑战后用掉 4 层充能，对同一格的怪物造成 {sum.RailgunAoeDmg} 点伤害" : $"电磁炮：挑战后用掉 4 层充能，对同一格的怪物造成一半攻击力的伤害，现在 {electric} 层").Inside = 2;
             }
             if (owned.Contains(ChipGoldenShootingStar))
             {

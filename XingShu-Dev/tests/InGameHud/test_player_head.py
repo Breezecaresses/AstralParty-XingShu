@@ -195,7 +195,7 @@ class PlayerHeadContracts(unittest.TestCase):
         self.assertEqual(HUD.count("_moveSpeed.Read(p)"), 2)
         self.assertIn("_speedMark.Set(_moveSpeed.Read(self)", read("Utilities/ActionAssistBattleHelpers.cs"))
         working_it_out = sorted(path.name for path in ROOT.rglob("*.cs")
-                                if "ResolveMoveSpeedBreakdown(" in path.read_text(encoding="utf-8-sig"))
+                                if "ResolveExtraMoveSpeed(" in path.read_text(encoding="utf-8-sig"))
         self.assertEqual(working_it_out, ["PlayerCombatStatusPolicy.cs", "PlayerMoveSpeed.cs"])
 
     def test_change_is_part_of_the_value_and_said_so(self):

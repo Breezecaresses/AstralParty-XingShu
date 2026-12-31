@@ -561,6 +561,7 @@ namespace XingShuRuntime.Targeting
                             if (bid == BuffIdProblemStudent) cp.IsProblemStudent = true;
                             if (bid == BuffIdPairMark) cp.IsPairMarked = true;
                             if (UntargetableBuffIds.Contains(bid)) cp.IsUntargetable = true;
+                            if (MonsterTargetMath.PassedInPeace(bid)) cp.IsPassedInPeace = true;
                         }
                     }
                 }
@@ -823,7 +824,9 @@ namespace XingShuRuntime.Targeting
 
                 int remaining = hasAction ? actionState.RemainingSteps : -1;
                 bool rests = remaining < 0 && Rests(monster, data);
-                int budget = rests ? 0 : MonsterTargetPreview.Budget(input.MonsterHeroId, remaining, input.Provoked);
+                int extraMove = 0;
+                try { extraMove = monster.Property.ExtraMovePoint; } catch { }
+                int budget = rests ? 0 : MonsterTargetPreview.Budget(input.MonsterHeroId, remaining, input.Provoked, extraMove);
                 string directionSource;
                 List<int> steps;
                 var movement = hasAction ? actionState.Movement : null;

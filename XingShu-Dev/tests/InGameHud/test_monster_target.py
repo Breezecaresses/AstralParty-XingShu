@@ -38,7 +38,9 @@ class MonsterRouteIntegration(unittest.TestCase):
         self.assertIn("if (steps == 0 && st.Movement == null) return", RUNTIME)
         self.assertIn("st.Movement.Advance(currentNode, steps)", RUNTIME)
         self.assertIn("input.MoveCursor = movement.Next", RUNTIME)
-        self.assertIn("MonsterTargetPreview.Budget(input.MonsterHeroId, remaining, input.Provoked)", RUNTIME)
+        self.assertIn("extraMove = monster.Property.ExtraMovePoint;", RUNTIME)
+        self.assertIn("MonsterTargetPreview.Budget(input.MonsterHeroId, remaining, input.Provoked, extraMove)", RUNTIME)
+        self.assertIn('"投骰前推演 " + budget + " 格"', RUNTIME)
         self.assertIn("MonsterTargetPreview.Calculate(input, steps, budget)", RUNTIME)
         self.assertNotIn("10格", RUNTIME)
 
@@ -72,6 +74,14 @@ class MonsterRouteIntegration(unittest.TestCase):
         self.assertIn("bpd.Property?.NotSelect?.Value", RUNTIME)
         self.assertNotIn("hero.ReviveRoundNum", RUNTIME)
         self.assertIn("MonsterCooldownRuntime.IsWardenRevealed(monster)", RUNTIME)
+
+    def test_both_read_who_is_passed_in_peace(self):
+        landing = (SOURCE / "Targeting/LandingThreatRuntime.cs").read_text(encoding="utf-8-sig")
+        for source in (RUNTIME, landing):
+            self.assertIn("if (MonsterTargetMath.PassedInPeace(bid)) cp.IsPassedInPeace = true;", source)
+            pool = source.split("UntargetableBuffIds = new HashSet<int>", 1)[1].split("};", 1)[0]
+            self.assertNotIn("3050101", pool)
+            self.assertNotIn("20003", pool)
 
 
 if __name__ == "__main__":

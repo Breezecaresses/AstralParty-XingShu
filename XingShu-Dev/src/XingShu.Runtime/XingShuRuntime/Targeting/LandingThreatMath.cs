@@ -82,7 +82,7 @@ namespace XingShuRuntime.Targeting
         // Monsters throw a die with ten sides, whatever the players have.
         public const int DieSides = MonsterTargetPreview.MaximumDiceBudget;
         // A way of ten and a few steps does not come past more forks than that.
-        private const int MostForks = 5, MostSteps = 24;
+        private const int MostForks = 5;
         public const int CardRows = 5;
 
         // It fights whoever is in its way, so it only has to get there.
@@ -138,7 +138,7 @@ namespace XingShuRuntime.Targeting
                         cp.NodeId = landingNodeId;
                         cp.IsAlive = true;
                         cp.IsValid = true;
-                        actorUntargetable = cp.IsUntargetable;
+                        actorUntargetable = cp.IsUntargetable || cp.IsPassedInPeace;
                         actorHasCrime = cp.CrimeNum > 0 || cp.IsProblemStudent;
                     }
                     hypotheticalPlayers.Add(cp);
@@ -200,9 +200,9 @@ namespace XingShuRuntime.Targeting
             if (!monster.AwakeBoss && !harmfulPassBy &&
                 !MonsterTargetPreview.Challenges(monster.HeroId, actorHasCrime, unbound)) return null;
 
-            int fixedSteps = MonsterTargetPreview.Budget(monster.HeroId, -1, monster.Provoked);
-            if (fixedSteps <= 0) return null;
-            if (fixedSteps == MonsterTargetPreview.MaximumDiceBudget) fixedSteps = 0;
+            int budget = MonsterTargetPreview.Budget(monster.HeroId, -1, monster.Provoked, monster.ExtraMovePoint);
+            if (budget <= 0) return null;
+            int fixedSteps = Math.Max(0, MonsterTargetPreview.FixedSteps(monster.HeroId, monster.Provoked));
 
             var input = new TargetPredictionInput
             {
@@ -237,7 +237,6 @@ namespace XingShuRuntime.Targeting
                 inferred = !MonsterTargetMath.TurnsFreely(input);
             }
 
-            int budget = fixedSteps > 0 ? fixedSteps : Math.Max(1, Math.Min(MostSteps, DieSides + monster.ExtraMovePoint));
             var preview = MonsterTargetPreview.Calculate(input, forwardSteps, budget, MostForks, monster.HeroId == 1040);
             if (!preview.IsValid || preview.AlreadyAttacked) return null;
 

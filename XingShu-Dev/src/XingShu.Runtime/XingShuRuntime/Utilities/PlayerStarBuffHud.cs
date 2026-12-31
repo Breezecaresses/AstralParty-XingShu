@@ -42,6 +42,7 @@ public sealed class PlayerStarBuffHud : MonoBehaviour
     private readonly List<BuffCatalogEntry> _cachedBaseCatalog = new List<BuffCatalogEntry>();
     private readonly HashSet<int> _cachedBaseIdSet = new HashSet<int>();
     private readonly Dictionary<int, StarBuffCategory> _categoryCache = new Dictionary<int, StarBuffCategory>();
+    private readonly Dictionary<int, bool> _idleCache = new Dictionary<int, bool>();
     private bool _catalogBuilt;
     private List<BuffCatalogEntry> _sharedLines;
     private static readonly List<BuffCatalogEntry> NoEntries = new List<BuffCatalogEntry>();
@@ -518,7 +519,17 @@ public sealed class PlayerStarBuffHud : MonoBehaviour
         BuffInfoConfigure cfg = buffId > 0 ? buffId.GetBuffConfigure() : null;
         if (cfg == null || string.IsNullOrEmpty(cfg.Icon)) return;
         if (!ShouldShowBuffId(buffId, GetCategoryForBuff(buffId, cfg, isPropertyBuff))) return;
-        into.Add(new PanelBuff { Id = buffId, Icon = cfg.Icon, Count = count, Rounds = rounds });
+        into.Add(new PanelBuff { Id = buffId, Icon = cfg.Icon, Count = count, Rounds = rounds, Idle = count <= 0 && IsIdle(buffId, cfg) });
+    }
+
+    private bool IsIdle(int buffId, BuffInfoConfigure cfg)
+    {
+        if (_idleCache.TryGetValue(buffId, out bool idle)) return idle;
+        string text = SafeGetLocal(cfg.DescId);
+        idle = CombatDetailHudPolicy.IsIdle(buffId, 0, text);
+        // As long as there is no text yet, it is asked for again.
+        if (text.Length > 0) _idleCache[buffId] = idle;
+        return idle;
     }
 
     // What the panel says about a buff. brief: only one line.
@@ -528,16 +539,15 @@ public sealed class PlayerStarBuffHud : MonoBehaviour
         if (cfg == null) return "";
         string name = SafeGetLocal(cfg.NameId), text = SafeGetLocal(cfg.DescId), note = "";
         if (name.Length == 0) name = "状态";
-        // Not every number means layers. Some count cards, steps or rounds, and only the
-        // text of the buff says which.
-        if (buff.Count > 0) note = text.IndexOf('层') >= 0 ? buff.Count + " 层" : "当前 " + buff.Count;
+        if (buff.Count > 0 || buff.Idle) note = CombatDetailHudPolicy.CountsLayers(buff.Id, text) ? buff.Count + " 层" : "当前 " + buff.Count;
         if (buff.Rounds > 0)
         {
             string unit = cfg.BuffRoundCountType == BuffRoundCountType.Round ? " 轮" : " 回合";
             note += (note.Length > 0 ? " · " : "") + "剩余 " + buff.Rounds + unit;
         }
-        return brief ? PanelTip.Line(name, PanelInk.Text, note)
-            : PanelTip.Compose(name, PanelInk.Text, note, PanelTip.Body(text));
+        int ink = buff.Idle ? PanelInk.Soft : PanelInk.Text;
+        return brief ? PanelTip.Line(name, ink, note)
+            : PanelTip.Compose(name, ink, note, PanelTip.Body(text));
     }
 
     private StarBuffCategory GetCategoryForBuff(int buffId, BuffInfoConfigure cfg, bool isPropertyBuff)

@@ -826,10 +826,24 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		if (BattleCardPointsMath.GrowsWithLayers(card.Id, card.Params, out int layersOf, out int highest)) least = most = Math.Min(highest, Layers(who, layersOf) + 1);
 	}
 
+	// What happens to a hit on the defender, whoever he is. The advice on defending asks the same.
 	internal static MonsterHitRules ReadMonsterRules(BattlePlayerData attacker, BattlePlayerData defender, bool inFight)
 	{
 		var rules = new MonsterHitRules();
-		if (!IsPveAttack(attacker, defender)) return rules;
+		if (defender == null) return rules;
+		if (IsPveAttack(attacker, defender)) ReadEntry(ref rules, attacker, defender, inFight);
+		else if (defender.characterType == CharacterType.Hero && defender.Property?.MarkCount?.property?.Value > 0) rules.OnMark();
+		bool bySykes = attacker?.characterType == CharacterType.Hero && attacker.player?.Hero?.HeroId == MonsterHitRules.Sykes;
+		var buffs = defender.buffContainer?._buffDict?.Values ?? defender.player?.Hero?.Buffs?.Values;
+		if (buffs != null)
+			foreach (var buff in buffs)
+				if (buff != null) rules.Observe(buff.BuffId, buff.Progress, bySykes);
+		return rules;
+	}
+
+	// What only monsters do when they are challenged.
+	private static void ReadEntry(ref MonsterHitRules rules, BattlePlayerData attacker, BattlePlayerData defender, bool inFight)
+	{
 		int monster = defender.player?.Hero?.HeroId ?? 0;
 		bool tagged = false, passive = false;
 		if (!inFight && (monster == MonsterHitRules.SwordSpirit || monster == MonsterHitRules.MandarinDuck))
@@ -847,11 +861,6 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		}
 		rules.OnChallenge(monster, inFight, passive, tagged);
 		if (!inFight) rules.OnLayers(LayersAgainst(monster, attacker, defender));
-		var buffs = defender.buffContainer?._buffDict?.Values ?? defender.player?.Hero?.Buffs?.Values;
-		if (buffs != null)
-			foreach (var buff in buffs)
-				if (buff != null) rules.Observe(buff.BuffId, buff.Progress);
-		return rules;
 	}
 
 	// Every layer of these gives the attacker two more ATK in a fight against that monster.
@@ -1009,7 +1018,7 @@ public sealed class MonsterKillProbability : MonoBehaviour
 			return new Prediction
 			{
 				Id = defender.player.Id, Name = text4, Prefix = "", Percent = null,
-				Detail = rules.Note + "。特殊效果与最低伤害的结算顺序未确认，暂不显示击飞率。"
+				Detail = (rules.Note.Length > 0 ? rules.Note + "。" : "") + "暂时无法计算击飞率。"
 			};
 		}
 		KillProbabilityMath.Result before = pending ? rules.Evaluate(withoutMin, withoutMax, num3, maxDef, value, without, distribution2, num4, estimated, damageBonus, attackDie, defenseDie, withoutMore) : null;
@@ -1018,7 +1027,7 @@ public sealed class MonsterKillProbability : MonoBehaviour
 		stringBuilder.AppendLine("状态：" + ((text3 == "") ? "战斗数据" : ((text3 == "估") ? "战前估算" : "待出卡预览估算")));
 		stringBuilder.AppendLine(text);
 		stringBuilder.AppendLine("攻击 " + (num + rules.EntryAttack) + "–" + (num2 + rules.EntryAttack) + " / 防御方DEF " + (num3 + rules.EntryDefense) + "–" + (maxDef + rules.EntryDefense) + " / HP " + value + (more > 0 ? " / 最终攻击 +" + more + "%" : ""));
-		if (!string.IsNullOrEmpty(rules.Note)) stringBuilder.AppendLine("怪物效果　" + rules.Note);
+		if (!string.IsNullOrEmpty(rules.Note)) stringBuilder.AppendLine((defender.characterType == CharacterType.Monster ? "怪物效果　" : "状态效果　") + rules.Note);
 		string thrown = "攻击骰 " + ((num4 == 0) ? "1–6 未揭示" : num4.ToString());
 		if (rules.Dodge == 0) stringBuilder.AppendLine(thrown + " / 防御骰 1–6 / " + ((num4 == 0) ? "36种骰组合" : "6种防御骰结果") + " / 防御击飞 " + result2.Text);
 		else stringBuilder.AppendLine(thrown + (rules.Dodge == MonsterHitRules.AnyPoint ? " / 总是闪避，闪避骰 1–6" : " / 总是闪避，闪避点数固定为 " + rules.Dodge) + " / 闪避击飞 " + result2.Text);
@@ -1060,7 +1069,7 @@ public sealed class MonsterKillProbability : MonoBehaviour
 			}
 		}
 		stringBuilder.AppendLine();
-		stringBuilder.Append("支持上述PVE筹码与标记修正；未计护盾/免伤/复活及其他追加伤害、连击。回合预测只模拟一次治愈回血，其他属性/星币/目标标记假设不变，不预支奖励或再次减半；不是最终胜率保证。");
+		stringBuilder.Append("支持上述PVE筹码与标记修正，已计入增减受到伤害的状态；未计安全气囊、复活及其他追加伤害、连击。回合预测只模拟一次治愈回血，其他属性/星币/目标标记假设不变，不预支奖励或再次减半；不是最终胜率保证。");
 		Prediction prediction = new Prediction
 		{
 			Id = defender.player.Id,

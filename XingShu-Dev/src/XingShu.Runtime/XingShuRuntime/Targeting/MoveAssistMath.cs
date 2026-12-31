@@ -131,6 +131,22 @@ namespace XingShuRuntime.Targeting
             return raw < 1 ? 1 : raw;
         }
 
+        // Whether something that was put on a tile is a trap or an obstacle to a player.
+        // kind: its SummonType, or below 0 when that cannot be read. Better one mark too many then.
+        internal static bool IsHazard(int summonId, int kind)
+        {
+            if (summonId == 12922) return false; // 魔渊区域 in PVE. It only slows monsters down (STRSkill 129020).
+            if (summonId == 11111) return true; // 影子 is told to be something to pick up, but hurts the other side (STRSkill 111110).
+            switch (kind)
+            {
+                case 3: // Gold
+                case 4: // Pickup
+                case 5: // ControllableUnit
+                    return false;
+                default: return true; // Trap, Barricade, and whatever has no kind.
+            }
+        }
+
         internal static string GetBranchColorHex(int branchIndex)
         {
             if (branchIndex < 0) return BranchPaletteHex[0];

@@ -1,13 +1,16 @@
 namespace XingShuRuntime.Utilities;
 
-// Corrections to one normal defended hit. Keep the public dice distribution and
-// player-versus-player logic independent of the PVE event and buff tables.
+// Corrections to one normal hit, on a monster or on a player. The numbers of a fight leave out what
+// states do to the damage. In the replays a hit takes at least 1 after the defense, then the states
+// take off and add theirs, and what is left can be 0. A limit for one hit comes last.
 internal struct MonsterHitRules
 {
     internal const int TreasureBarrel = 1059;
     internal const int SwordSpirit = 1041;
     internal const int MandarinDuck = 1047;
     internal const int PairDebuff = 10470101;
+    // 赛克斯. Some states only count for his hits.
+    internal const int Sykes = 129;
     // It dodges with whatever its die shows.
     internal const int AnyPoint = 7;
 
@@ -18,6 +21,11 @@ internal struct MonsterHitRules
     internal int EntryAttack { get; private set; }
     // Always dodges, with this point. 0: it is taken to defend.
     internal int Dodge { get; private set; }
+    // For the advice on defending, which weighs the cards on its own.
+    internal int Less => (int)System.Math.Min(_reduction, 1000000);
+    internal int More => (int)System.Math.Min(_amplification, 1000000);
+    internal bool CapOne => _capOne;
+    internal bool Immune => _immune;
 
     internal void OnChallenge(int monster, bool inFight, bool passiveActive, bool attackerTagged)
     {
@@ -40,21 +48,45 @@ internal struct MonsterHitRules
         EntryAttack = layers <= 0 ? 0 : (int)System.Math.Min(layers * 2L, 1000);
     }
 
-    internal void Observe(int buffId, int layers)
+    // A mark on a player, whatever its number of layers. Monsters have theirs handed in with the odds.
+    internal void OnMark() => _amplification += 1;
+
+    // Once for every state that is there: two of a kind count twice. Left out is 1201302 防火墙, which
+    // only helps against monsters more than two tiles away.
+    internal void Observe(int buffId, int layers, bool bySykes = false)
     {
         switch (buffId)
         {
             // Fixed damage is a presence effect, including zero-progress rows.
             case 20002:
             case 10591101: _capOne = true; break;
-            case 20000: _immune = true; break;
+            case 20000:
+            case 1030201: _immune = true; break; // 遮蔽气息
             case 10331101: _immune |= layers > 0; break; // 深度改造
             case 20004: if (Dodge == 0) Dodge = AnyPoint; break; // 闪身
+            case 5007002: // 大铜锣
+            case 5007502: // 自适应核心
+            case 5008202: _reduction += 1; break; // 磨刀石
+            case 4000301: // 好运
+            case 8000001: _reduction += 2; break; // 圣剑守护
+            case 1071102: // 护盾 of 鼠鼠
             case 6020102: _reduction += 3; break; // 餐点护盾: gone after one hit
+            case 3002001: _reduction += 10; break; // 人人平等
+            case 1071101: _reduction += 99; break; // 护盾 of 鼠鼠, against monsters
+            case 5006001:
             case 10261101: AddLayers(ref _reduction, layers, 2); break; // 逆鳞
+            case 1261101: // 湖沼之王
             case 10531201: // 灰烬
             case 10551101: AddLayers(ref _reduction, layers, 1); break;
+            case 1101101: // The passive skill of 110 has no text of its own (STRSkill 110110)
+            case 1140101: // 宿命回响
+            case 1140102: // 虚弱印记
+            case 2000801: _amplification += 1; break; // 狂暴
+            case 3200501: // The next hit, without a name
+            case 4000401: // 霉运
+            case 10671302: _amplification += 2; break; // 真凶
             case 10141101: AddLayers(ref _amplification, layers, 1); break;
+            case 1291202: if (bySykes) AddLayers(ref _amplification, layers, 1); break; // 渊蚀印记
         }
     }
 
@@ -86,7 +118,7 @@ internal struct MonsterHitRules
         KillProbabilityMath.Distribution defenseDie = null, int more = 0)
     {
         if (_immune || _capOne && hp > 1) return new KillProbabilityMath.Result(0);
-        if (_unresolved || (_reduction != 0 && _amplification != 0)) return null;
+        if (_unresolved) return null;
         if (EntryAttack > 0)
         {
             if (maxAtk > int.MaxValue - EntryAttack) return null;
@@ -94,13 +126,8 @@ internal struct MonsterHitRules
             maxAtk += EntryAttack;
             if (attack != null) attack = new KillProbabilityMath.Distribution(minAtk, attack.Weights);
         }
+        // They come after the least damage of 1, so that they can count on the side of the HP.
         long threshold = (long)hp + _reduction - _amplification;
-        // Above the damage floor, moving a flat modifier to the HP side is
-        // equivalent for every die outcome. Near the floor compare the possible
-        // orders (clamp before or after stacks). Do not publish a disputed %.
-        if ((_reduction > 0 && hp <= 1L + mark) ||
-            (_amplification > 0 && hp > 1L + mark && threshold <= 1L + mark))
-            return null;
         if (Dodge != 0) return Dodged(minAtk, maxAtk, threshold - mark, attack, point, estimated, attackDie, more);
         if (threshold <= 0) return new KillProbabilityMath.Result(1);
         if (threshold > int.MaxValue) return null;
@@ -121,24 +148,28 @@ internal struct MonsterHitRules
     {
         least = most = 0;
         if (_immune) return true;
-        if (_unresolved || _reduction != 0 || _amplification != 0) return false;
+        if (_unresolved) return false;
         long weakest = KillProbabilityMath.Raised(minAtk + EntryAttack + MonsterDice.Least(attackDie), more);
         long strongest = KillProbabilityMath.Raised(maxAtk + EntryAttack + MonsterDice.Most(attackDie), more);
         if (Dodge == 0)
         {
-            least = System.Math.Max(1, weakest - maxDef - EntryDefense - MonsterDice.Most(defenseDie)) + mark;
-            most = System.Math.Max(1, strongest - minDef - EntryDefense - MonsterDice.Least(defenseDie)) + mark;
+            least = Taken(System.Math.Max(1, weakest - maxDef - EntryDefense - MonsterDice.Most(defenseDie)) + mark);
+            most = Taken(System.Math.Max(1, strongest - minDef - EntryDefense - MonsterDice.Least(defenseDie)) + mark);
         }
         else
         {
             // Nothing, or all of it. With some dice it is only one of the two.
-            if (Dodge == AnyPoint ? MonsterDice.Most(attackDie) > 0 : Dodge < 6 && MonsterDice.Most(attackDie) >= Dodge) most = strongest + mark;
-            if (Dodge < 6 && MonsterDice.Least(attackDie) >= Dodge) least = weakest + mark;
+            if (Dodge == AnyPoint ? MonsterDice.Most(attackDie) > 0 : Dodge < 6 && MonsterDice.Most(attackDie) >= Dodge) most = Taken(strongest + mark);
+            if (Dodge < 6 && MonsterDice.Least(attackDie) >= Dodge) least = Taken(weakest + mark);
         }
-        if (!_capOne) return true;
-        least = System.Math.Min(least, 1);
-        most = System.Math.Min(most, 1);
         return true;
+    }
+
+    // What is left of a hit that gets through.
+    private long Taken(long hit)
+    {
+        long left = System.Math.Max(0, hit - _reduction + _amplification);
+        return _capOne ? System.Math.Min(left, 1) : left;
     }
 
     // It takes all of the attack or nothing (STRMessage 10010103): no defense counts, and there

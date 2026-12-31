@@ -430,7 +430,13 @@ internal static class AttackAdviceTests
         var both = new MonsterHitRules();
         both.Observe(10551101, 1);
         both.Observe(10141101, 1);
-        Check(AttackAdviceMath.Build(both, KillProbabilityMath.Fixed(20), KillProbabilityMath.Fixed(5), 12, 0, null, 0, Hand(Large), 5) == null, "nobody can say how likely it is");
+        // One less and one more: as if there were neither.
+        AttackAdvicePlan even = AttackAdviceMath.Build(both, KillProbabilityMath.Fixed(14), KillProbabilityMath.Fixed(5), 12, 0, null, 0, Hand(Large), 5);
+        AttackAdvicePlan plain = AttackAdviceMath.Build(default, KillProbabilityMath.Fixed(14), KillProbabilityMath.Fixed(5), 12, 0, null, 0, Hand(Large), 5);
+        Check(even.Knock > 0 && even.Knock < 1 && even.Knock == plain.Knock && even.With == plain.With && even.Cards.Count == plain.Cards.Count, "both count");
+        var broken = new MonsterHitRules();
+        broken.Observe(10551101, -1);
+        Check(AttackAdviceMath.Build(broken, KillProbabilityMath.Fixed(20), KillProbabilityMath.Fixed(5), 12, 0, null, 0, Hand(Large), 5) == null, "nobody can say how likely it is");
         foreach (int buff in new[] { 20000, 20002 })
         {
             var spared = new MonsterHitRules();

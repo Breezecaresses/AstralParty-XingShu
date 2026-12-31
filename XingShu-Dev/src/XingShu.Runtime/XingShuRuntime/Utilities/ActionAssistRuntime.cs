@@ -571,6 +571,40 @@ namespace XingShuRuntime.Utilities
             return -1;
         }
 
+        // What each kind of summon is does not change, so it is looked up once.
+        private static readonly Dictionary<int, bool> SummonHazards = new Dictionary<int, bool>();
+
+        // The tiles with a trap or an obstacle on them. The route bar uses it too.
+        internal static void CollectHazardTiles(BattleLogic battle, HashSet<int> tiles)
+        {
+            try
+            {
+                var summons = battle?.summon?._landSummonDict;
+                if (summons == null || summons.Count == 0) return;
+                foreach (var kv in summons)
+                {
+                    var lbd = kv.Value;
+                    if (lbd == null || lbd.LandId < 0 || !lbd.FinishSummon && (lbd.buffData == null || lbd.buffData.KeepRound == 0)) continue;
+                    if (IsHazard(lbd.buffData)) tiles.Add(lbd.LandId);
+                }
+            }
+            catch { }
+        }
+
+        private static bool IsHazard(party.model.Buff buff)
+        {
+            var source = buff?.Source;
+            if (source == null || source.S != party.model.buff_source.Types.source.Summon) return true;
+            int id = source.Id;
+            if (SummonHazards.TryGetValue(id, out bool known)) return known;
+            SummonInfoConfigure info = null;
+            try { StaticConfigure.Summon.InfoDict.TryGetValue(id, out info); } catch { }
+            bool hazard = MoveAssistMath.IsHazard(id, info != null ? (int)info.SummonType : -1);
+            // The tables may not be there yet. Ask again then.
+            if (info != null) SummonHazards[id] = hazard;
+            return hazard;
+        }
+
         private MoveAssistPlan ComputeCurrentPlan(int maxPoint)
         {
             var battle = SimpleSingletonProvider<GameLogicManager>.inst.battle;
@@ -666,22 +700,7 @@ namespace XingShuRuntime.Utilities
                 }
             }
 
-            try
-            {
-                var summonDict = battle.summon?._landSummonDict;
-                if (summonDict != null && summonDict.Count > 0)
-                {
-                    foreach (var kv in summonDict)
-                    {
-                        var lbd = kv.Value;
-                        if (lbd != null && lbd.LandId >= 0 && (lbd.FinishSummon || (lbd.buffData != null && lbd.buffData.KeepRound != 0)))
-                        {
-                            hazardTiles.Add(lbd.LandId);
-                        }
-                    }
-                }
-            }
-            catch { }
+            CollectHazardTiles(battle, hazardTiles);
 
             // Remote dice (selectType == 0: "作为下次移动的最终点数") and skill fixed-point dice (selectType == 1)
             // set the exact final step count and do NOT add ExtraMovePoint.

@@ -704,6 +704,7 @@ namespace XingShuRuntime.Targeting
                         if (bid == BuffIdProblemStudent) cp.IsProblemStudent = true;
                         if (bid == BuffIdPairMark) cp.IsPairMarked = true;
                         if (UntargetableBuffIds.Contains(bid)) cp.IsUntargetable = true;
+                        if (MonsterTargetMath.PassedInPeace(bid)) cp.IsPassedInPeace = true;
                     }
                 }
                 liveHeroes.Add(cp);

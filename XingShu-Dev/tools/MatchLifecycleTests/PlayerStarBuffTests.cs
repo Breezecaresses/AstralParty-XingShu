@@ -33,23 +33,10 @@ internal static class PlayerStarBuffTests
         Check(PlayerCombatStatusPolicy.FormatMoveSpeedToken(-1, 4) == "移速[color=#FF8DA1]-1[/color][color=#82D8FF]+4[/color]", "permanent -1 + temp +4 keeps both colors");
         Check(PlayerCombatStatusPolicy.FormatMoveSpeedToken(2, 3) == "移速[color=#7CFF9B]+2[/color][color=#82D8FF]+3[/color]", "permanent +2 + temp +3 keeps both colors");
 
-        // 1b. Temp move-speed buff extraction & breakdown anti-double-counting
-        int mvDelta;
-        Check(PlayerCombatStatusPolicy.TryExtractBuffTempMoveDelta(3020101, 4, 1, "感情过量摄入", "获得等量的移动速度", 0, 0, 4, out mvDelta) && mvDelta == 4, "extracts Sugar skill +4 temp speed");
-        Check(PlayerCombatStatusPolicy.TryExtractBuffTempMoveDelta(21026, 0, 1, "疾行", "移动速度[color=#94FF46]+3[/color]，持续1回合", 0, 0, 0, out mvDelta) && mvDelta == 3, "extracts 疾行 +3 from colored desc");
-        Check(PlayerCombatStatusPolicy.TryExtractBuffTempMoveDelta(501, 3, 2, "极速", "每层使自身移动速度+1", 0, 0, 0, out mvDelta) && mvDelta == 3, "extracts per-stack move speed +3");
-        Check(!PlayerCombatStatusPolicy.TryExtractBuffTempMoveDelta(9901, 2, 1, "加急加快", "移动时投掷2枚骰子，生效一次", 0, 0, 0, out mvDelta), "does NOT mistake extra dice buff for +move");
-        Check(!PlayerCombatStatusPolicy.TryExtractBuffTempMoveDelta(9902, 0, 0, "星级天赋", "达到3星时攻击力+1、移动速度+2", 0, 0, 0, out mvDelta), "does NOT extract star-upgrade passive desc");
-
-        int permNet, tempNet;
-        PlayerCombatStatusPolicy.ResolveMoveSpeedBreakdown(0, 1, true, 0, 0, 0, 4, 0, out permNet, out tempNet);
-        Check(permNet == -1 && tempNet == 4, "syncs +4 immediately before server AddMove updates");
-        PlayerCombatStatusPolicy.ResolveMoveSpeedBreakdown(4, 1, true, 0, 0, 0, 4, 0, out permNet, out tempNet);
-        Check(permNet == -1 && tempNet == 4, "does NOT double-count once server AddMove syncs +4");
-        PlayerCombatStatusPolicy.ResolveMoveSpeedBreakdown(2, 0, true, 0, 0, 0, 3, 2, out permNet, out tempNet);
-        Check(permNet == 2 && tempNet == 3, "preserves 3-star +2 baseline + skill +3 before server sync");
-        PlayerCombatStatusPolicy.ResolveMoveSpeedBreakdown(5, 0, true, 0, 0, 0, 3, 2, out permNet, out tempNet);
-        Check(permNet == 2 && tempNet == 3, "preserves 3-star +2 baseline + skill +3 after server sync");
+        // 1b. The server counts every state in. Another source that goes away must not look like one not counted yet.
+        Check(PlayerCombatStatusPolicy.ResolveExtraMoveSpeed(2, 0, true, 5, 0, 0) == 2, "a state that is there is not added again");
+        Check(PlayerCombatStatusPolicy.ResolveExtraMoveSpeed(0, 0, false, -1, 0, 0) == -1, "fewer steps are shown after reconnecting, too");
+        Check(PlayerCombatStatusPolicy.ResolveExtraMoveSpeed(0, 0, false, 5, 0, 0, 3) == 8, "after reconnecting the stars are added as well");
 
         // 1c. Final ATK/DEF single-value display + PVE star-upgrade base move speed
         string adBuffed = PlayerCombatStatusPolicy.FormatAtkDefTokens(1, 10, 0, 2);
@@ -61,10 +48,8 @@ internal static class PlayerStarBuffTests
         Check(PlayerCombatStatusPolicy.TryParsePveStarMoveBonus("达到1星时攻击力+1、移动速度+1", 3, out reqStar, out pveMv) && reqStar == 1 && pveMv == 1, "parses Molly Lv1 1-star +1 move");
         Check(PlayerCombatStatusPolicy.TryParsePveStarMoveBonus("达到3星时攻击力+1、移动速度+2", 3, out reqStar, out pveMv) && reqStar == 3 && pveMv == 2, "parses Molly Lv4 3-star +2 move");
         Check(!PlayerCombatStatusPolicy.TryParsePveStarMoveBonus("达到3星时攻击力+1、移动速度+2", 2, out reqStar, out pveMv), "skips 3-star move bonus when hero is only 2 stars");
-        PlayerCombatStatusPolicy.ResolveMoveSpeedBreakdown(2, 0, true, 0, 0, 0, 0, 2, 3, out permNet, out tempNet);
-        Check(permNet == 5 && tempNet == 0 && PlayerCombatStatusPolicy.FormatMoveSpeedToken(permNet, tempNet) == "[color=#7CFF9B]移速+5[/color]", "combines Molly 3-star +3 with +2 chip into 移速+5");
-        PlayerCombatStatusPolicy.ResolveMoveSpeedBreakdown(2, 0, true, 0, 0, 0, 4, 2, 3, out permNet, out tempNet);
-        Check(permNet == 5 && tempNet == 4, "combines PVE star +3, chip +2, and +4 temp skill buff");
+        Check(PlayerCombatStatusPolicy.ResolveExtraMoveSpeed(2, 0, true, 0, 0, 0, 3) == 5, "combines Molly 3-star +3 with +2 chip into +5");
+        Check(PlayerCombatStatusPolicy.ResolveExtraMoveSpeed(6, 1, true, 0, 0, 0, 3) == 8, "combines PVE star +3 with what the server says");
 
         // 2. Buff classification tests
         Check(PlayerStarBuffPolicy.ClassifyBuff(21026, 1, false, false, "疾行", "移动速度+3") == StarBuffCategory.Move, "疾行 classified as Move");
@@ -75,6 +60,13 @@ internal static class PlayerStarBuffTests
         Check(PlayerStarBuffPolicy.ClassifyBuff(5001, 4, false, false, "狂暴", "攻击力+2") == StarBuffCategory.Combat, "Battle buff classified as Combat");
         Check(PlayerStarBuffPolicy.ClassifyBuff(6001, 5, false, false, "购物狂", "商店折扣") == StarBuffCategory.Event, "Event buff classified as Event");
         Check(PlayerStarBuffPolicy.ClassifyBuff(7001, 1, false, false, "神秘印章", "未知效果") == StarBuffCategory.Other, "unknown normal buff classified as Other");
+        Check(PlayerStarBuffPolicy.ClassifyBuff(2100501, 1, false, false, "岿然不动", "防御力+6") == StarBuffCategory.Combat, "state of a card is not one of a hero");
+        Check(PlayerStarBuffPolicy.ClassifyBuff(3020201, 5, false, false, "红温", "攻击力+5") == StarBuffCategory.Combat, "an event that makes stronger");
+        Check(PlayerStarBuffPolicy.ClassifyBuff(3020801, 5, false, false, "金钱炸弹", "") == StarBuffCategory.Event, "an event with the number of a hero");
+        Check(PlayerStarBuffPolicy.ClassifyBuff(3000601, 5, false, false, "致命病毒", "自身回合开始时，受到1点伤害") == StarBuffCategory.Debuff, "virus is bad");
+        Check(PlayerStarBuffPolicy.ClassifyBuff(4000401, 1, false, false, "霉运", "下次受到伤害+2") == StarBuffCategory.Debuff, "bad luck is bad");
+        Check(PlayerStarBuffPolicy.ClassifyBuff(5003701, 1, false, false, "诅咒之剑计数", "诅咒之剑-击倒数量") == StarBuffCategory.Other, "a counter is no curse");
+        Check(PlayerStarBuffPolicy.ClassifyBuff(1251201, 1, false, false, "精密技巧", "每层使自身攻击力+2") == StarBuffCategory.Hero, "state of a hero");
 
         // 3. Filter & tri-state override tests
         var dis = new HashSet<int> { 5001 };

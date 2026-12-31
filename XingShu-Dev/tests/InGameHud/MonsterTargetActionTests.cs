@@ -174,12 +174,69 @@ internal static class MonsterTargetActionTests
         Check(!MonsterTargetMath.TurnsFreely(Street(1002, near, marked)), "only the duck does");
     }
 
+    // "No fight when others come past": it walks on, but the forks still lead to that player.
+    private static void Floating()
+    {
+        foreach (int buff in new[] {3050101, 20003})
+            Check(MonsterTargetMath.PassedInPeace(buff), "left alone in passing: " + buff);
+        foreach (int buff in new[] {20000, 20001, 1030101, 1270202, 3050102})
+            Check(!MonsterTargetMath.PassedInPeace(buff), "another rule: " + buff);
+
+        CandidatePlayer floating = Player(1, 6);
+        floating.IsPassedInPeace = true;
+        var preview = MonsterTargetPreview.Calculate(Street(1002, floating, Player(2, 7)), new[] {6}, 10);
+        Check(preview.Candidates.Count == 1 && preview.Candidates[0].TargetPlayerId == 2 && preview.Arrivals.Count == 1,
+            "past the first and on to the second");
+        preview = MonsterTargetPreview.Calculate(Street(1002, floating), new[] {6}, 10);
+        Check(preview.IsValid && preview.Candidates.Count == 0 && preview.Arrivals.Count == 0, "nobody to fight");
+        foreach (int hero in new[] {1001, 1008, 1040, 1070})
+        {
+            preview = MonsterTargetPreview.Calculate(Street(hero, floating), new[] {6}, 3);
+            Check(preview.Candidates.Count == 1 && preview.Arrivals.Count == 1, "what it does in passing is no fight: " + hero);
+        }
+
+        // One fork, two steps away, with a player on either side of it.
+        foreach (int budget in new[] {3, 10})
+        {
+            CandidatePlayer near = Player(1, 5), far = Player(2, 9);
+            var before = MonsterTargetPreview.Calculate(Fork(near, far), new[] {1}, budget);
+            near.IsPassedInPeace = true;
+            var after = MonsterTargetPreview.Calculate(Fork(near, far), new[] {1}, budget);
+            Check(before.ForkDecisions.Count == 1 && after.ForkDecisions.Count == 1 &&
+                before.ForkDecisions[0].ChosenExitNodeId == 3 && after.ForkDecisions[0].ChosenExitNodeId == 3 &&
+                after.ForkDecisions[0].TargetPlayerId == 1, "the fork is the same as before");
+            Check(before.SteeringCandidates.Count == after.SteeringCandidates.Count &&
+                after.SteeringCandidates.Count == (budget == 3 ? 1 : 0), "it still makes for them from afar");
+            Check(before.Candidates.Count == (budget == 3 ? 0 : 1) && after.Candidates.Count == 0, "and does not fight there");
+        }
+    }
+
+    private static TargetPredictionInput Fork(params CandidatePlayer[] players)
+    {
+        var input = Board(players);
+        input.GraphEdges = new Dictionary<int, List<int>>
+        {
+            {0, new List<int> {1}}, {1, new List<int> {0, 2}}, {2, new List<int> {1, 3, 6}},
+            {3, new List<int> {2, 4}}, {4, new List<int> {3, 5}}, {5, new List<int> {4}},
+            {6, new List<int> {2, 7}}, {7, new List<int> {6, 8}}, {8, new List<int> {7, 9}}, {9, new List<int> {8}}
+        };
+        return input;
+    }
+
     private static void Rules()
     {
         Check(MonsterTargetPreview.Budget(1002, -1) == 10 && MonsterTargetPreview.Budget(1002, 2) == 2 &&
             MonsterTargetPreview.Budget(1002, 0) == 0 && MonsterTargetPreview.Budget(1002, 12) == 12, "roll overrides preview");
         Check(MonsterTargetPreview.Budget(1008, -1) == 3 && MonsterTargetPreview.Budget(1040, -1) == 4 &&
             MonsterTargetPreview.Budget(1061, -1) == 6 && MonsterTargetPreview.Budget(1059, -1) == 0, "special ranges");
+        Check(MonsterTargetPreview.Budget(1002, -1, true, 2) == 12 && MonsterTargetPreview.Budget(1002, -1, true, -3) == 7 &&
+            MonsterTargetPreview.Budget(1002, -1, true, -10) == 1 && MonsterTargetPreview.Budget(1002, -1, true, 99) == 24,
+            "its speed counts before the throw");
+        Check(MonsterTargetPreview.Budget(1002, 4, true, 2) == 4 && MonsterTargetPreview.Budget(1002, 0, true, 2) == 0,
+            "the throw has it in already");
+        foreach (int hero in new[] {1008, 1040, 1059, 1061})
+            Check(MonsterTargetPreview.Budget(hero, -1, true, 2) == MonsterTargetPreview.FixedSteps(hero, true), "always as far: " + hero);
+        Check(MonsterTargetPreview.FixedSteps(1002, true) == -1, "throws the die");
         foreach (int hero in new[] {1001, 1008, 1040, 1070})
             Check(MonsterTargetPreview.PassesPlayers(hero) && !MonsterTargetPreview.Challenges(hero, true, true),
                 "pass-by effect has no challenge reticle");
@@ -227,6 +284,7 @@ internal static class MonsterTargetActionTests
         Paths();
         Routes();
         Rules();
+        Floating();
         Console.WriteLine("MonsterTargetActionTests passed");
     }
 }

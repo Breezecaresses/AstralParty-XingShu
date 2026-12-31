@@ -856,6 +856,25 @@ namespace XingShuRuntime.Targeting
             return all;
         }
 
+        // "No fight when others come past" (STRBuff). Not the same as being out of reach: nothing says
+        // that a monster stops going after them.
+        internal static bool PassedInPeace(int buffId)
+        {
+            switch (buffId)
+            {
+                case 3050101: // 飘浮
+                case 20003:   // 交战回避
+                    return true;
+                default: return false;
+            }
+        }
+
+        // The same list when there is nobody to leave out.
+        internal static List<CandidatePlayer> WithoutPassedInPeace(List<CandidatePlayer> players)
+        {
+            return players.Exists(p => p.IsPassedInPeace) ? players.FindAll(p => !p.IsPassedInPeace) : players;
+        }
+
         /// <summary>
         /// Standard undirected BFS from <paramref name="startNode"/> recording shortest distance and
         /// every first-step neighbor of <paramref name="startNode"/> that achieves that shortest distance.

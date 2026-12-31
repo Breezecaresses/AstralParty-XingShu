@@ -342,6 +342,29 @@ class HitRuleTests(unittest.TestCase):
         self.assertIn("PairDebuff = 10470101", HIT)
         self.assertIn("_capOne && hp > 1", HIT)
 
+    def test_states_are_known_by_their_number(self):
+        hint = read("Utilities/DefensePointHint.cs")
+        # Names differ between languages, and what is called poison is not always the poison.
+        self.assertNotIn("GetBuffName", hint)
+        self.assertNotIn("IndexOf(", hint)
+        # One table for both: what is said about defending, and how likely a knock-out is.
+        self.assertIn("MonsterKillProbability.ReadMonsterRules(attacker, defender, true)", hint)
+        self.assertNotRegex(hint, r"case \d{5,}:")
+        self.assertIn("ctx.ObservePoison(b.BuffId)", hint)
+        self.assertIn("DefensePointMath.AirbagReady(defender.GetRelicIds(), defender.Property.EnergyNum?.property?.Value ?? 0)", hint)
+        rules = KILL.split("MonsterHitRules ReadMonsterRules(", 1)[1].split("private static void ReadEntry(", 1)[0]
+        self.assertIn("if (IsPveAttack(attacker, defender)) ReadEntry(", rules)
+        self.assertIn("rules.Observe(buff.BuffId, buff.Progress, bySykes)", rules)
+        self.assertIn("rules.OnMark()", rules)
+
+    def test_layers_come_from_the_properties(self):
+        insight = read("Utilities/MegathSkillDamageHint.cs")
+        self.assertIn("starlightStacks = ReadLayers(self.Property?.SalaryCount)", insight)
+        self.assertIn("energyStacks = ReadLayers(self.Property?.EnergyNum)", insight)
+        self.assertNotIn("电流", insight)
+        # No layers are none.
+        self.assertNotIn("Math.Max(1, b.Progress)", insight)
+
 
 if __name__ == "__main__":
     unittest.main()

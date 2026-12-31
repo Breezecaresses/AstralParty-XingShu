@@ -229,12 +229,13 @@ internal sealed class DefensePointHint : MonoBehaviour
         bool dodgeAvailable = choosing
             ? ResolveDodgeAvailable(window, view)
             : attacker.buffContainer == null || !attacker.buffContainer.Contain(CombatDetailHudPolicy.BuffFrenzy);
-        DefenseHazardContext hazard = ReadDefenseHazards(defender);
+        DefenseHazardContext hazard = ReadDefenseHazards(attacker, defender);
         bool strikes = ReadDodgeCard(defender, fight.defenderInfo, out int dodgeMore);
 
         long key = Mix(Mix(Mix(Mix(fight.battleId, picking ? 1L : 2L), point), hp), bonus);
         key = Mix(Mix(Mix(key, residueCost), dodgeAvailable ? 1L : 0L), hazard.HasCounterPoison ? 1L : 0L);
-        key = Mix(Mix(key, hazard.PendingPoisonDamage), hazard.FlatDamageReduction);
+        key = Mix(Mix(Mix(key, hazard.PendingPoisonDamage), hazard.FlatDamageReduction), hazard.FlatDamageIncrease);
+        key = Mix(key, (hazard.Immune ? 1L : 0L) + (hazard.CapOne ? 2L : 0L) + (hazard.Airbag ? 4L : 0L));
         if (!HasChanged(MixTable(key, fight), fight, attacker, defender, out var atkDist, out var defDist)) return _advice;
 
         DefenseAdvicePlan plan = DefensePointMath.BuildAdvicePlan(
@@ -389,6 +390,8 @@ internal sealed class DefensePointHint : MonoBehaviour
             MissLeast = plan.DodgeFailLossMin,
             MissMost = plan.DodgeFailLossMax,
             Health = plan.HealthAfterPoison,
+            Airbag = plan.AirbagDefends,
+            MissAirbag = plan.AirbagDodges,
             Strikes = strikes,
             TooDear = plan.HasUnaffordableCards && !plan.HasPlayableCards,
             HasCards = plan.HasPlayableCards,
@@ -424,7 +427,7 @@ internal sealed class DefensePointHint : MonoBehaviour
     private static bool IsSame(FightAdvice a, FightAdvice b)
     {
         if (a.Attacking != b.Attacking || a.Rival != b.Rival || a.Knock != b.Knock || a.Best != b.Best || a.Choosing != b.Choosing || a.Picking != b.Picking || a.CanDodge != b.CanDodge || a.DodgeBetter != b.DodgeBetter ||
-            a.Poisoned != b.Poisoned || a.Strikes != b.Strikes || a.TooDear != b.TooDear || a.HasCards != b.HasCards ||
+            a.Airbag != b.Airbag || a.MissAirbag != b.MissAirbag || a.Poisoned != b.Poisoned || a.Strikes != b.Strikes || a.TooDear != b.TooDear || a.HasCards != b.HasCards ||
             a.Survive != b.Survive || a.After != b.After || a.Escape != b.Escape || a.Health != b.Health ||
             a.Least != b.Least || a.Most != b.Most || a.MissLeast != b.MissLeast || a.MissMost != b.MissMost ||
             a.Play.Count != b.Play.Count) return false;
@@ -467,30 +470,23 @@ internal sealed class DefensePointHint : MonoBehaviour
         return point < 1 || point > 6 ? 0 : point;
     }
 
-    private static DefenseHazardContext ReadDefenseHazards(BattlePlayerData defender)
+    private static DefenseHazardContext ReadDefenseHazards(BattlePlayerData attacker, BattlePlayerData defender)
     {
-        var ctx = default(DefenseHazardContext);
-        var dict = defender?.buffContainer?._buffDict;
-        if (dict == null || dict.Count == 0) return ctx;
+        // The same rules as for the odds of a knock-out, so that both always say the same.
+        MonsterHitRules rules = MonsterKillProbability.ReadMonsterRules(attacker, defender, true);
+        var ctx = new DefenseHazardContext
+        {
+            FlatDamageReduction = rules.Less,
+            FlatDamageIncrease = rules.More,
+            CapOne = rules.CapOne,
+            Immune = rules.Immune,
+            Airbag = DefensePointMath.AirbagReady(defender.GetRelicIds(), defender.Property.EnergyNum?.property?.Value ?? 0),
+        };
+        var dict = defender.buffContainer?._buffDict;
+        if (dict == null) return ctx;
         foreach (var b in dict.Values)
         {
-            if (b == null || b.BuffId <= 0) continue;
-            string name = XingShuRuntime.MatchPort.GameTextResolver.GetBuffName(b.BuffId);
-            if (string.IsNullOrEmpty(name)) continue;
-            if (name.IndexOf("以毒攻毒", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                ctx.HasCounterPoison = true;
-            }
-            else if (name.IndexOf("赤红之毒", StringComparison.OrdinalIgnoreCase) >= 0
-                || name.IndexOf("食品", StringComparison.OrdinalIgnoreCase) >= 0
-                || name.IndexOf("中毒", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                ctx.PendingPoisonDamage += 1;
-            }
-            else if (name.IndexOf("小蛇", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                ctx.FlatDamageReduction += Math.Max(1, b.Progress) * 2;
-            }
+            if (b != null) ctx.ObservePoison(b.BuffId);
         }
         return ctx;
     }

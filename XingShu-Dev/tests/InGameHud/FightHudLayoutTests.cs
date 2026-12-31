@@ -115,6 +115,8 @@ internal static class FightHudLayoutTests
         a.Least = a.Most = 1;
         a.MissMost = 6;
         Check(FightWords.Defending(a) == "掉 1 血" && FightWords.Dodging(a) == "失手掉 6 血", "one number");
+        a.Airbag = a.MissAirbag = true;
+        Check(FightWords.Defending(a) == "气囊可挡" && FightWords.Dodging(a) == "失手有气囊", "the airbag catches what would be too much");
         a.Health = 6;
         Check(FightWords.Dodging(a) == "失手会倒", "a dodge that fails is the end");
         a.Escape = 100;
