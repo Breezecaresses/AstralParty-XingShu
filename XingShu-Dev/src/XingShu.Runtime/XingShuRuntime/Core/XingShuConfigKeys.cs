@@ -988,7 +988,10 @@ internal static class XingShuConfigKeys
 	internal const bool ActionAssistAutoSkipShopDefault = false;
 	internal const string ActionAssistAutoSkipMonster = "XINGSHU_ACTION_ASSIST_AUTO_SKIP_MONSTER";
 	internal const bool ActionAssistAutoSkipMonsterDefault = false;
-	// The two above used to have a key each, and many had turned them on by accident. Whether they have been turned off once since.
+	// Whether these two ask first when they would cost the player something.
+	internal const string ActionAssistSkipAsksFirst = "XINGSHU_ACTION_ASSIST_SKIP_ASKS_FIRST";
+	internal const bool ActionAssistSkipAsksFirstDefault = true;
+	// They used to have a key each, and many had turned them on by accident. Whether they have been turned off once since.
 	internal const string ActionAssistSkipAskedAgain = "XINGSHU_ACTION_ASSIST_SKIP_ASKED_AGAIN";
 	// Leaving a shop in which nothing can be bought: cards, chips, candy, plants, in the order of ShopKind.
 	internal static readonly string[] ActionAssistSkipPoor =

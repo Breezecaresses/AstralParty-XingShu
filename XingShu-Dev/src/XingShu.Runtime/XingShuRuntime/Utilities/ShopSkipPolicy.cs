@@ -13,6 +13,8 @@ internal sealed class ShopOffer
     internal bool Remote;
     // Something has been bought or given away on this visit already.
     internal bool Used;
+    // A card has been bought on this visit.
+    internal bool Bought;
     // What it takes to give coins to a teammate here. Below zero: not possible, or done already.
     internal int GiftFrom = -1;
     // Of everything that is still to be had.
