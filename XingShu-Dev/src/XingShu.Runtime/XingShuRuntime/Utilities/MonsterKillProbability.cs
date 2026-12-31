@@ -915,13 +915,9 @@ public sealed class MonsterKillProbability : MonoBehaviour
 			{
 				note += "；星币锤30%非整数，服务端取整未确认，按向下取整假设";
 			}
-			if (entry.OrderEstimated)
+			if (entry.EagleScope)
 			{
-				note += "；双瞄具触发顺序未知，两种先后各50%假设，非服务器权重（中间攻击值权重为0）";
-			}
-			else if (entry.EagleScope)
-			{
-				note += "（先施加1层，再按标记层数×2）";
+				note += (entry.OrdinaryScope ? "（两把瞄具先后各施加1层，再按标记层数×2）" : "（先施加1层，再按标记层数×2）");
 			}
 		}
 		string text3 = "估";

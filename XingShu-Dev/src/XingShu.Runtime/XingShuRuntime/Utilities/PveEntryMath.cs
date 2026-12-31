@@ -39,8 +39,6 @@ public static class PveEntryMath
 
 		public bool EagleScope;
 
-		public bool OrderEstimated;
-
 		public bool TurnForecast;
 
 		public bool Hammer;
@@ -49,17 +47,7 @@ public static class PveEntryMath
 
 		public bool HammerRoundingEstimated;
 
-		public bool IsEstimated
-		{
-			get
-			{
-				if (!OrderEstimated && !TurnForecast)
-				{
-					return HammerRoundingEstimated;
-				}
-				return true;
-			}
-		}
+		public bool IsEstimated => TurnForecast || HammerRoundingEstimated;
 	}
 
 	public static bool ShouldForecastTurn(long attackerId, long currentPlayerId)
@@ -136,21 +124,15 @@ public static class PveEntryMath
 		projection.EagleScope = flag4;
 		projection.MarkAfter = (long)projection.MarkBefore + (long)(flag3 ? 1 : 0) + (flag4 ? 1 : 0);
 		projection.DamageBonus = ((projection.MarkAfter > 0) ? 1 : 0);
-		long num2 = (flag4 ? (2 * ((long)projection.MarkBefore + 1L)) : 0);
+		// The ordinary scope always goes first (its effect has priority 70, that of the eagle scope 110), no matter which was picked first.
+		// So the eagle scope counts both marks.
+		long num2 = (flag4 ? (2 * projection.MarkAfter) : 0);
 		int num3;
 		checked
 		{
 			num3 = (int)(unchecked((long)panelAttack) + unchecked((long)projection.FixedKnifeBonus) + projection.KnifeBonus + projection.HammerBonus + num2);
 		}
-		projection.OrderEstimated = flag3 && flag4;
-		if (projection.OrderEstimated)
-		{
-			projection.Attack = new KillProbabilityMath.Distribution(num3, new double[3] { 0.5, 0.0, 0.5 });
-		}
-		else
-		{
-			projection.Attack = KillProbabilityMath.Fixed(num3);
-		}
+		projection.Attack = KillProbabilityMath.Fixed(num3);
 		return projection;
 	}
 }

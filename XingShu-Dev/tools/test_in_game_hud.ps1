@@ -31,6 +31,7 @@ $taskTests = [ordered]@{
     'InGameHud/MonsterBadgeModelTests' = 'Engine/MonsterBadgeModel', 'Utilities/MonsterCooldownLedger'
     'InGameHud/MonsterBadgeColumnTests' = 'Engine/MonsterBadgeModel'
     'InGameHud/MonsterHitRulesTests' = 'Utilities/MonsterHitRules', 'Utilities/MonsterDice', 'Utilities/KillProbabilityMath'
+    'InGameHud/PveEntryMathTests' = 'Utilities/PveEntryMath', 'Utilities/KillProbabilityMath'
     'InGameHud/AttackAdviceTests' = 'Utilities/AttackAdviceMath', 'Utilities/DefensePointMath', 'Utilities/MonsterHitRules', 'Utilities/MonsterDice', 'Utilities/KillProbabilityMath'
     '../tools/MatchLifecycleTests/DefensePointMathTests' = 'Utilities/DefensePointMath', 'Utilities/KillProbabilityMath'
     '../tools/MatchLifecycleTests/BattleCardPointsMathTests' = 'Utilities/BattleCardPointsMath', 'Utilities/KillProbabilityMath', 'Utilities/FightHudFacts', 'Utilities/CombatDetailHudPolicy', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
