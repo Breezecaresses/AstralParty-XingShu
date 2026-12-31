@@ -1,0 +1,37 @@
+/* The little New Year scene in the empty middle of the launch bar. It stands on the bottom edge
+   and never makes the bar taller. */
+.xs-dock-scene {
+  display: block;
+  flex: 0 0 auto;
+  align-self: flex-end;
+  margin: -16px 12px;
+  margin-left: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  line-height: 0;
+  animation: xs-scene-in var(--xs-slow) var(--xs-ease);
+}
+
+.xs-dock-scene > canvas {
+  image-rendering: pixelated;
+}
+
+@keyframes xs-scene-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The words need the room more: always in a small window, and in a middling one when there is much to say. */
+@media (max-width: 1100px) {
+  .xs-dock-status:has(.is-long) ~ .xs-dock-scene {
+    display: none;
+  }
+}
+
+@media (max-width: 1000px) {
+  .xs-dock-scene {
+    display: none;
+  }
+}

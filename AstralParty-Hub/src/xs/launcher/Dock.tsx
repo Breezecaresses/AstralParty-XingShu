@@ -1,11 +1,15 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useLaunch } from './launchController';
 import { LaunchWords, useLaunchKey } from './LaunchKey';
 import { useLaunchNotes } from './launchNotes';
 import { applyingText, CORE_KEY, useMods } from './modsController';
 import { notForNow, pausedEffect, skippedRunning } from './pluginIssue';
+import { useDockFigures } from './scenes/dockFigures';
+import { seasonOf } from './scenes/season';
 import { forwardWheel } from './trail';
+
+const DockScene = lazy(() => import('./scenes/DockScene'));
 
 /** 启动进度画成几格，一格是百分之五。 */
 const STEPS = 20;
@@ -41,6 +45,7 @@ function useFinish(busy: boolean, started: boolean): boolean {
  * 按钮从打开那一刻起就能点：还在检查、还在读清单、还在切开关时点了也算，做完就启动（见 modsController 的 startGame）。
  * 启动时中间排一行小方格，走到哪一步就亮到哪一格，和战绩那一排是同一种读法。
  * 游戏开着的时候没有什么可启动的，按钮换成“收进托盘”。
+ * 过年期间，不启动的时候中间有个像素小场景，设置里可以关。
  */
 export function Dock() {
   const launch = useLaunch();
@@ -51,6 +56,8 @@ export function Dock() {
   const onHome = useLocation().pathname === '/dashboard';
   const state = useLaunchKey();
   const { running, queued, going, pickFolder, checkFailed, locked, press } = state;
+  const [figures] = useDockFigures();
+  const [festive] = useState(() => seasonOf(new Date()) !== undefined);
   const finishing = useFinish(busy, phase === 'connected' || phase === 'waiting');
   const steps = useSteps(finishing ? STEPS : busy ? Math.max(1, Math.round((launch.phasePercent / 100) * STEPS)) : queued ? 1 : 0);
 
@@ -188,6 +195,11 @@ export function Dock() {
             <i key={index} data-on={step.on || undefined} style={{ transitionDelay: `${step.delay}ms` }} />
           ))}
         </div>
+      )}
+      {festive && figures && !going && !finishing && (
+        <Suspense fallback={null}>
+          <DockScene resting={running} zh={zh} />
+        </Suspense>
       )}
 
       <button

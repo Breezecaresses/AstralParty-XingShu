@@ -12,6 +12,8 @@ import { Choice, Range, SettingRow, Swap, SwitchRow, formatBytes } from './contr
 import { counted } from './counted';
 import { errorText } from './errorText';
 import { feedbackDesk, useCatShown } from './feedback/feedbackDesk';
+import { useDockFigures } from './scenes/dockFigures';
+import { seasonOf } from './scenes/season';
 import { CopyButton, Groups } from './HelpBlock';
 import { versionLine } from './help';
 import { useLaunch } from './launchController';
@@ -385,6 +387,8 @@ function CacheRow({ zh }: { zh: boolean }) {
 function AboutSection({ zh }: { zh: boolean }) {
   const line = versionLine(useVersions(), zh);
   const [cat, setCat] = useCatShown();
+  const [figures, setFigures] = useDockFigures();
+  const [festive] = useState(() => seasonOf(new Date()) !== undefined);
   return (
     <section aria-labelledby="xs-set-about">
       <h2 className="xs-h-section xs-page-section" id="xs-set-about">
@@ -404,6 +408,14 @@ function AboutSection({ zh }: { zh: boolean }) {
           checked={cat}
           onChange={setCat}
         />
+        {festive && (
+          <SwitchRow
+            title={zh ? '启动栏上的新年小场景' : 'New Year scenes on the launch bar'}
+            note={zh ? '到元宵节为止，每次打开启动器更换一个。点击小人会有反应。' : 'Until the Lantern Festival, a new one each time you open the launcher. Click it and see.'}
+            checked={figures}
+            onChange={setFigures}
+          />
+        )}
         <SettingRow title={zh ? '版本信息' : 'Versions'} note={line}>
           <CopyButton zh={zh} className="xs-btn xs-btn--outline xs-btn--sm" text={line} words={zh ? '复制' : 'Copy'} />
         </SettingRow>
