@@ -44,6 +44,7 @@ $taskRequirements = @(
     @('UI.FightWindow', 'challengeActionSn'),
     @('UI.FightWindow', '_AttackerData'),
     @('UI.FightWindow', '_DefenderData'),
+    @('UI.UIManager', '_cachedFightWindow'),
     @('UI.SkillWindow', 'skillShowCts'),
     @('UI.BattleInfoPanel', 'showTimeTsc'),
     @('Core.Net.RPCMsgManager', '_OnPushRPCMsg'),

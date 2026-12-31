@@ -40,6 +40,9 @@ namespace XingShuRuntime.Utilities
         private static readonly FieldInfo LookedField =
             typeof(Stage).GetField("_frameGotHitTarget", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
         private static readonly object NotYet = -1;
+        // The game keeps this window from one fight to the next. Its property would make one.
+        private static readonly FieldInfo FightField =
+            typeof(UIManager).GetField("_cachedFightWindow", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
 
         private static HandCardOrganizerRuntime _instance;
 
@@ -1004,9 +1007,17 @@ namespace XingShuRuntime.Utilities
             _stoppedCard = null;
             if (card == null) return;
             if (!card.isDisposed) card.StopDrag();
-            if (_ui == null || _ui.isDisposed) return;
-            _ui.launchHotZone.selectedIndex = 0;
-            if (card.isDisposed || card.IsRelease || card.parent != _ui.container_Card || card.sortingOrder != 100) return;
+            UIFight_Card table = FightTable();
+            if (table != null) table.showHotZone.selectedIndex = 0;
+            // Not only the hand that is arranged here: the maps for beginners have one as well.
+            UIHandCardPanel hand = SimpleSingletonProvider<GameLogicManager>.hasInstance
+                ? SimpleSingletonProvider<GameLogicManager>.inst.battle?.handCard?.UIObject : null;
+            if (hand != null && hand.isDisposed) hand = null;
+            if (hand != null && hand.launchHotZone != null) hand.launchHotZone.selectedIndex = 0;
+            if (card.isDisposed || card.IsRelease || card.parent == null || card.sortingOrder != 100) return;
+            if (card.parent != hand?.container_Card && card.parent != table) return;
+            // There the game may play a card on its own accord, and moves it meanwhile.
+            if (!card.touchable) return;
             card.ZoomOutCard(true);
             // Shut since the drag began.
             card.onRollOver.Release();
@@ -1014,11 +1025,25 @@ namespace XingShuRuntime.Utilities
             _presenter.TakeBack(card, now);
         }
 
+        // A fight has cards and a drop zone of its own.
+        private static UIFight_Card FightTable()
+        {
+            if (!SimpleSingletonProvider<UIManager>.hasInstance) return null;
+            var window = FightField?.GetValue(SimpleSingletonProvider<UIManager>.inst) as FightWindow;
+            if (window == null || window.isDisposed || !(window.contentPane is UIFightWindow fight) || fight.isDisposed) return null;
+            var cardTable = fight.com_Card;
+            return cardTable != null && !cardTable.isDisposed && cardTable.showHotZone != null ? cardTable : null;
+        }
+
         // The overlay input ends lost drags of every kind and may come first. The game does not hear of that either, so
         // the lit drop zone and the raised card are still to be seen to.
         internal static void NoteStoppedDrag(GObject dragged)
         {
-            if (_instance != null && _instance._ui != null && dragged is UIHandCard_Button_Card card) _instance._stoppedCard = card;
+            if (!(dragged is UIHandCard_Button_Card card)) return;
+            // At once: the fight outlives the hand when the game connects anew.
+            UIFight_Card table = FightTable();
+            if (table != null) table.showHotZone.selectedIndex = 0;
+            if (_instance != null) _instance._stoppedCard = card;
         }
 
         private static UIHandCard_Button_Card DraggedCard(HandCardPanel panel)
