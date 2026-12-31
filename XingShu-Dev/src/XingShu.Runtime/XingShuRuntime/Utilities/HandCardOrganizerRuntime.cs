@@ -56,6 +56,8 @@ namespace XingShuRuntime.Utilities
 
         // Live match state (reset cleanly per match/player)
         private UIHandCardPanel _ui;
+        // Its drag was ended by XingShuOverlayInput, and it has not been put back yet.
+        private UIHandCard_Button_Card _stoppedCard;
         private HandCardPanel _attachedPanel;
         private List<HandCardData> _attachedData;
         private BattlePlayerData _attachedPlayer;
@@ -332,7 +334,7 @@ namespace XingShuRuntime.Utilities
             // The card that is taken has to be the one that is seen under the pointer, and the panel goes before the cards.
             // The stage looks once a frame, for whoever asks first: the camera does, after the game has moved cards of its
             // own accord. So this comes before it, and should the camera have been first, the stage looks once more.
-            if (Stage.inst != null && (_presenter.Active || _panel.Visible))
+            if (Stage.inst != null && (_presenter.Active || _panel.Visible || _stoppedCard != null))
             {
                 double now = GetUtcSeconds();
                 try
@@ -806,6 +808,7 @@ namespace XingShuRuntime.Utilities
                 finally
                 {
                     _ui = null;
+                    _stoppedCard = null;
                     _attachedPanel = null;
                     _attachedData = null;
                     _attachedPlayer = null;
@@ -990,7 +993,16 @@ namespace XingShuRuntime.Utilities
         // Only before the stage has handed out the events of the frame does this tell that nothing is held.
         private void EndLostDrag(double now)
         {
-            if (Stage.inst.touchCount > 0 || !(GObject.draggingObject is UIHandCard_Button_Card card)) return;
+            var card = GObject.draggingObject as UIHandCard_Button_Card;
+            if (Stage.inst.touchCount > 0)
+            {
+                // Picked up once more: this drag ends by itself.
+                if (card != null && card == _stoppedCard) _stoppedCard = null;
+                return;
+            }
+            if (card == null) card = _stoppedCard;
+            _stoppedCard = null;
+            if (card == null) return;
             card.StopDrag();
             if (_ui == null || _ui.isDisposed) return;
             _ui.launchHotZone.selectedIndex = 0;
@@ -1000,6 +1012,13 @@ namespace XingShuRuntime.Utilities
             card.onRollOver.Release();
             card.onRollOut.Release();
             _presenter.TakeBack(card, now);
+        }
+
+        // The overlay input ends lost drags of every kind and may come first. The game does not hear of that either, so
+        // the lit drop zone and the raised card are still to be seen to.
+        internal static void NoteStoppedDrag(GObject dragged)
+        {
+            if (_instance != null && _instance._ui != null && dragged is UIHandCard_Button_Card card) _instance._stoppedCard = card;
         }
 
         private static UIHandCard_Button_Card DraggedCard(HandCardPanel panel)
