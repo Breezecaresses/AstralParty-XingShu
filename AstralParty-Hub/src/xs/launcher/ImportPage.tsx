@@ -696,7 +696,7 @@ interface Finding {
 
 const FINDING_REASON_EN: Record<string, string> = {
   legacy_speed: 'Legacy speed plugin that conflicts with XingShu’s built-in Game Speed module; remove it before installing.',
-  coordinated_speed: 'Compatible external speed plugin; XingShu automatically yields speed control when detected.',
+  coordinated_speed: 'The system component XingShu uses to speed up the game. It can be removed in the speed settings.',
   duplicate_xingshu: 'Duplicate XingShu runtime DLL inside the game folder; remove the extra copy to avoid conflicts.',
   duplicate_dll: 'Another plugin/mod DLL with a conflicting name already exists here.',
   dual_proxy: 'External loader proxy DLL (such as BepInEx/MelonLoader/version.dll); keep only one loader to avoid crashes.',

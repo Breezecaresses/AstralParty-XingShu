@@ -29,6 +29,10 @@ pub mod mod_inspector;
 #[cfg(feature = "web-ui")]
 mod game_art;
 #[cfg(feature = "web-ui")]
+mod game_speed;
+#[cfg(feature = "web-ui")]
+mod system_clock;
+#[cfg(feature = "web-ui")]
 pub mod workshop;
 #[cfg(feature = "web-ui")]
 pub mod app_update;
@@ -732,6 +736,10 @@ pub fn run() {
             launcher::launcher_install_all_official_mods,
             launcher::launcher_uninstall_all_official_mods,
             launcher::launcher_open_mods_dir,
+            game_speed::launcher_get_game_speed,
+            game_speed::launcher_save_game_speed,
+            system_clock::launcher_get_speed_component,
+            system_clock::launcher_change_speed_component,
             native_anti_censor::launcher_get_native_anti_censor,
             native_anti_censor::launcher_set_native_anti_censor,
             in_game_room::in_game_room_state,

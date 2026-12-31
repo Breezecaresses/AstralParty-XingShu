@@ -821,6 +821,12 @@ namespace XingShuRuntime.Targeting
             return null;
         }
 
+        // The bar alone. It does not move with the board.
+        internal static void BarOccupied(List<PanelBox> boxes)
+        {
+            if (_instance != null && _instance._bar != null && _instance._bar.Visible) boxes.Add(_instance._bar.Box);
+        }
+
         // For other plates on the board: where the bar, the figures and their plates are.
         internal static void Occupied(List<PanelBox> boxes)
         {
@@ -905,6 +911,18 @@ namespace XingShuRuntime.Targeting
                 if (part != null && MonsterHeadBadgeHost.OnScreen(part) && InRoot(part).Meets(bar)) return true;
             }
             return false;
+        }
+
+        // For panels that make room for these: where they are.
+        internal static void OpenedByGame(List<PanelBox> boxes)
+        {
+            GRoot root = GRoot.inst;
+            if (root == null || !root.hasAnyPopup) return;
+            for (int i = root.numChildren - 1; i >= 0; i--)
+            {
+                GObject part = Opened(root.GetChildAt(i));
+                if (part != null && MonsterHeadBadgeHost.OnScreen(part)) boxes.Add(InRoot(part));
+            }
         }
 
         // The root does not tell which of its parts are open. In a match the game has these: the card

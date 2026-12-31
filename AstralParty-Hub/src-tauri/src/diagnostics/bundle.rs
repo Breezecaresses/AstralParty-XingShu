@@ -329,6 +329,9 @@ fn summary(db: &Database, game: Option<&GameInstallation>, picked: bool, now: Da
     line(format!("暂停的模组：{}", if paused.is_empty() { "没有".into() } else { paused.join("、") }));
     line(format!("游戏正在运行：{}", if launcher::is_game_running(game) { "是" } else { "否" }));
     line(format!("游戏位置：{}", game.install_path));
+    if let Ok(root) = extension_center::game_root(game) {
+        line(format!("加速：{}；系统组件：{}", crate::game_speed::summary(&root), crate::system_clock::summary(&root)));
+    }
     line(format!("别的插件加载器：{}", other_loaders(game).unwrap_or_else(|e| format!("没有查成：{}", e.message))));
     if let Ok(found) = extension_center::inventory(db, game) {
         for warning in found.warnings { line(format!("提醒：{warning}")); }
@@ -363,7 +366,7 @@ fn other_loaders(game: &GameInstallation) -> HubResult<String> {
         ("BepInEx/core", "BepInEx"), ("MelonLoader", "MelonLoader"), ("doorstop_config.ini", "Doorstop（doorstop_config.ini）"),
         ("winhttp.dll", "winhttp.dll"), ("version.dll", "version.dll"), ("dinput8.dll", "dinput8.dll"), ("winmm.dll", "winmm.dll"),
         ("dependence/apx_modern_assist_ui.bundle", "APX"),
-    ].into_iter().filter(|(path, _)| root.join(path).exists()).map(|(_, name)| name).collect();
+    ].into_iter().filter(|(path, _)| root.join(path).exists() && !(*path == crate::system_clock::FILE && crate::system_clock::is_ours(&root.join(path)))).map(|(_, name)| name).collect();
     Ok(if found.is_empty() { "没有发现".into() } else { found.join("、") })
 }
 

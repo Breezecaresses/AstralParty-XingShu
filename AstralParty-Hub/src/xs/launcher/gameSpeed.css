@@ -1,0 +1,40 @@
+/* The game-speed mod's own settings, on its page. */
+.xs-speed .xs-row {
+  padding: 12px 0;
+}
+
+/* In the smallest window a key still fits beside its name. */
+.xs-speed .xs-set-row > .xs-row-main {
+  flex-basis: 180px;
+}
+
+/* Two lines, so a message in their place moves nothing. */
+.xs-speed > .xs-mdoc-lead-in {
+  min-height: 49px;
+}
+
+.xs-speed > .xs-speed-unknown {
+  color: var(--xs-text);
+}
+
+/* Same width whatever the key is, so picking one does not move the row. */
+.xs-speed-key {
+  min-width: 156px;
+  max-width: min(320px, 100%);
+}
+
+/* A key shown by the name the game gave it can be of any length. */
+.xs-speed-key > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.xs-speed-key[data-empty]:not([aria-pressed='true']) {
+  border-color: var(--xs-outline);
+  color: var(--xs-text-3);
+  font-weight: 400;
+}
+
+.xs-speed .xs-range > input {
+  width: 260px;
+}

@@ -57,6 +57,9 @@ internal enum SkipWaitKind
 
     /// <summary>Already divided by the game, or does not hold the match up: leave alone.</summary>
     Untouched,
+
+    /// <summary>A notice that goes away by itself while the match goes on: there is nothing to gain from shortening it.</summary>
+    Lingering,
 }
 
 internal readonly struct SkipWait
@@ -132,6 +135,9 @@ internal struct SkipAnimationContext
     /// <summary>How many times faster the whole game runs through the speed-up feature. 0 or 1 when it does not.</summary>
     internal float ClockSpeed;
 
+    /// <summary>The share of it that comes from the system clock. Videos follow that by themselves.</summary>
+    internal float SystemSpeed;
+
     /// <summary>Slowing the game down is meant to be seen, so only a faster clock is made up for.</summary>
     internal readonly float Clock => ClockSpeed > 1f && !float.IsInfinity(ClockSpeed) ? ClockSpeed : 1f;
 }
@@ -146,8 +152,8 @@ internal struct SkipAnimationContext
 /// 5. Results, banners and played cards stay on screen long enough to read, in every mode.
 /// 6. Each switch only affects its own part.
 /// 7. Played cards only pass by without a stop when the player asked for that.
-/// 8. The speed-up feature runs every wait and movement faster as well. Walking, dice and whatever is there to be
-///    read then take the faster of the two instead of both.
+/// 8. The speed-up feature runs every wait and movement faster as well. Everything then takes the faster of the two
+///    instead of both, and whatever is there to be read stays long enough in real time, even with nothing skipped.
 /// </summary>
 internal static class SkipAnimationPolicy
 {
@@ -159,6 +165,9 @@ internal static class SkipAnimationPolicy
 
     /// <summary>A wait the game has just divided itself is short. Anything longer in the same frame is another wait.</summary>
     internal const int AlreadyScaledCapMs = 600;
+
+    /// <summary>A page of story. It takes all of its time to read.</summary>
+    private const int StoryPageMs = 5000;
 
     internal static SkipAnimationMode SanitizeMode(int raw)
     {
@@ -234,7 +243,7 @@ internal static class SkipAnimationPolicy
     {
         float safe = SanitizeSpeed(original);
         if (!IsActive(in cfg, in ctx) || IsBattleProtected(in cfg, in ctx)) return safe;
-        if (ctx.InBattleShow) return cfg.Skips(SkipPart.Battle) ? Math.Max(safe, BattleSpeed(cfg.Mode)) : safe;
+        if (ctx.InBattleShow) return cfg.Skips(SkipPart.Battle) ? Math.Max(safe, BattleSpeed(cfg.Mode) / ctx.Clock) : safe;
         return cfg.Skips(SkipPart.DiceMove) ? Math.Max(safe, WalkSpeed(cfg.Mode) / ctx.Clock) : safe;
     }
 
@@ -258,9 +267,9 @@ internal static class SkipAnimationPolicy
         if (!IsOpening(in cfg, in ctx))
         {
             if (!IsActive(in cfg, in ctx) || IsBattleProtected(in cfg, in ctx)) return safe;
-            if (ctx.InBattleShow) return cfg.Skips(SkipPart.Battle) ? Math.Max(safe, BattleSpeed(cfg.Mode)) : safe;
+            if (ctx.InBattleShow) return cfg.Skips(SkipPart.Battle) ? Math.Max(safe, BattleSpeed(cfg.Mode) / ctx.Clock) : safe;
         }
-        return cfg.Skips(PerformPart(in cfg, in ctx, monsterEntering)) ? Math.Max(safe, SkillSpeed(cfg.Mode)) : safe;
+        return cfg.Skips(PerformPart(in cfg, in ctx, monsterEntering)) ? Math.Max(safe, SkillSpeed(cfg.Mode) / ctx.Clock) : safe;
     }
 
     internal static float ResolvePerformSpeed(float original, in SkipAnimationConfig cfg, in SkipAnimationContext ctx, bool monsterEntering = false)
@@ -268,7 +277,7 @@ internal static class SkipAnimationPolicy
         float safe = SanitizeSpeed(original);
         if (!cfg.Skips(PerformPart(in cfg, in ctx, monsterEntering))) return safe;
         if (!IsOpening(in cfg, in ctx) && (!IsActive(in cfg, in ctx) || IsBattleProtected(in cfg, in ctx))) return safe;
-        return Math.Max(safe, PerformSpeed(cfg.Mode));
+        return Math.Max(safe, PerformSpeed(cfg.Mode) / ctx.Clock);
     }
 
     /// <summary>
@@ -286,23 +295,50 @@ internal static class SkipAnimationPolicy
     internal static int ResolveDelayMs(int originalMs, SkipWait wait, in SkipAnimationConfig cfg, in SkipAnimationContext ctx)
     {
         if (originalMs <= MinSkipDelayMs || ctx.Guided || wait.Kind == SkipWaitKind.Untouched) return originalMs;
-        if (!cfg.Skips(wait.Part)) return originalMs;
+        if (wait.Kind == SkipWaitKind.Lingering || !cfg.Skips(wait.Part)) return ReadableMs(originalMs, wait.Kind, in ctx);
 
         // Before the match is released, only a recognised banner may be shortened.
         bool openingBanner = wait.Part == SkipPart.Banner && wait.Kind == SkipWaitKind.Reading && IsOpening(in cfg, in ctx);
-        if (!openingBanner && !IsActive(in cfg, in ctx)) return originalMs;
-        if (IsBattleProtected(in cfg, in ctx)) return originalMs;
+        if (!openingBanner && !IsActive(in cfg, in ctx) || IsBattleProtected(in cfg, in ctx)) return ReadableMs(originalMs, wait.Kind, in ctx);
 
         switch (wait.Kind)
         {
             case SkipWaitKind.Reading:
-                return Math.Min(originalMs, (int)(ReadingMs(originalMs, cfg.Mode) * ctx.Clock));
+                return (int)(Math.Min(originalMs, ReadingMs(originalMs, cfg.Mode)) * ctx.Clock);
             case SkipWaitKind.CardFace:
-                return cfg.CardsPassBy ? MinSkipDelayMs : Math.Min(originalMs, (int)(Pick(cfg.Mode, 900f, 500f, 1100f) * ctx.Clock));
+                return cfg.CardsPassBy ? MinSkipDelayMs : (int)(Math.Min(originalMs, CardMs(cfg.Mode)) * ctx.Clock);
             default:
-                return MotionMs(originalMs, wait.Part, cfg.Mode);
+                return MotionMs(originalMs, wait.Part, cfg.Mode, ctx.Clock);
         }
     }
+
+    /// <summary>With nothing skipped, a faster game still has to leave the time to read. A wait is never made shorter here.</summary>
+    internal static bool KeepsReadable(in SkipAnimationContext ctx)
+    {
+        return ctx.Clock > 1f && ctx.InBattleScene && !ctx.LoadingShowing && !ctx.Guided && (ctx.BattleClientReady || ctx.OpeningShow);
+    }
+
+    /// <summary>These are as long as somebody needs to read, whatever the speed. The others go along with it.</summary>
+    internal static bool LastsInRealTime(SkipWaitKind kind, in SkipAnimationContext ctx)
+    {
+        return ctx.InBattleScene && !ctx.LoadingShowing && !ctx.Guided && (kind == SkipWaitKind.Reading || kind == SkipWaitKind.CardFace || kind == SkipWaitKind.Lingering);
+    }
+
+    private static int ReadableMs(int originalMs, SkipWaitKind kind, in SkipAnimationContext ctx)
+    {
+        if (!KeepsReadable(in ctx)) return originalMs;
+        int needed;
+        switch (kind)
+        {
+            case SkipWaitKind.Reading: needed = ReadingMs(originalMs, SkipAnimationMode.LongOnly); break;
+            case SkipWaitKind.CardFace: needed = CardMs(SkipAnimationMode.LongOnly); break;
+            case SkipWaitKind.Lingering: needed = originalMs >= StoryPageMs ? originalMs : ReadingMs(originalMs, SkipAnimationMode.LongOnly); break;
+            default: return originalMs;
+        }
+        return Math.Max(originalMs, (int)(Math.Min(originalMs, needed) * ctx.Clock));
+    }
+
+    private static int CardMs(SkipAnimationMode mode) => (int)Pick(mode, 900f, 500f, 1100f);
 
     private static int ReadingMs(int originalMs, SkipAnimationMode mode)
     {
@@ -314,7 +350,7 @@ internal static class SkipAnimationPolicy
         };
     }
 
-    private static int MotionMs(int originalMs, SkipPart part, SkipAnimationMode mode)
+    private static int MotionMs(int originalMs, SkipPart part, SkipAnimationMode mode, float clock)
     {
         if (mode == SkipAnimationMode.LongOnly && part != SkipPart.Battle)
         {
@@ -327,8 +363,8 @@ internal static class SkipAnimationPolicy
             SkipPart.DiceMove => DiceSpeed(mode),
             _ => SkillSpeed(mode),
         };
-        int cap = (int)Pick(mode, 300f, 120f, 500f);
-        return Math.Min(originalMs, ClampInt((int)Math.Round(originalMs / speed), MinSkipDelayMs, cap));
+        int cap = (int)(Pick(mode, 300f, 120f, 500f) * clock);
+        return Math.Min(originalMs, ClampInt((int)Math.Round(originalMs / Math.Max(1f, speed / clock)), MinSkipDelayMs, cap));
     }
 
     internal static TimeSpan ResolveDelayTimeSpan(TimeSpan original, SkipWait wait, in SkipAnimationConfig cfg, in SkipAnimationContext ctx)
@@ -363,7 +399,7 @@ internal static class SkipAnimationPolicy
     internal static float ResolveBattleTimelineSpeed(in SkipAnimationConfig cfg, in SkipAnimationContext ctx)
     {
         if (!IsActive(in cfg, in ctx) || !cfg.Skips(SkipPart.Battle) || IsBattleProtected(in cfg, in ctx)) return 0f;
-        return Pick(cfg.Mode, 12f, 28f, 8f);
+        return Math.Max(1f, Pick(cfg.Mode, 12f, 28f, 8f) / ctx.Clock);
     }
 
     /// <summary>
@@ -375,7 +411,8 @@ internal static class SkipAnimationPolicy
         if (ctx.Guided || !cfg.Skips(part) || IsBattleProtected(in cfg, in ctx)) return 1f;
         bool ending = part == SkipPart.Victory && IsSettling(in cfg, in ctx);
         if (!ending && !IsActive(in cfg, in ctx)) return 1f;
-        return Pick(cfg.Mode, 4f, 8f, 3f);
+        // Anything above 1 says that this one is skipped.
+        return Math.Max(1.001f, Pick(cfg.Mode, 4f, 8f, 3f) / ctx.Clock);
     }
 
     /// <summary>1 means the original pace. Cue points still fire, so no step of the game is lost.</summary>
@@ -383,7 +420,7 @@ internal static class SkipAnimationPolicy
     {
         if (ctx.Guided || !cfg.Skips(part) || IsBattleProtected(in cfg, in ctx)) return 1f;
         bool opening = part == SkipPart.OpeningVideo && IsOpening(in cfg, in ctx);
-        return opening || IsActive(in cfg, in ctx) ? VideoSpeed : 1f;
+        return opening || IsActive(in cfg, in ctx) ? Math.Max(1.001f, VideoSpeed / Math.Max(1f, ctx.SystemSpeed)) : 1f;
     }
 
     /// <summary>
@@ -400,7 +437,7 @@ internal static class SkipAnimationPolicy
     {
         float safe = float.IsNaN(originalTime) || float.IsInfinity(originalTime) || originalTime < 0f ? 0f : originalTime;
         if (!IsActive(in cfg, in ctx) || !cfg.Skips(SkipPart.Camera) || IsBattleProtected(in cfg, in ctx)) return safe;
-        return Math.Min(safe, Pick(cfg.Mode, 0.04f, 0f, 0.06f));
+        return Math.Min(safe, Pick(cfg.Mode, 0.04f, 0f, 0.06f) * ctx.Clock);
     }
 
     /// <summary>Walking and dice keep their pace in the gentle mode, so there is nothing to choose for them.</summary>

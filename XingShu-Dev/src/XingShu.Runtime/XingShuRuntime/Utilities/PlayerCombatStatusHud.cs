@@ -619,6 +619,8 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         }
         AddHeadCover(GRoot.inst?.GetChild("__xs_action_nav_bar__"), margin);
         AddHeadCover(GRoot.inst?.GetChild(StatsBoardView.CoverName), margin);
+        GObject speed = GRoot.inst?.GetChild(SpeedPadView.CoverName);
+        if (speed != null && speed.width > 0f) AddHeadCover(speed, margin);
         AddHeadCovers(TeamPickView.Cover, margin);
     }
 

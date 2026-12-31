@@ -28,11 +28,11 @@ internal static class XingShuConfigKeys
 
 	internal const string TimeScale = "XINGSHU_CONFIG_TIMESCALE";
 
-	internal const float TimeScaleDefault = 1.0f;
+	internal const float TimeScaleDefault = 2.0f;
 
 	internal const float TimeScaleMin = 0.0f;
 
-	internal const float TimeScaleMax = 10.0f;
+	internal const float TimeScaleMax = 100.0f;
 
 	internal const string SpeedHotkey = "XINGSHU_CONFIG_SPEED_HOTKEY";
 
@@ -50,7 +50,48 @@ internal static class XingShuConfigKeys
 
 	internal const float PingAccelExtendSecondsMin = 0.0f;
 
-	internal const float PingAccelExtendSecondsMax = 15.0f;
+	internal const float PingAccelExtendSecondsMax = 300.0f;
+
+	internal const string PingExtendAlways = "XINGSHU_PING_EXTEND_ALWAYS";
+
+	internal const bool PingExtendAlwaysDefault = false;
+
+	internal const string SpeedOnlyInMatch = "XINGSHU_SPEED_ONLY_IN_MATCH";
+
+	internal const bool SpeedOnlyInMatchDefault = false;
+
+	internal const string SpeedPad = "XINGSHU_SPEED_PAD";
+
+	internal const bool SpeedPadDefault = false;
+
+	internal const string SpeedNotice = "XINGSHU_SPEED_NOTICE";
+
+	internal const bool SpeedNoticeDefault = true;
+
+	// How much one press on faster or slower changes.
+	internal const string SpeedStepSize = "XINGSHU_SPEED_STEP";
+
+	// One bit for each kind of countdown, see SpeedClockKind. The switch below was for all of them at once.
+	internal const string SpeedRealClockKinds = "XINGSHU_SPEED_REAL_CLOCK_KINDS";
+
+	internal const string SpeedRealClocks = "XINGSHU_SPEED_REAL_CLOCKS";
+
+	internal const bool SpeedRealClocksDefault = true;
+
+	// 0 = 与平时相同
+	internal const string SpeedReplay = "XINGSHU_SPEED_REPLAY";
+
+	internal const string SpeedMyTurn = "XINGSHU_SPEED_MY_TURN";
+
+	internal const string SpeedHold = "XINGSHU_SPEED_HOLD";
+
+	internal const float SpeedHoldDefault = 5.0f;
+
+	internal const string SpeedFasterHotkey = "XINGSHU_SPEED_FASTER_HOTKEY";
+
+	internal const string SpeedSlowerHotkey = "XINGSHU_SPEED_SLOWER_HOTKEY";
+
+	internal const string SpeedHoldHotkey = "XINGSHU_SPEED_HOLD_HOTKEY";
 
 	// 思考时间倍数 (1.0x 原速 ~ 20.0x，默认 10.0x；含官服 ~150s 硬截止安全上限校准)
 	internal const string ThinkingTimeScale = "XINGSHU_THINKING_TIME_SCALE";
@@ -77,7 +118,7 @@ internal static class XingShuConfigKeys
 
 	internal const float NativeSpeedValueMin = 0.25f;
 
-	internal const float NativeSpeedValueMax = 10.0f;
+	internal const float NativeSpeedValueMax = 100.0f;
 
 	internal const string NativeSmartPauseEnabled = "XINGSHU_NATIVE_SMART_PAUSE_ENABLED";
 

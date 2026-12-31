@@ -69,6 +69,7 @@ internal static class SkipAnimationTests
         TestSpectateReplayAndPreserveOwnBattle();
         TestReadableHolds();
         TestTogetherWithTheSpeedUp();
+        TestReadableWithoutSkipping();
         TestLongOnlyIsNeverFasterThanFast();
         TestOpeningSettlementAndGuide();
         TestInstantJumpsToEnd();
@@ -485,10 +486,23 @@ internal static class SkipAnimationTests
                     {
                         bool inFight = wait.Part == SkipPart.Battle;
                         float seen = Delay(ms, wait, cfg, inFight ? fight : both) / clock;
-                        float wanted = Math.Min(ms / clock, Delay(ms, wait, cfg, inFight ? aloneFight : alone));
+                        float wanted = Delay(ms, wait, cfg, inFight ? aloneFight : alone);
                         Check(Math.Abs(seen - wanted) <= 1f, $"{mode} x{clock}: {wait.Part} {ms}ms is seen for {wanted} (got {seen})");
                     }
+                    foreach (SkipWait wait in new[] { SkillMotion, DiceMotion, BattleMotion })
+                    {
+                        bool inFight = wait.Part == SkipPart.Battle;
+                        float seen = Delay(ms, wait, cfg, inFight ? fight : both) / clock;
+                        float faster = Math.Min(ms / clock, Delay(ms, wait, cfg, inFight ? aloneFight : alone));
+                        Check(Math.Abs(seen - faster) <= 8f, $"{mode} x{clock}: {wait.Part} motion {ms}ms takes the faster one, {faster} (got {seen})");
+                    }
                 }
+                float Total(float speed) => speed * clock;
+                CheckClose(Total(SkipAnimationPolicy.ResolveEffectSpeed(1f, in cfg, in both)), Math.Max(clock, SkipAnimationPolicy.ResolveEffectSpeed(1f, in cfg, in alone)), $"{mode} x{clock}: effects are not multiplied");
+                CheckClose(Total(SkipAnimationPolicy.ResolveRoleSpeed(1f, in cfg, in fight)), Math.Max(clock, SkipAnimationPolicy.ResolveRoleSpeed(1f, in cfg, in aloneFight)), $"{mode} x{clock}: nor are fights");
+                CheckClose(Total(SkipAnimationPolicy.ResolveBattleTimelineSpeed(in cfg, in fight)), Math.Max(clock, SkipAnimationPolicy.ResolveBattleTimelineSpeed(in cfg, in aloneFight)), $"{mode} x{clock}: nor their timelines");
+                Check(SkipAnimationPolicy.ResolveTransitionRate(SkipPart.PlayedCard, in cfg, in both) > 1f, $"{mode} x{clock}: a skipped transition still counts as one");
+                Check(SkipAnimationPolicy.ResolveCameraBlendTime(1f, in cfg, in both) <= 1f, $"{mode} x{clock}: the camera never takes longer");
             }
             foreach (float clock in new[] { 0f, .5f, 1f, float.NaN, float.PositiveInfinity, -2f })
             {
@@ -509,6 +523,54 @@ internal static class SkipAnimationTests
             bool differs = SkipAnimationPolicy.ResolveRoleSpeed(1f, in kept, in alone) != walk || SkipAnimationPolicy.ResolveDiceSpeed(1f, in kept, in alone) != dice
                 || Delay(1500, DiceMotion, kept, alone) != Delay(1500, DiceMotion, cfg, alone);
             Check(SkipAnimationPolicy.HasSay(SkipPart.DiceMove, mode) == differs, $"{mode}: walking and dice are offered when they can be chosen");
+        }
+    }
+
+    private static void TestReadableWithoutSkipping()
+    {
+        SkipAnimationContext match = ReadyBattle(), away = ReadyBattle();
+        away.InBattleScene = false;
+        foreach (SkipWaitKind kind in new[] { SkipWaitKind.Reading, SkipWaitKind.CardFace, SkipWaitKind.Lingering })
+        {
+            Check(SkipAnimationPolicy.LastsInRealTime(kind, in match), kind + " follows when the speed changes on the way");
+            Check(!SkipAnimationPolicy.LastsInRealTime(kind, in away), kind + " outside a match does not");
+        }
+        Check(!SkipAnimationPolicy.LastsInRealTime(SkipWaitKind.Motion, in match), "A movement goes along with the game");
+        Check(!SkipAnimationPolicy.LastsInRealTime(SkipWaitKind.Untouched, in match), "What is unknown is left alone");
+        SkipAnimationConfig off = SkipAnimationConfig.Defaults;
+        off.Enabled = false;
+        foreach (bool loaded in new[] { true, false })
+        {
+            foreach (float clock in new[] { 1.5f, 2f, 5f, 10f })
+            {
+                SkipAnimationContext board = ReadyBattle();
+                board.ModuleLoaded = loaded;
+                board.ClockSpeed = clock;
+                SkipAnimationContext usual = board;
+                usual.ClockSpeed = 1f;
+                foreach (int ms in new[] { 500, 1000, 2000, 6000 })
+                {
+                    foreach (SkipWait wait in new[] { SkillReading, BannerReading, CardFace, new SkipWait(SkipPart.Banner, SkipWaitKind.Lingering) })
+                    {
+                        float seen = Delay(ms, wait, off, board) / clock;
+                        Check(seen >= Math.Min(ms, 450) - 1f, $"x{clock}: {wait.Kind} {ms}ms can still be read (got {seen})");
+                        Check(seen <= ms + 1f && Delay(ms, wait, off, board) >= ms, $"x{clock}: {wait.Kind} {ms}ms is never longer than at the original speed, and never cut");
+                        Check(Delay(ms, wait, off, usual) == ms, $"{wait.Kind} {ms}ms is left alone at the original speed");
+                    }
+                    Check(Delay(ms, SkillMotion, off, board) == ms, $"x{clock}: movements simply run faster");
+                }
+                SkipWait story = new SkipWait(SkipPart.Banner, SkipWaitKind.Lingering);
+                Check(Math.Abs(Delay(6000, story, off, board) / clock - 6000f) <= 1f, $"x{clock}: a page of story keeps all of its time");
+                CheckClose(SkipAnimationPolicy.ResolveRoleSpeed(1f, in off, in board), 1f, $"x{clock}: nothing else is touched");
+                CheckClose(SkipAnimationPolicy.ResolveTransitionRate(SkipPart.PlayedCard, in off, in board), 1f, $"x{clock}: nor are transitions");
+
+                SkipAnimationContext loading = board, guided = board, lobby = board;
+                loading.LoadingShowing = true;
+                guided.Guided = true;
+                lobby.InBattleScene = false;
+                Check(Delay(2000, SkillReading, off, loading) == 2000 && Delay(2000, SkillReading, off, guided) == 2000 && Delay(2000, SkillReading, off, lobby) == 2000,
+                    $"x{clock}: not while loading, in the tutorial or outside a match");
+            }
         }
     }
 
@@ -603,6 +665,11 @@ internal static class SkipAnimationTests
         opening.OpeningShow = true;
         CheckClose(SkipAnimationPolicy.ResolvePerformSpeed(1f, in cfg, in opening), 12f, "Entrances are sped up");
         CheckClose(SkipAnimationPolicy.ResolveVideoRate(SkipPart.OpeningVideo, in cfg, in opening), SkipAnimationPolicy.VideoSpeed, "Entrance video sped up");
+        SkipAnimationContext system = opening;
+        system.ClockSpeed = system.SystemSpeed = 2f;
+        CheckClose(SkipAnimationPolicy.ResolveVideoRate(SkipPart.OpeningVideo, in cfg, in system) * 2f, SkipAnimationPolicy.VideoSpeed, "A video the system clock speeds up is not sped up twice");
+        system.ClockSpeed = system.SystemSpeed = 8f;
+        Check(SkipAnimationPolicy.ResolveVideoRate(SkipPart.OpeningVideo, in cfg, in system) > 1f, "and still counts as skipped when that is faster already");
         CheckClose(SkipAnimationPolicy.ResolveRoleSpeed(1f, in cfg, in opening), 1f, "Entrance leaves characters alone");
         CheckClose(SkipAnimationPolicy.ResolveTransitionRate(SkipPart.Battle, in cfg, in opening), 1f, "Entrance leaves transitions alone");
         Check(Delay(3000, SkillMotion, cfg, opening) == 3000, "Unknown waits before the match is released are left alone");

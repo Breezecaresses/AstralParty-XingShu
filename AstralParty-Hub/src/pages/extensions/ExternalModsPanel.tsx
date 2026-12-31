@@ -16,7 +16,7 @@ function findingDescription(f: Finding, zh: boolean): string {
     case 'legacy_speed':
       return 'Legacy standalone speed DLL cannot coordinate with XingShu speed control and may stack multipliers or affect timers.';
     case 'coordinated_speed':
-      return 'Recognized native speed file compatible with XingShu coordination (presence on disk does not guarantee it is active in-game).';
+      return 'The system component XingShu uses to speed up the game (presence on disk does not guarantee it is active in-game).';
     case 'duplicate_xingshu':
       return 'Extra plugin DLL installed outside XingShu Workshop may duplicate built-in features; verify its source.';
     case 'duplicate_dll':

@@ -9,7 +9,7 @@ namespace UnityEngine
 {
     internal enum KeyCode
     {
-        None = 0, Tab = 9, Escape = 27, BackQuote = 96, H = 104, K = 107, O = 111, V = 118,
+        None = 0, Tab = 9, Escape = 27, Minus = 45, Equals = 61, BackQuote = 96, KeypadMinus = 269, KeypadPlus = 270, H = 104, K = 107, O = 111, V = 118,
         UpArrow = 273, DownArrow = 274, RightArrow = 275, LeftArrow = 276,
         F1 = 282, F6 = 287, F7 = 288, F8 = 289, F9 = 290, F10 = 291, F11 = 292, F15 = 296,
         RightShift = 303, LeftShift = 304, RightControl = 305, LeftControl = 306,
@@ -36,12 +36,18 @@ namespace UnityEngine
     }
 }
 
+namespace XingShuRuntime.Utilities
+{
+    internal static class ThinkingClock { internal static double RealSeconds() => UnityEngine.Time.realtimeSinceStartup; }
+}
+
 namespace XingShuRuntime.Core
 {
     [Flags] internal enum XingShuHotkeyModifiers { None = 0, Ctrl = 1, Shift = 2, Alt = 4 }
     internal enum XingShuInputCaptureMode { KeyboardOnly }
     internal static class XingShuConfigKeys
     {
+        internal const string SpeedFasterHotkey = "XINGSHU_SPEED_FASTER_HOTKEY", SpeedSlowerHotkey = "XINGSHU_SPEED_SLOWER_HOTKEY", SpeedHoldHotkey = "XINGSHU_SPEED_HOLD_HOTKEY";
         internal const string SpeedHotkey = "XINGSHU_CONFIG_SPEED_HOTKEY", StaticPortraitHotkey = "XINGSHU_STATIC_HOTKEY", AssistHotkey = "XINGSHU_ASSIST_HOTKEY", HandOrganizerHotkey = "XINGSHU_HAND_ORG_HOTKEY", StatsBoardHoldHotkey = "XINGSHU_STATS_BOARD_HOLD_HOTKEY", SkipAnimationHotkey = "XINGSHU_SKIP_ANIMATION_HOTKEY";
     }
     internal static class XingShuConfigService
@@ -84,13 +90,24 @@ internal static class HotkeySettingsTests
     {
         XingShuConfigService.Values[XingShuConfigKeys.SpeedHotkey] = KeyCode.F6;
         Check(XingShuHotkeys.Get(XingShuShortcut.SpeedPanel).Key == KeyCode.F6, "legacy binding survives migration");
-        Check(XingShuHotkeys.Count == 15
+        Check(XingShuHotkeys.Count == 18
             && XingShuHotkeys.Display(XingShuShortcut.HandCardDebug) == "Ctrl + Shift + H"
             && XingShuHotkeys.Display(XingShuShortcut.HandOrganizerToggle) == "Tab"
             && !Array.Exists(Enum.GetNames(typeof(XingShuShortcut)), name => name.Contains("Skip") && name != "SkipAnimationToggle")
             && XingShuHotkeys.Display(XingShuShortcut.StatsBoardHold) == "V"
-            && XingShuHotkeys.Display(XingShuShortcut.SkipAnimationToggle) == "未绑定",
+            && XingShuHotkeys.Display(XingShuShortcut.SkipAnimationToggle) == "未绑定"
+            && XingShuHotkeys.Display(XingShuShortcut.SpeedFaster) == "Alt + ="
+            && XingShuHotkeys.Display(XingShuShortcut.SpeedSlower) == "Alt + -"
+            && XingShuHotkeys.Display(XingShuShortcut.SpeedHold) == "未绑定",
             "all bindings and default chords including HandOrganizerToggle, StatsBoard & SkipAnimation hotkeys");
+        Frame(); Frame(KeyCode.LeftAlt, KeyCode.KeypadPlus);
+        Check(XingShuHotkeys.TryConsume(XingShuShortcut.SpeedFaster, "test") && XingShuHotkeys.IsHeld(XingShuShortcut.SpeedFaster, "test")
+            && !XingShuHotkeys.TryConsume(XingShuShortcut.SpeedSlower, "test"), "plus on the number pad does the same");
+        Check(Set(XingShuShortcut.ReplayPanel, KeyCode.KeypadPlus, XingShuHotkeyModifiers.Alt), "that key can still be given away");
+        Check(!XingShuHotkeys.TryConsume(XingShuShortcut.SpeedFaster, "test"), "and then it does only what it was given to");
+        Check(Set(XingShuShortcut.ReplayPanel, KeyCode.None), "back again");
+        Frame();
+        XingShuConfigService.Saves = 0;
         Check(Set(XingShuShortcut.SpeedPanel, KeyCode.K, XingShuHotkeyModifiers.Ctrl), "set chord");
         Check((KeyCode)XingShuConfigService.Values[XingShuConfigKeys.SpeedHotkey] == KeyCode.K &&
             (int)XingShuConfigService.Values[XingShuConfigKeys.SpeedHotkey + "_MODIFIERS"] == 1 && XingShuConfigService.Saves == 1, "key and modifiers saved together");

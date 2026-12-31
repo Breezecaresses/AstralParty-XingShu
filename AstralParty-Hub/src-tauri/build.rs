@@ -39,6 +39,19 @@ fn main() {
             .status().expect("Cannot compile bundled desktop component installer");
         assert!(status.success(), "Bundled desktop component installer did not compile");
 
+        // The game-speed mod's system component. Built from our own source by the compiler that builds everything here.
+        let clock = root.join("system_clock/version.rs");
+        println!("cargo:rerun-if-changed={}", clock.display());
+        let clock_dir = output_dir.join("system_clock");
+        fs::create_dir_all(&clock_dir).expect("Create folder for the system component");
+        let status = Command::new(std::env::var_os("RUSTC").expect("Cargo names its compiler"))
+            .args(["--edition", "2024", "--crate-type", "cdylib", "--crate-name", "version",
+                "-C", "opt-level=2", "-C", "target-feature=+crt-static", "-C", "strip=symbols", "--target"])
+            .arg(std::env::var("TARGET").unwrap())
+            .arg("--out-dir").arg(&clock_dir).arg(clock)
+            .status().expect("Cannot compile bundled system component");
+        assert!(status.success(), "Bundled system component did not compile");
+
         // Rewrites the published plugin for a newer game. Cecil travels inside it and is loaded from memory.
         let mut adapter = Command::new(compiler);
         adapter.args(["/nologo", "/codepage:65001", "/target:exe", "/optimize+", "/platform:anycpu", "/nowarn:0649",

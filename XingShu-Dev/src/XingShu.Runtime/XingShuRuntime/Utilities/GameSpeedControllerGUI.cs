@@ -2,6 +2,7 @@ using System;
 using UnityEngine;
 using XingShuRuntime.Core;
 using XingShuRuntime.Features;
+using XingShuRuntime.UI;
 
 namespace XingShuRuntime.Utilities;
 
@@ -14,7 +15,27 @@ internal sealed class GameSpeedControllerGUI : MonoBehaviour
 
 	public const string PREF_KEY_HOTKEY = XingShuConfigKeys.SpeedHotkey;
 
+	private const string HotkeyOwner = "GameSpeedControllerGUI";
+
 	private readonly GameSpeedTiming _timing = new GameSpeedTiming();
+
+	private readonly SpeedEffects _effects = new SpeedEffects();
+
+	private readonly SpeedMeter _meter = new SpeedMeter();
+
+	private readonly SpeedLog _log = new SpeedLog();
+
+	private readonly SpeedKeyRepeat _faster = new SpeedKeyRepeat();
+
+	private readonly SpeedKeyRepeat _slower = new SpeedKeyRepeat();
+
+	private SpeedSystemClock _systemClock = new SpeedSystemClock();
+
+	private XingShuSpeedEngineMode _measuredEngine;
+
+	private float _applied = 1f;
+
+	private double _lastReal = -1.0;
 
 	private bool _showUI;
 
@@ -46,21 +67,17 @@ internal sealed class GameSpeedControllerGUI : MonoBehaviour
 
 	internal static KeyCode CurrentHotkey => XingShuHotkeys.Get(XingShuShortcut.SpeedPanel).Key;
 
-	public static float EffectiveTimeScale
-	{
-		get
-		{
-			if (XingShuSpeedEngineCoordinator.CurrentEngine != XingShuSpeedEngineMode.ManagedXingShu)
-			{
-				return 1f;
-			}
-			if (!(Instance != null) || !Instance.isActiveAndEnabled || !Instance._enableSpeed)
-			{
-				return 1f;
-			}
-			return Instance._timeScale;
-		}
-	}
+	/// <summary>What the game's own clock is set to right now; the setting itself is CurrentTimeScale.</summary>
+	public static float EffectiveTimeScale => Instance != null ? Instance._applied : 1f;
+
+	/// <summary>How fast another tool makes the clock of the computer run for this game.</summary>
+	internal static float OtherToolsSpeed => Instance != null ? Instance._systemClock.Rate : 1f;
+
+	/// <summary>Something that should keep up with the speed could not, and is left as the game has it.</summary>
+	internal static bool PartsFailed => Instance != null && Instance._effects.AnyFailed;
+
+	/// <summary>How fast the game really ran just now, or 0 while it keeps up with what it was set to.</summary>
+	internal static float FallsBehindAt => Instance != null && Instance._meter.Behind ? Instance._meter.Measured : 0f;
 
 	public static float CurrentTimeScale
 	{
@@ -94,6 +111,7 @@ internal sealed class GameSpeedControllerGUI : MonoBehaviour
 			host.AddComponent<GameSpeedControllerGUI>();
 			Debug.Log("[XingShu Plugin] GameSpeedControllerGUI 全局游戏变速插件已自动挂载至宿主");
 		}
+		SpeedPad.Install(host);
 		try
 		{
 			AssistBall.RegisterAction("game_speed", "游戏全局变速", Toggle, 20, "统一客户端逻辑与动画倍速 (0.0x ~ 10.0x)，不改变服务器计时", "⚡", () => IsSpeedEnabled);
@@ -151,12 +169,14 @@ internal sealed class GameSpeedControllerGUI : MonoBehaviour
 		if ((object)Instance != null)
 		{
 			Instance._enableSpeed = enabled;
+			SpeedControls.Changed();
 			if (save)
 			{
+				// Both, since a switch without a speed is what older versions left behind, see LoadConfig.
+				XingShuConfigService.SetFloat(XingShuConfigKeys.TimeScale, Instance._timeScale, XingShuConfigKeys.TimeScaleMin, XingShuConfigKeys.TimeScaleMax);
 				XingShuConfigService.SetBool(XingShuConfigKeys.SpeedEnabled, enabled);
 				XingShuConfigService.Save();
 			}
-			Instance.ApplySpeedImmediate();
 		}
 		else if (save)
 		{
@@ -192,18 +212,36 @@ internal sealed class GameSpeedControllerGUI : MonoBehaviour
 		XingShuOverlayInput.Register(this, () => _showUI, () => XingShuOverlayInput.ScaledRect(_windowRect, XingShuMobileUIHelper.ScaleFactor));
 		Instance = this;
 		LoadConfig();
-		ApplySpeedImmediate();
 		XingShuSpeedEngineCoordinator.Initialize();
+		SpeedLauncher.Take();
 	}
 
 	private void OnDisable()
 	{
-		_timing.Restore();
+		ForceEffectiveResetToOne();
+		XingShuSpeedEngineCoordinator.Drive(1f);
+	}
+
+	private void OnApplicationFocus(bool focused)
+	{
+		if (focused)
+		{
+			SpeedLauncher.Take();
+		}
+		else
+		{
+			SpeedLauncher.Leave();
+		}
+	}
+
+	private void OnApplicationQuit()
+	{
+		SpeedLauncher.Leave();
 	}
 
 	private void OnDestroy()
 	{
-		_timing.Restore();
+		ForceEffectiveResetToOne();
 		XingShuSpeedEngineCoordinator.Shutdown();
 		if (Instance == this)
 		{
@@ -216,6 +254,13 @@ internal sealed class GameSpeedControllerGUI : MonoBehaviour
 		try
 		{
 			_enableSpeed = XingShuConfigService.GetBool(XingShuConfigKeys.SpeedEnabled, XingShuConfigKeys.SpeedEnabledDefault);
+			// Switched on once while the speed was still the original one, which changed nothing then. The usual speed is a
+			// real one now, and the game must not start with it because of that.
+			if (_enableSpeed && !XingShuConfigService.HasKey(XingShuConfigKeys.TimeScale))
+			{
+				_enableSpeed = false;
+				XingShuConfigService.SetBool(XingShuConfigKeys.SpeedEnabled, false);
+			}
 			_timeScale = GameSpeedTiming.Sanitize(XingShuConfigService.GetFloat(XingShuConfigKeys.TimeScale, XingShuConfigKeys.TimeScaleDefault, XingShuConfigKeys.TimeScaleMin, XingShuConfigKeys.TimeScaleMax));
 		}
 		catch (Exception ex)
@@ -242,39 +287,84 @@ internal sealed class GameSpeedControllerGUI : MonoBehaviour
 	private void ApplySpeed(float speed, bool save = true)
 	{
 		_timeScale = GameSpeedTiming.Sanitize((float)Math.Round(speed, 2));
-		ApplySpeedImmediate();
+		SpeedControls.Changed();
 		if (save)
 		{
 			SaveConfig();
 		}
 	}
 
-	private void ApplySpeedImmediate()
+	/// <summary>Both ways to speed up go through here: the same choices, and the same things to look after.</summary>
+	private void TickSpeed(double real)
 	{
-		if (XingShuSpeedEngineCoordinator.CurrentEngine != XingShuSpeedEngineMode.ManagedXingShu)
+		// The own clock of the game is not part of this, so only other tools and the system component show here.
+		if (_measuredEngine != XingShuSpeedEngineCoordinator.CurrentEngine)
 		{
-			_timing.Restore();
-			return;
+			_measuredEngine = XingShuSpeedEngineCoordinator.CurrentEngine;
+			_systemClock = new SpeedSystemClock();
 		}
+		_systemClock.Look(real, Time.realtimeSinceStartup);
 
-		if (_enableSpeed && base.isActiveAndEnabled)
+		float wanted = SpeedControls.Wanted(XingShuHotkeys.IsHeld(XingShuShortcut.SpeedHold, HotkeyOwner), real);
+		float before = _applied;
+		if (SpeedControls.Native)
 		{
-			_timing.Apply(_timeScale);
+			XingShuSpeedEngineCoordinator.Drive(wanted);
+			_applied = 1f;
 		}
 		else
 		{
+			_applied = SpeedRules.Beside(wanted, _systemClock.Rate);
+		}
+
+		if (SpeedRules.IsNormal(_applied))
+		{
+			_applied = 1f;
 			_timing.Restore();
 		}
+		else
+		{
+			_timing.Apply(_applied);
+		}
+		if (before != _applied)
+		{
+			SpeedControls.Applies();
+		}
+		SpeedStretch.Follow(SpeedControls.Applied);
+
+		_effects.Tick(_applied, SpeedControls.System, SpeedControls.VideosAlready, real);
+		_log.Tick(SpeedControls.Applied, SpeedControls.Native, real);
+		if (_lastReal >= 0.0)
+		{
+			_meter.Add(SpeedControls.Applied, Time.deltaTime, real - _lastReal);
+		}
+		_lastReal = real;
 	}
 
 	internal void ForceEffectiveResetToOne()
 	{
+		_applied = 1f;
+		SpeedControls.Applies();
 		_timing.Restore();
+		_effects.Release();
+		SpeedControls.LeaveReplay();
+		SpeedStretch.Follow(1f);
 	}
 
-	internal void RestoreManagedEffective()
+	private void TickKeys(double real)
 	{
-		ApplySpeedImmediate();
+		if (XingShuHotkeys.TryConsume(XingShuShortcut.Acceleration, HotkeyOwner))
+		{
+			SpeedControls.Toggle();
+		}
+		if (_faster.Tick(XingShuHotkeys.TryConsume(XingShuShortcut.SpeedFaster, HotkeyOwner), XingShuHotkeys.IsHeld(XingShuShortcut.SpeedFaster, HotkeyOwner), real))
+		{
+			SpeedControls.Step(1, _faster.Repeats);
+		}
+		if (_slower.Tick(XingShuHotkeys.TryConsume(XingShuShortcut.SpeedSlower, HotkeyOwner), XingShuHotkeys.IsHeld(XingShuShortcut.SpeedSlower, HotkeyOwner), real))
+		{
+			SpeedControls.Step(-1, _slower.Repeats);
+		}
 	}
 
 	private void ShowStatus(string msg)
@@ -285,16 +375,14 @@ internal sealed class GameSpeedControllerGUI : MonoBehaviour
 
 	private void Update()
 	{
+		double real = ThinkingClock.RealSeconds();
 		XingShuSpeedEngineCoordinator.Update();
-		ApplySpeedImmediate();
+		TickKeys(real);
+		TickSpeed(real);
+		SpeedLauncher.Tick(real);
 		PingDisplayTiming.TickMapDistanceTips();
 
-		if (XingShuHotkeys.TryConsume(XingShuShortcut.Acceleration, "GameSpeedControllerGUI"))
-		{
-			XingShuSpeedEngineCoordinator.ToggleAcceleration();
-		}
-
-		if (XingShuHotkeys.TryConsume(XingShuShortcut.SpeedPanel, "GameSpeedControllerGUI"))
+		if (XingShuHotkeys.TryConsume(XingShuShortcut.SpeedPanel, HotkeyOwner))
 		{
 			if (UseModernView)
 			{
@@ -377,7 +465,7 @@ internal sealed class GameSpeedControllerGUI : MonoBehaviour
 		if (GUILayout.Button(_enableSpeed ? "● 已启用变速" : "○ 已停用 (恢复原时钟)", GUILayout.Width(130f), GUILayout.Height(24f)))
 		{
 			_enableSpeed = !_enableSpeed;
-			ApplySpeedImmediate();
+			SpeedControls.Changed();
 			SaveConfig();
 		}
 		GUILayout.EndHorizontal();
@@ -450,7 +538,8 @@ internal sealed class GameSpeedControllerGUI : MonoBehaviour
 		GUI.backgroundColor = new Color(0.35f, 0.85f, 1f, 1f);
 		float num3 = GUILayout.HorizontalSlider(_timeScale, 0f, 10f, _sliderTrackStyle, _sliderThumbStyle, GUILayout.ExpandWidth(expand: true), GUILayout.Height(20f));
 		GUI.backgroundColor = backgroundColor2;
-		if (Math.Abs(num3 - _timeScale) > 0.005f)
+		// More than the slider has is set by the keys, and must not be taken back by drawing it.
+		if (Math.Abs(num3 - Mathf.Min(_timeScale, 10f)) > 0.005f)
 		{
 			_timeScale = Mathf.Round(num3 * 100f) / 100f;
 			ApplySpeed(_timeScale, save: false);

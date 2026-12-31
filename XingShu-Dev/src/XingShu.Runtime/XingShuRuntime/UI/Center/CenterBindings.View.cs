@@ -12,14 +12,14 @@ namespace XingShuRuntime.UI.Center;
 internal static partial class CenterBindings
 {
 // "自己调" stays chosen although one of the buttons has the same speed. Not saved.
-private static bool _speedByHand;
+private static bool _speedByHand, _stayByHand;
 
 private const int FpsUsual = 144;
 
 // The step the switch of the frame rate turns on. Not saved: only the step in use has a key.
 private static int _fpsLast = FpsUsual;
 
-private static readonly float[] SpeedSteps = { 1.5f, 2f, 3f, 5f };
+private static readonly float[] SpeedSteps = { 1.5f, 2f, 3f, 5f }, StaySteps = { 0f, 5f, 10f, 30f };
 
 private static void BindView(CenterStore s)
 {
@@ -69,23 +69,10 @@ private static string PluginManageLabel()
 
 // ── game-speed ──
 
-private static bool NativeSpeed() => XingShuSpeedEngineCoordinator.CurrentEngine == XingShuSpeedEngineMode.NativeHook;
+// What the choices stand for. 0: as it is set above.
+private static readonly float[] MyTurnSpeeds = { 0f, 1f, 1.5f, 2f }, ReplaySpeeds = { 0f, 1f, 2f, 3f, 5f };
 
-private static float SpeedNow() => NativeSpeed()
-    ? XingShuConfigService.GetFloat(
-        XingShuConfigKeys.NativeSpeedValue,
-        XingShuConfigKeys.NativeSpeedValueDefault,
-        XingShuConfigKeys.NativeSpeedValueMin,
-        XingShuConfigKeys.NativeSpeedValueMax)
-    : GameSpeedControllerGUI.CurrentTimeScale;
-
-private static float SpeedNormal() => NativeSpeed() ? XingShuConfigKeys.NativeSpeedValueDefault : XingShuConfigKeys.TimeScaleDefault;
-
-private static void SetSpeed(float speed)
-{
-    if (NativeSpeed()) XingShuSpeedEngineCoordinator.SetNativeSpeed(speed);
-    else GameSpeedControllerGUI.SetTimeScale(speed);
-}
+private static float SpeedNormal() => SpeedControls.Native ? XingShuConfigKeys.NativeSpeedValueDefault : XingShuConfigKeys.TimeScaleDefault;
 
 private static int SpeedStep(float speed)
 {
@@ -93,20 +80,40 @@ private static int SpeedStep(float speed)
     return step >= 0 ? step : SpeedSteps.Length;
 }
 
-private static int SpeedChoice() => _speedByHand ? SpeedSteps.Length : SpeedStep(SpeedNow());
+private static int StayStep(float seconds)
+{
+    int step = Array.FindIndex(StaySteps, each => Mathf.Abs(each - seconds) < .05f);
+    return step >= 0 ? step : StaySteps.Length;
+}
+
+private static int SpeedChoice() => _speedByHand ? SpeedSteps.Length : SpeedStep(SpeedControls.Chosen);
+
+private static int SpeedOf(float[] speeds, float speed) => Math.Max(0, Array.FindIndex(speeds, each => Mathf.Abs(each - speed) < .005f));
+
+// Only when there is something the player cannot see from the settings below.
+private static string SpeedSays()
+{
+    if (!SpeedControls.CanChange) return "没有检测到系统组件，现在不会加速。请把加速方式换成“游戏内”，或者在启动器的加速设置里安装组件后重开游戏。";
+    if (GameSpeedControllerGUI.PartsFailed) return "有一部分动画、视频或倒计时没能跟上，已保持原来的快慢。重开游戏后会再试。";
+    float others = SpeedControls.Native ? 1f : SpeedControls.Others;
+    if (others > 1.05f) return "检测到别的变速工具，正在把游戏加速到 " + SpeedRules.Name(others) + "。两边取快的那个，不会相乘。";
+    float real = GameSpeedControllerGUI.FallsBehindAt;
+    if (SpeedControls.IsOn && real > 0f) return "这台设备跑不到设定的倍数，现在实际约为 " + SpeedRules.Name(Mathf.Round(real * 10f) / 10f) + "。";
+    return null;
+}
+
+private static CenterBinding SpeedClock(SpeedClockKind kind) =>
+    CenterStore.SwitchOf(() => SpeedSettings.IsReal(kind), on => SpeedSettings.SetReal(kind, on), XingShuConfigKeys.SpeedRealClocksDefault);
 
 private static void BindViewSpeed(CenterStore s)
 {
+    s.Note("game-speed/state", SpeedSays);
     s.Switch("game-speed/on",
-        () => NativeSpeed()
-            ? XingShuConfigService.GetBool(XingShuConfigKeys.NativeSpeedEnabled, XingShuConfigKeys.NativeSpeedEnabledDefault)
-            : GameSpeedControllerGUI.IsSpeedEnabled,
+        () => SpeedControls.IsOn,
         on =>
         {
-            if (!NativeSpeed()) GameSpeedControllerGUI.SetEnabled(on);
-            // Without the component the switch of the full page cannot be pressed either.
-            else if (XingShuSpeedEngineCoordinator.IsNativeAvailable) XingShuSpeedEngineCoordinator.SetNativeEnabled(on);
-            else if (on) XingShuUICenter.TellBoard("没有检测到系统组件，请把加速方式换成“游戏内”");
+            if (on && !SpeedControls.CanChange) XingShuUICenter.TellBoard(SpeedControls.NoComponent);
+            else SpeedControls.Set(on);
         },
         XingShuConfigKeys.SpeedEnabledDefault);
 
@@ -122,28 +129,55 @@ private static void BindViewSpeed(CenterStore s)
         {
             if (step < 0 || step > SpeedSteps.Length) return;
             _speedByHand = step == SpeedSteps.Length;
-            if (!_speedByHand) SetSpeed(SpeedSteps[step]);
+            if (!_speedByHand) SpeedControls.SetSpeed(SpeedSteps[step]);
         },
-        SpeedStep(XingShuConfigKeys.TimeScaleDefault))
-        .SaysNow(() => NativeSpeed() && !XingShuSpeedEngineCoordinator.IsNativeAvailable ? "几倍（没有检测到系统组件，现在不会加速）" : "几倍");
+        SpeedStep(XingShuConfigKeys.TimeScaleDefault));
     own = s.Slide("game-speed/own",
         () =>
         {
             own.Normal = SpeedNormal();
-            return SpeedNow();
+            return SpeedControls.Chosen;
         },
         value =>
         {
             // Otherwise the slider would vanish while it is dragged over 1.5, 2, 3 or 5.
             _speedByHand = SpeedChoice() == SpeedSteps.Length;
-            SetSpeed(Mathf.Round(value * 20f) / 20f);
+            SpeedControls.SetSpeed(Mathf.Round(value * 20f) / 20f);
         },
         XingShuConfigKeys.TimeScaleDefault);
 
-    s.Slide("game-speed/emotes",
+    s.Choice("game-speed/mine", () => SpeedOf(MyTurnSpeeds, SpeedSettings.MyTurn),
+        choice => SpeedSettings.MyTurn = MyTurnSpeeds[Mathf.Clamp(choice, 0, MyTurnSpeeds.Length - 1)], 0);
+    s.Choice("game-speed/replay", () => SpeedOf(ReplaySpeeds, SpeedSettings.Replay),
+        choice => SpeedSettings.Replay = ReplaySpeeds[Mathf.Clamp(choice, 0, ReplaySpeeds.Length - 1)], 0);
+    s.Switch("game-speed/match", () => SpeedSettings.OnlyInMatch, on => SpeedSettings.OnlyInMatch = on, XingShuConfigKeys.SpeedOnlyInMatchDefault);
+
+    s.Switch("game-speed/pad", () => SpeedSettings.Pad, on => SpeedSettings.Pad = on, XingShuConfigKeys.SpeedPadDefault);
+    s.Press("game-speed/place", SpeedPad.ResetPlace).ShownIf(() => SpeedSettings.Pad);
+    s.Switch("game-speed/notice", () => SpeedSettings.Notice, on => SpeedSettings.Notice = on, XingShuConfigKeys.SpeedNoticeDefault);
+    s.Slide("game-speed/step", () => SpeedSettings.StepSize, value => SpeedSettings.StepSize = value, SpeedRules.StepSize);
+    s.Choice("game-speed/emotes",
+        () => _stayByHand ? StaySteps.Length : StayStep(PingDisplayTiming.ExtensionSeconds),
+        step =>
+        {
+            if (step < 0 || step > StaySteps.Length) return;
+            _stayByHand = step == StaySteps.Length;
+            if (!_stayByHand) PingDisplayTiming.ExtensionSeconds = StaySteps[step];
+        },
+        StayStep(XingShuConfigKeys.PingAccelExtendSecondsDefault));
+    s.Slide("game-speed/stay",
         () => PingDisplayTiming.ExtensionSeconds,
-        value => PingDisplayTiming.ExtensionSeconds = Mathf.Round(value * 2f) * .5f,
+        value =>
+        {
+            _stayByHand = true;
+            PingDisplayTiming.ExtensionSeconds = Mathf.Round(value);
+        },
         XingShuConfigKeys.PingAccelExtendSecondsDefault);
+    s.Switch("game-speed/always", () => SpeedSettings.StayAlways, on => SpeedSettings.StayAlways = on, XingShuConfigKeys.PingExtendAlwaysDefault);
+    s.Many("game-speed/clocks", SpeedClock(SpeedClockKind.Others), SpeedClock(SpeedClockKind.Results), SpeedClock(SpeedClockKind.Room), SpeedClock(SpeedClockKind.Story), SpeedClock(SpeedClockKind.Messages));
+    // There is no key to hold on a phone.
+    s.Slide("game-speed/hold", () => SpeedSettings.Hold, value => SpeedSettings.Hold = Mathf.Round(value * 2f) * .5f, XingShuConfigKeys.SpeedHoldDefault)
+        .ShownIf(() => !XingShuMobileUIHelper.IsMobile);
 
     s.Choice("game-speed/engine",
         () => (int)XingShuSpeedEngineCoordinator.CurrentEngine,
@@ -154,28 +188,27 @@ private static void BindViewSpeed(CenterStore s)
         },
         XingShuConfigKeys.GameSpeedEngineModeDefault)
         .ShownIf(() => XingShuSpeedEngineCoordinator.SupportsNativeEngine);
-    s.Switch("game-speed/mine",
-        () => XingShuSpeedEngineCoordinator.SmartPauseEnabled,
-        on => XingShuSpeedEngineCoordinator.SetSmartPauseEnabled(on),
-        XingShuConfigKeys.NativeSmartPauseEnabledDefault)
-        .ShownIf(() => XingShuSpeedEngineCoordinator.IsNativeAvailable);
     s.Also("game-speed", () =>
     {
-        if (!NativeSpeed()) return null;
-        bool wasManagedOn = GameSpeedControllerGUI.IsSpeedEnabled;
-        bool wasNativeOn = XingShuConfigService.GetBool(XingShuConfigKeys.NativeSpeedEnabled, XingShuConfigKeys.NativeSpeedEnabledDefault);
-        float wasNativeVal = XingShuConfigService.GetFloat(
-            XingShuConfigKeys.NativeSpeedValue,
-            XingShuConfigKeys.NativeSpeedValueDefault,
-            XingShuConfigKeys.NativeSpeedValueMin,
-            XingShuConfigKeys.NativeSpeedValueMax);
-        // Reset native speed cleanly and record exact enabled flags for both engines so Undo restores without cross-corrupting Managed.
+        // A choice only remembers that a number was set by hand, not which one. This is undone last.
+        float own = GameSpeedControllerGUI.CurrentTimeScale, stay = PingDisplayTiming.ExtensionSeconds;
+        bool same = Mathf.Abs(own - XingShuConfigKeys.TimeScaleDefault) < .005f && Mathf.Abs(stay - XingShuConfigKeys.PingAccelExtendSecondsDefault) < .05f;
+        Action numbers = same ? (Action)null : () =>
+        {
+            GameSpeedControllerGUI.SetTimeScale(own);
+            PingDisplayTiming.ExtensionSeconds = stay;
+        };
+        // What is not in use keeps its own speed, so it is set back here and not by the lines above.
+        if (!SpeedControls.Native) return numbers;
+        bool gameOn = GameSpeedControllerGUI.IsSpeedEnabled, systemOn = XingShuSpeedEngineCoordinator.NativeEnabled;
+        float system = XingShuSpeedEngineCoordinator.NativeSpeed;
         XingShuSpeedEngineCoordinator.SetNativeSpeed(XingShuConfigKeys.NativeSpeedValueDefault);
         return () =>
         {
-            GameSpeedControllerGUI.SetEnabled(wasManagedOn);
-            if (XingShuSpeedEngineCoordinator.IsNativeAvailable) XingShuSpeedEngineCoordinator.SetNativeEnabled(wasNativeOn);
-            XingShuSpeedEngineCoordinator.SetNativeSpeed(wasNativeVal);
+            GameSpeedControllerGUI.SetEnabled(gameOn);
+            XingShuSpeedEngineCoordinator.SetNativeEnabled(systemOn);
+            XingShuSpeedEngineCoordinator.SetNativeSpeed(system);
+            numbers?.Invoke();
         };
     });
 }

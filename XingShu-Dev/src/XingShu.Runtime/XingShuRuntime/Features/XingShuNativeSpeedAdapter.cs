@@ -63,6 +63,11 @@ namespace XingShuRuntime.Features
 
         internal static bool IsAvailable => _isAvailable;
         internal static NativeAdapterStatus Status => _status;
+
+        // 星枢自己的组件（tools/system_clock/version.rs）多报这一项：只加快游戏本身，视频和声音不动，最高 100 倍。
+        private const uint OWN_COMPONENT = 0x10;
+        internal static bool OnlyTheGame => (_latestStatus.Capabilities & OWN_COMPONENT) != 0;
+        internal static float Most => OnlyTheGame ? Utilities.SpeedRules.Most : Utilities.SpeedRules.Handy;
         internal static string LastErrorMessage => _lastErrorMessage;
 
         /// <summary>
@@ -118,6 +123,9 @@ namespace XingShuRuntime.Features
             }
         }
 
+        private static double _retryAt;
+        private static bool _toldFailure;
+
         private static bool SendCommand(bool enabled, float speed, bool reset = false, bool shutdown = false, bool force = false)
         {
             uint flags = 0;
@@ -134,6 +142,10 @@ namespace XingShuRuntime.Features
                     return true;
                 }
             }
+
+            // 写不进去时隔一秒再试，不每帧重写。
+            double now = Utilities.ThinkingClock.RealSeconds();
+            if (!reset && !shutdown && now < _retryAt) return false;
 
             string sessionDir = GetSessionDirectory();
             try
@@ -179,12 +191,16 @@ namespace XingShuRuntime.Features
                 _lastSentEnabled = enabled;
                 _lastSentSpeed = speed;
                 _lastSentFlags = flags;
+                _retryAt = 0d;
+                _toldFailure = false;
 
                 return true;
             }
             catch (Exception ex)
             {
-                UnityEngine.Debug.LogWarning("[XingShu NativeSpeed IPC] SendCommand 异常: " + ex.Message);
+                _retryAt = now + 1d;
+                if (!_toldFailure) UnityEngine.Debug.LogWarning("[XingShu NativeSpeed IPC] SendCommand 异常: " + ex.Message);
+                _toldFailure = true;
                 return false;
             }
         }
@@ -264,23 +280,12 @@ namespace XingShuRuntime.Features
             return true;
         }
 
-        internal static bool SetSpeed(float speed)
-        {
-            _lastRequestedSpeed = speed;
-            if (!_isAvailable) return false;
-            return SendCommand(_lastRequestedEnabled, speed);
-        }
-
-        internal static bool SetEnabled(bool enabled)
+        internal static bool Drive(bool enabled, float speed)
         {
             _lastRequestedEnabled = enabled;
+            _lastRequestedSpeed = speed;
             if (!_isAvailable) return false;
-            return SendCommand(enabled, _lastRequestedSpeed);
-        }
-
-        internal static bool SetManagedMode(bool managed)
-        {
-            return true;
+            return SendCommand(enabled, speed);
         }
 
         internal static bool Reset()
@@ -301,14 +306,23 @@ namespace XingShuRuntime.Features
             return _lastRequestedSpeed;
         }
 
+        private static int _readFrame = -1;
+        private static ulong _readFor;
+        private static float _nextRead, _effective = 1.0f;
+
+        /// <summary>组件写下的实际倍数。状态文件不必每帧都打开，发出新指令后会立刻再看。</summary>
         internal static float GetEffectiveSpeed()
         {
-            StatusData st;
-            if (TryReadStatus(out st))
+            if (_readFrame == Time.frameCount) return _effective;
+            _readFrame = Time.frameCount;
+            if (_readFor == _sequence && Time.unscaledTime < _nextRead) return _effective;
+            if (TryReadStatus(out StatusData st))
             {
-                return st.EffectiveSpeed;
+                _effective = st.EffectiveSpeed;
+                _readFor = st.AckSequence;
             }
-            return 1.0f;
+            _nextRead = Time.unscaledTime + 0.25f;
+            return _effective;
         }
 
         internal static bool GetEnabled()
@@ -328,7 +342,7 @@ namespace XingShuRuntime.Features
                 case NativeAdapterStatus.Ready:
                     return "● 原生时间加速已就绪 (Session IPC v1)";
                 case NativeAdapterStatus.NotRunning:
-                    return "○ 原生组件未运行 (游戏根目录需部署支持 IPC 的 version.dll)";
+                    return "○ 原生组件未运行 (请在启动器的加速设置里安装)";
                 case NativeAdapterStatus.WaitingForNative:
                     return "◌ 正在等待原生组件握手响应...";
                 case NativeAdapterStatus.IncompatibleVersion:

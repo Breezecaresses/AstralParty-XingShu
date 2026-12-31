@@ -514,7 +514,7 @@ pub fn inventory(db: &Database, game: &GameInstallation) -> HubResult<ExtensionI
     if root.join("dependence/apx_modern_assist_ui.bundle").is_file() { apx_markers.push("dependence/apx_modern_assist_ui.bundle"); }
     if root.join("BepInEx/core").is_dir() { apx_markers.push("BepInEx"); }
     if root.join("MelonLoader").is_dir() { apx_markers.push("MelonLoader"); }
-    if root.join("winhttp.dll").is_file() && root.join("version.dll").is_file() {
+    if root.join("winhttp.dll").is_file() && root.join("version.dll").is_file() && !crate::system_clock::is_ours(&root.join("version.dll")) {
         apx_markers.push("两个加载文件同时存在（winhttp.dll 与 version.dll），可能互相影响");
     }
     apx_markers.sort();

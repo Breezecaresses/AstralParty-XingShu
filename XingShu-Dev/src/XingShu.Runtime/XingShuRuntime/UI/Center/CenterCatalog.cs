@@ -572,18 +572,31 @@ internal static class CenterCatalog
         new CenterFeature
         {
             Group = "view", Id = "game-speed", Tab = 0, Title = "加速", Old = "游戏变速 倍速 全局变速 原生",
-            What = "加快动画和走路，也可以放慢。服务器的计时不会变。",
+            What = "加快走路、动画和视频，也可以放慢。倒计时仍按真实时间走，服务器的计时不会变。",
             First = new[]
             {
-                G("times", "几倍", "刚装好时是 1 倍，选好倍数才会变快", "1.5", "2", "3", "5", "自己调"), When("times", 4, R("own", "自己调", .1f, 10f, .05f, " 倍", false, "低于 0.8 倍时，要开着“超时保护”。用系统组件时，最慢是 0.25 倍")),
-                R("emotes", "标点和表情多停几秒", 0, 15, .5f, " 秒", false, "加速超过原速时有效。0 秒就是按原来的时间显示"),
+                N("state"),
+                G("times", "几倍", null, "1.5", "2", "3", "5", "自己调"), When("times", 4, R("own", "自己调", .1f, 10f, .05f, " 倍", false, "低于 0.8 倍时，要开着“超时保护”。用系统组件时，最慢是 0.25 倍。要超过 10 倍，请按加减按钮或快捷键，最高 100 倍")),
+                G("mine", "轮到我操作时", "掷骰、出牌、选牌、防御和投票时", "不变", "原速", "1.5 倍", "2 倍"),
+                G("replay", "看回放时", "回放自己也在加快时，取快的那个，不会相乘", "不变", "原速", "2 倍", "3 倍", "5 倍"),
+                S("match", "只在对局里加速", "在大厅和房间里保持原速"),
             },
             More = new[]
             {
-                G("engine", "加速方式", "系统组件要另外安装，装好后重开游戏才有效，只有电脑能用", "游戏内", "系统组件"),
-                When("engine", 1, S("mine", "合作局轮到我时恢复原速", "要你选牌、选目标或防御时也会恢复")),
+                S("pad", "一直显示加减按钮", "可以拖到别处。手机上也能用"), B("place", "加减按钮的位置", "放回原处"),
+                S("notice", "改变倍数时提示现在几倍"),
+                R("step", "每次加减多少", .05f, 5f, .05f, " 倍", false, "按一下加减按钮或快捷键时改变的倍数"),
+                G("emotes", "标点和表情多停几秒", "加速超过原速时有效", "不多停", "5 秒", "10 秒", "30 秒", "自己调"), When("emotes", 4, R("stay", "自己调", 0, 300, 1, " 秒", false)),
+                S("always", "原速时也多停"),
+                P("clocks", "按真实时间走的倒计时", "没有勾选的会和游戏一起变快。你自己选角色和操作的时间始终不变", "别人的操作", "结算", "房间等待", "剧情", "消息和弹窗"),
+                R("hold", "按住快捷键时加速到", 1.5f, 10f, .5f, " 倍", false, "先在下面设好“按住临时加速”的按键。没有开启加速时也能用"),
+                G("engine", "加速方式", "“游戏内”不用安装别的东西，电脑和手机都能用。“系统组件”直接加快整个游戏程序，只有电脑能用，要先在启动器的加速设置里安装", "游戏内", "系统组件"),
             },
-            Keys = new[] { new[] { "开关加速", "Acceleration" }, new[] { "打开这一页", "SpeedPanel" } },
+            Keys = new[]
+            {
+                new[] { "开关加速", "Acceleration" }, new[] { "快一档", "SpeedFaster" }, new[] { "慢一档", "SpeedSlower" },
+                new[] { "按住临时加速", "SpeedHold" }, new[] { "打开这一页", "SpeedPanel" },
+            },
         },
         new CenterFeature
         {
@@ -724,6 +737,7 @@ internal static class CenterCatalog
     internal static readonly string[][] Shortcuts =
     {
         new[] { "Center", "打开或关闭功能中心" }, new[] { "AssistVisibility", "显示或隐藏悬浮球" }, new[] { "Acceleration", "开关加速" },
+        new[] { "SpeedFaster", "加速快一档" }, new[] { "SpeedSlower", "加速慢一档" }, new[] { "SpeedHold", "按住临时加速" },
         new[] { "SpeedPanel", "打开加速页" }, new[] { "SkipAnimationToggle", "开关跳过动画" }, new[] { "ReplayPanel", "打开看回放" }, new[] { "HandCardDebug", "打开队友手牌的设置" },
         new[] { "HandOrganizerToggle", "展开手牌面板第二排" }, new[] { "StatsBoardHold", "按住展开对局统计" },
         new[] { "CameraUp", "镜头向上" }, new[] { "CameraDown", "镜头向下" }, new[] { "CameraLeft", "镜头向左" }, new[] { "CameraRight", "镜头向右" },

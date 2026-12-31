@@ -50,7 +50,7 @@ internal sealed class SkipAnimationWatch
     private SkillWindow _skillWindow;
     private object _skillCts;
     private bool _skillPending;
-    private float _skillSince;
+    private double _skillSince;
 
     private CrabManager _crab;
     private MapGimmickManager _crabOwner;
@@ -68,8 +68,8 @@ internal sealed class SkipAnimationWatch
     private FightWindow _intro;
     private object _introPlayer;
     private int _introFrame;
-    private float _introStartTime;
-    private const float IntroTimeoutSeconds = 5f;
+    private double _introStartTime;
+    private const double IntroTimeoutSeconds = 5d;
 
     internal SkipAnimationWatch(SkipAnimationGuards guards)
     {
@@ -105,7 +105,7 @@ internal sealed class SkipAnimationWatch
         {
             _entranceUntil = Math.Max(_entranceUntil, Time.time + ms / 1000f);
         }
-        if (!isSpan && _performReadFrame == frame && (_performKept || ms <= SkipAnimationPolicy.AlreadyScaledCapMs))
+        if (!isSpan && _performReadFrame == frame && (_performKept || ms <= SkipAnimationPolicy.AlreadyScaledCapMs * ctx.Clock))
         {
             _performReadFrame = -1;
             return new SkipWait(SkipPart.Skill, SkipWaitKind.Untouched);
@@ -238,7 +238,7 @@ internal sealed class SkipAnimationWatch
             if (part == null || !part.visible) continue;
             // The caller reports the final length through NoteResolved.
             _claimed = tip;
-            wait = new SkipWait(SkipPart.Banner, tip.HoldsMatch ? SkipWaitKind.Reading : SkipWaitKind.Untouched);
+            wait = new SkipWait(SkipPart.Banner, tip.HoldsMatch ? SkipWaitKind.Reading : SkipWaitKind.Lingering);
             return true;
         }
         return false;
@@ -598,16 +598,16 @@ internal sealed class SkipAnimationWatch
             GGraph loader = (shown.contentPane as UISkillWindow)?.loader_Character;
             bool alreadyReady = cts is CtsInfo info && !info.IsCancellationRequested && loader != null && !loader.isDisposed && loader.visible && PlayingVideo(loader) != null;
             _skillPending = alreadyReady;
-            if (alreadyReady) _skillSince = Time.unscaledTime;
+            if (alreadyReady) _skillSince = ThinkingClock.RealSeconds();
             else return;
         }
         else if (cts != null && !ReferenceEquals(cts, _skillCts))
         {
             _skillCts = cts;
             _skillPending = true;
-            _skillSince = Time.unscaledTime;
+            _skillSince = ThinkingClock.RealSeconds();
         }
-        if (!_skillPending || rate <= 1f || Time.unscaledTime - _skillSince < keepSeconds) return;
+        if (!_skillPending || rate <= 1f || ThinkingClock.RealSeconds() - _skillSince < keepSeconds) return;
         _skillPending = false;
         SkillFinished.Invoke(shown, new object[] { null, VideoFinished });
         SkippedVideos++;
@@ -648,7 +648,7 @@ internal sealed class SkipAnimationWatch
         _intro = window;
         _introPlayer = player;
         _introFrame = Time.frameCount;
-        _introStartTime = Time.unscaledTime;
+        _introStartTime = ThinkingClock.RealSeconds();
         return true;
     }
 
@@ -685,7 +685,7 @@ internal sealed class SkipAnimationWatch
     private void ContinueIntro(bool force)
     {
         if (_intro == null) return;
-        bool timedOut = Time.unscaledTime - _introStartTime >= IntroTimeoutSeconds;
+        bool timedOut = ThinkingClock.RealSeconds() - _introStartTime >= IntroTimeoutSeconds;
         bool windowGone = _intro.isDisposed || !_intro.isShowing;
         try
         {
@@ -770,11 +770,13 @@ internal sealed class SkipAnimationWatch
         }
         if (ReferenceEquals(player, _video) && Mathf.Approximately(rate, _videoRate)) return;
         if (!ReferenceEquals(player, _video) && rate <= 1f) return;
-        SetVideoSpeed(player, rate);
+        if (!SpeedVideos.Has(player)) SetVideoSpeed(player, rate);
         if (rate > 1f && !ReferenceEquals(player, _video)) SkippedVideos++;
         _video = player;
         _videoRate = rate;
     }
+
+    internal float VideoRate(object player) => player != null && ReferenceEquals(player, _video) ? _videoRate : 1f;
 
     private static object PlayingVideo(GGraph graph)
     {
@@ -868,7 +870,7 @@ internal sealed class SkipAnimationWatch
             object player = _video;
             _video = null;
             _videoRate = 1f;
-            try { SetVideoSpeed(player, 1f); }
+            try { if (!SpeedVideos.Has(player)) SetVideoSpeed(player, 1f); }
             catch { }
         }
         _claimed = null;

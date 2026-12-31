@@ -8,7 +8,7 @@ internal enum XingShuShortcut
     Center, SpeedPanel, Acceleration, ModsPanel, ReplayPanel, AssistVisibility,
     HandCardDebug, CameraLeft, CameraRight, CameraUp, CameraDown, CameraCancelDrag,
     HandOrganizerToggle, StatsBoardHold,
-    SkipAnimationToggle
+    SkipAnimationToggle, SpeedFaster, SpeedSlower, SpeedHold
 }
 
 /// <summary>Cached bindings shared by every runtime input handler. Preferences are read only on load.</summary>
@@ -56,14 +56,17 @@ internal static class XingShuHotkeys
         new Binding(XingShuShortcut.CameraCancelDrag, "暂停自由镜头拖动（按住）", "XINGSHU_CAMERA_CANCEL_HOTKEY", KeyCode.Escape),
         new Binding(XingShuShortcut.HandOrganizerToggle, "展开 / 收起手牌面板第二排", XingShuConfigKeys.HandOrganizerHotkey, KeyCode.Tab),
         new Binding(XingShuShortcut.StatsBoardHold, "展开对局统计（按住）", XingShuConfigKeys.StatsBoardHoldHotkey, KeyCode.V),
-        new Binding(XingShuShortcut.SkipAnimationToggle, "开关跳过动画", XingShuConfigKeys.SkipAnimationHotkey, KeyCode.None)
+        new Binding(XingShuShortcut.SkipAnimationToggle, "开关跳过动画", XingShuConfigKeys.SkipAnimationHotkey, KeyCode.None),
+        new Binding(XingShuShortcut.SpeedFaster, "加速：快一档", XingShuConfigKeys.SpeedFasterHotkey, KeyCode.Equals, XingShuHotkeyModifiers.Alt),
+        new Binding(XingShuShortcut.SpeedSlower, "加速：慢一档", XingShuConfigKeys.SpeedSlowerHotkey, KeyCode.Minus, XingShuHotkeyModifiers.Alt),
+        new Binding(XingShuShortcut.SpeedHold, "临时加速（按住）", XingShuConfigKeys.SpeedHoldHotkey, KeyCode.None)
     };
     // A binding this window has no use for: it takes no key away from the others, and what is saved for it stays.
     private static XingShuShortcut? _left;
     private static readonly KeyCode[] Keys = (KeyCode[])Enum.GetValues(typeof(KeyCode));
     private static bool _loaded, _waitForRelease;
     private static int _blockedFrame = -1;
-    private static float _captureUntil;
+    private static double _captureUntil;
     internal static int Revision { get; private set; }
     internal static int CapturingIndex { get; private set; } = -1;
     internal const string Guide = "点击按键开始修改；按 Esc 取消。支持键盘、鼠标侧键及 Ctrl / Shift / Alt 组合键。";
@@ -183,7 +186,18 @@ internal static class XingShuHotkeys
         if (CapturingIndex >= 0 || _waitForRelease || Time.frameCount == _blockedFrame || binding.Key == KeyCode.None) return false;
         if (action == XingShuShortcut.Acceleration && binding.Key == KeyCode.LeftControl)
             return XingShuCentralInputManager.TryConsumeLeftCtrlTap(owner);
-        return XingShuCentralInputManager.TryConsumeHotkeyChord(owner, binding.Key, binding.Modifiers, exactModifiers: true);
+        return XingShuCentralInputManager.TryConsumeHotkeyChord(owner, binding.Key, binding.Modifiers, exactModifiers: true) ||
+            Twin(binding) != KeyCode.None && XingShuCentralInputManager.TryConsumeHotkeyChord(owner, Twin(binding), binding.Modifiers, exactModifiers: true);
+    }
+
+    // Plus and minus are on the number pad as well.
+    private static KeyCode Twin(Binding binding)
+    {
+        if (binding.Action != XingShuShortcut.SpeedFaster && binding.Action != XingShuShortcut.SpeedSlower) return KeyCode.None;
+        KeyCode twin = binding.Key == KeyCode.Equals ? KeyCode.KeypadPlus : binding.Key == KeyCode.Minus ? KeyCode.KeypadMinus : KeyCode.None;
+        foreach (Binding other in Bindings)
+            if (Same(other, twin, binding.Modifiers)) return KeyCode.None;
+        return twin;
     }
 
     // F1 and its neighbours write nothing, so they work while something is typed as well.
@@ -194,11 +208,11 @@ internal static class XingShuHotkeys
         return XingShuCentralInputManager.TryConsumeHotkeyChord(owner, binding.Key, binding.Modifiers, exactModifiers: true, allowDuringTextEntry: true);
     }
 
-    internal static bool IsHeld(XingShuShortcut action)
+    internal static bool IsHeld(XingShuShortcut action, string owner = "XingShu.Camera")
     {
         Binding binding = Get(action);
         return CapturingIndex < 0 && !_waitForRelease && Time.frameCount != _blockedFrame && binding.Key != KeyCode.None &&
-            XingShuCentralInputManager.CanProcessHotkey("XingShu.Camera") && Input.GetKey(binding.Key) &&
+            XingShuCentralInputManager.CanProcessHotkey(owner) && (Input.GetKey(binding.Key) || Twin(binding) != KeyCode.None && Input.GetKey(Twin(binding))) &&
             XingShuCentralInputManager.GetCurrentModifiers() == binding.Modifiers;
     }
 
@@ -207,7 +221,7 @@ internal static class XingShuHotkeys
         EnsureLoaded(); CancelCapture();
         if (index < 0 || index >= Count || !XingShuCentralInputManager.AcquireKeyboardCapture(CaptureOwner, XingShuInputCaptureMode.KeyboardOnly))
         { Status = "当前有其他输入窗口，请先关闭后再修改。"; return false; }
-        CapturingIndex = index; _captureUntil = Time.realtimeSinceStartup + 20f;
+        CapturingIndex = index; _captureUntil = Utilities.ThinkingClock.RealSeconds() + 20d;
         Status = "正在修改「" + Bindings[index].Name + "」：按下键盘按键或鼠标侧键，Esc 取消。";
         return true;
     }
@@ -233,7 +247,7 @@ internal static class XingShuHotkeys
             _waitForRelease = false;
             return;
         }
-        if (!Application.isFocused || Time.realtimeSinceStartup > _captureUntil || Input.GetKeyDown(KeyCode.Escape))
+        if (!Application.isFocused || Utilities.ThinkingClock.RealSeconds() > _captureUntil || Input.GetKeyDown(KeyCode.Escape))
         { CancelCapture(); return; }
         foreach (KeyCode key in Keys)
         {
@@ -257,6 +271,7 @@ internal static class XingShuHotkeys
             ((modifiers & XingShuHotkeyModifiers.Shift) != 0 ? "Shift + " : "") +
             ((modifiers & XingShuHotkeyModifiers.Alt) != 0 ? "Alt + " : "");
         string name = key == KeyCode.BackQuote ? "`" : key == KeyCode.LeftControl ? "左 Ctrl（轻按）" : key == KeyCode.Escape ? "Esc" :
+            key == KeyCode.Equals ? "=" : key == KeyCode.Minus ? "-" : key == KeyCode.KeypadPlus ? "小键盘 +" : key == KeyCode.KeypadMinus ? "小键盘 -" :
             key == KeyCode.LeftArrow ? "←" : key == KeyCode.RightArrow ? "→" : key == KeyCode.UpArrow ? "↑" : key == KeyCode.DownArrow ? "↓" :
             key == KeyCode.Mouse3 ? "鼠标侧键 1" : key == KeyCode.Mouse4 ? "鼠标侧键 2" :
             key == KeyCode.Mouse5 ? "鼠标侧键 3" : key == KeyCode.Mouse6 ? "鼠标侧键 4" : key.ToString();

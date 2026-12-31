@@ -146,7 +146,8 @@ internal sealed partial class AssistBallGUI
 		if (_ballSpeedRead < 0f || Mathf.Abs(Time.unscaledTime - _ballSpeedRead) >= SpeedReadAgain)
 		{
 			_ballSpeedRead = Time.unscaledTime;
-			_ballSpeed = ReadSpeedEnabled() ? SpeedOnBall(ReadConfiguredSpeed()) : "";
+			float speed = SpeedControls.Applied;
+			_ballSpeed = SpeedRules.IsNormal(speed) ? "" : SpeedOnBall(speed);
 		}
 		float scale = EffectiveScale;
 		Vector2 stands = _ballButtonRt.anchoredPosition;
