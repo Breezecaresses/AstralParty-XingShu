@@ -16,6 +16,8 @@ internal static class ShopCoinsTests
     {
         Prices();
         Leaves();
+        Speeds();
+        Clock();
         Stays();
         Visits();
         Book();
@@ -33,7 +35,7 @@ internal static class ShopCoinsTests
     private static int Look(ShopSkip skip, ShopOffer offer, int gold, ref double now, double seconds)
     {
         int pressed = 0;
-        for (double end = now + seconds; now < end; now += .1) if (skip.Leaves(offer, gold, now, out _)) pressed++;
+        for (double end = now + seconds; now < end; now += .1) if (skip.Leaves(offer, gold, now, 1f, out _)) pressed++;
         return pressed;
     }
 
@@ -61,13 +63,58 @@ internal static class ShopCoinsTests
     {
         var skip = new ShopSkip();
         ShopOffer offer = Offer(7, 15);
-        Check(!skip.Leaves(offer, 11, 0, out _), "never at once");
-        Check(!skip.Leaves(offer, 11, ShopSkip.Settle - .01, out _), "nor a little later");
-        Check(skip.Leaves(offer, 11, ShopSkip.Settle, out bool first) && first, "then it is");
-        Check(!skip.Leaves(offer, 11, ShopSkip.Settle + .1, out _), "not again right away");
-        Check(skip.Leaves(offer, 11, ShopSkip.Settle + ShopSkip.Again, out first) && !first, "but again when nothing came of it");
+        Check(!skip.Leaves(offer, 11, 0, 1f, out _), "never at once");
+        Check(!skip.Leaves(offer, 11, ShopSkip.Settle - .01, 1f, out _), "nor a little later");
+        Check(skip.Leaves(offer, 11, ShopSkip.Settle, 1f, out bool first) && first, "then it is");
+        Check(!skip.Leaves(offer, 11, ShopSkip.Settle + .1, 1f, out _), "not again right away");
+        Check(skip.Leaves(offer, 11, ShopSkip.Settle + ShopSkip.Again, 1f, out first) && !first, "but again when nothing came of it");
         double now = 5;
         Check(Look(skip, offer, 11, ref now, 60) == ShopSkip.Most - 2, "and not forever");
+    }
+
+    // How long it takes until the shop is left while the game runs so many times as fast.
+    private static double After(float speed)
+    {
+        var skip = new ShopSkip();
+        ShopOffer offer = Offer(7, 15);
+        for (int i = 0; i <= 1000; i++) if (skip.Leaves(offer, 11, i * .001, speed, out _)) return i * .001;
+        return -1;
+    }
+
+    private static void Speeds()
+    {
+        bool Near(double a, double b) => Math.Abs(a - b) < .0015;
+        Check(Near(After(1f), ShopSkip.Settle), "the usual speed");
+        Check(Near(After(2f), ShopSkip.Settle / 2), "half of it at twice the speed");
+        Check(Near(After(10f), ShopSkip.Least) && Near(After(100f), ShopSkip.Least), "but a moment is always left");
+        foreach (float odd in new[] { .5f, 0f, -3f, float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+            Check(Near(After(odd), ShopSkip.Settle), "never longer than usual, and no nonsense: " + odd);
+        // Coins that arrive while the game is fast start the wait again.
+        var skip = new ShopSkip();
+        ShopOffer offer = Offer(7, 15);
+        skip.Leaves(offer, 2, 0, 10f, out _);
+        Check(!skip.Leaves(offer, 11, ShopSkip.Least, 10f, out _) && !skip.Leaves(offer, 11, ShopSkip.Least * 1.9, 10f, out _)
+            && skip.Leaves(offer, 11, ShopSkip.Least * 2.1, 10f, out _), "it waits anew when they change");
+        // Nothing comes back from the server any sooner.
+        Check(!skip.Leaves(offer, 11, ShopSkip.Least * 2.1 + ShopSkip.Again - .01, 10f, out _), "asking again is not hurried");
+        // Changed on the way.
+        skip = new ShopSkip();
+        skip.Leaves(offer, 11, 0, 1f, out _);
+        Check(!skip.Leaves(offer, 11, .2, 1f, out _) && skip.Leaves(offer, 11, .2, 10f, out _), "what counts is the speed of now");
+    }
+
+    // The clock of the game for the card shop.
+    private static void Clock()
+    {
+        var clock = new ShopClock();
+        object visit = new object(), next = new object();
+        Check(!clock.Ready(null, true, 0), "no shop");
+        Check(!clock.Ready(visit, false, 1) && !clock.Ready(visit, false, 1 + ShopClock.Longest - .01), "not before it runs");
+        Check(clock.Ready(visit, true, 2), "it runs");
+        Check(clock.Ready(visit, false, 2.1) && clock.Ready(visit, false, 60), "it has run, whatever became of it");
+        Check(!clock.Ready(next, false, 61), "the next shop has one of its own");
+        Check(!clock.Ready(next, false, 61 + ShopClock.Longest - .01) && clock.Ready(next, false, 61 + ShopClock.Longest), "one that never comes does not hold anybody forever");
+        Check(!clock.Ready(null, false, 90) && !clock.Ready(next, false, 91), "closed in between");
     }
 
     private static void Stays()

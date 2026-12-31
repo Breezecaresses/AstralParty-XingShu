@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using Core.Scene;
@@ -28,6 +29,8 @@ namespace XingShuRuntime.Utilities
         private static readonly FieldInfo FieldChallengeSn = typeof(FightWindow).GetField("challengeActionSn", NonPubInst);
         private static readonly FieldInfo FieldAttacker = typeof(FightWindow).GetField("_AttackerData", NonPubInst);
         private static readonly FieldInfo FieldDefender = typeof(FightWindow).GetField("_DefenderData", NonPubInst);
+        // The game hands these out as well, but only as a type from an assembly that is not referenced here.
+        private static readonly FieldInfo FieldClocks = typeof(OperationTimer).GetField("timerDict", BindingFlags.Static | BindingFlags.NonPublic);
 
         private const int CardIdRemoteDice = 20005;
         private const int CardIdDestinyGuide = 20032;
@@ -61,6 +64,7 @@ namespace XingShuRuntime.Utilities
         private double _seenShopAt;
         private long _handledShopSn;
         private readonly bool[] _skipPoor = new bool[4];
+        private static readonly ShopClock CardClock = new ShopClock();
         private readonly ShopSkip[] _poorShops = { new ShopSkip(), new ShopSkip(), new ShopSkip(), new ShopSkip() };
         private readonly PanelGuard _shopGuard = new PanelGuard("shops");
         private long _seenChallengeSn;
@@ -411,7 +415,7 @@ namespace XingShuRuntime.Utilities
             BattlePlayerData self = gm.battle.GetSelfPlayerData();
             if (leave == null || self?.Property?.gold == null) return;
             int gold = self.Property.gold.Value;
-            if (!skip.Leaves(offer, gold, now, out bool first)) return;
+            if (!skip.Leaves(offer, gold, now, SkipAnimationRuntime.ClockSpeed, out bool first)) return;
             leave.onClick.Call();
             if (first) ShowToast("星币不够，已离开" + ShopName(kind) + "（最低 " + offer.Cheapest + "，你有 " + gold + "）");
         }
@@ -432,7 +436,23 @@ namespace XingShuRuntime.Utilities
                 case ShopKind.Candy: button = (ShownNativeWindows.Find<LandVendorWindow>(ui)?.contentPane as UILandVendorWindow)?.btn_Cancel; break;
                 case ShopKind.Plants: button = (ShownNativeWindows.Find<LandBuildShopWindow>(ui)?.contentPane as UILandBuildShopWindow)?.btn_Cancel; break;
             }
-            return button != null && !button.isDisposed && button.visible && button.touchable ? button : null;
+            if (button == null || button.isDisposed || !button.visible || !button.touchable) return null;
+            GameLogicManager gm = SimpleSingletonProvider<GameLogicManager>.inst;
+            LandLogic land = gm?.land;
+            if (kind == ShopKind.Cards && !CardClock.Ready(land?.CardShopAction, ClockRuns(gm), ThinkingClock.RealSeconds())) return null;
+            return button;
+        }
+
+        // The card shop can be left before the game has set the clock for it, because an effect is loaded in between. That clock would then
+        // run for a request that is over already, and when it ends, it answers for whichever card shop is open by then.
+        private static bool ClockRuns(GameLogicManager gm)
+        {
+            long sn = gm?.land?.CardShopAction?.Sn ?? 0L;
+            RoomInfo room = gm?.room?.curRoomInfo;
+            if (sn == 0L || room == null) return false;
+            // In these the game sets no clock, see OperationTimer.ActionDownTime.
+            if (FieldClocks == null || room.IsCampaign() || room.MapType == 10 || room.MapType == 13) return true;
+            return FieldClocks.GetValue(null) is IDictionary clocks && clocks.Contains(sn);
         }
 
         private void TickAutoSkipMonster(GameLogicManager gm, double now)
