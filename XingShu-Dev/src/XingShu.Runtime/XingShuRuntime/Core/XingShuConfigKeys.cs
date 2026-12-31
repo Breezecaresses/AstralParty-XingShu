@@ -251,6 +251,9 @@ internal static class XingShuConfigKeys
 
 	internal const string AssistBirthdayDay = "XINGSHU_ASSIST_BIRTHDAY_DAY";
 
+	// Which of them were seen, and when for the first time.
+	internal const string AssistGreetingSeen = "XINGSHU_ASSIST_GREETING_SEEN";
+
 	// Wave 3: 对局增强 · 击飞概率 (MonsterKillProbability)
 	internal const string MatchKillEnabled = "XINGSHU_MATCH_KILL_ENABLED_V1";
 

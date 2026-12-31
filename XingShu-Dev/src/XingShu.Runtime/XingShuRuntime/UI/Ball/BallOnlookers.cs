@@ -9,7 +9,7 @@ internal sealed class BallOnlookers
     // Whoever has not moved for that long may be elsewhere.
     internal const double Awake = 6;
     // By then the best of a rare one was to be seen.
-    private const double Best = .7;
+    internal const double Best = .7;
 
     // What was drawn for the next small thing. Null if nothing was drawn yet.
     private bool? _next;
@@ -22,6 +22,8 @@ internal sealed class BallOnlookers
         _inFront = inFront;
         if (inFront && moved) _movedAt = now;
     }
+
+    internal bool InFront => _inFront;
 
     internal bool Looking(double now) => _inFront && _movedAt >= 0 && now >= _movedAt && now - _movedAt < Awake;
 

@@ -30,6 +30,8 @@ internal sealed class BallBirthday : BallShow
 
     internal override double Length => Blown + Ends;
 
+    internal int Who => _who;
+
     internal override double Told => Lit + Candles * LitStep;
 
     internal override int Seat(double at) => at < SeatFrom || at >= Length ? 0 : _who;

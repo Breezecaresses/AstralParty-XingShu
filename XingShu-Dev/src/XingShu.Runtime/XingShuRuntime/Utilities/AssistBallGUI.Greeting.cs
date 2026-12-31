@@ -40,6 +40,8 @@ internal sealed partial class AssistBallGUI
 	private int _treat = -1, _treatsLeft;
 	private readonly BallOnlookers _onlookers = new BallOnlookers();
 	private Vector3 _mouseWas;
+	private BallAlbum _album;
+	private BallShow _noted;
 
 	private void TickGreeting()
 	{
@@ -63,6 +65,7 @@ internal sealed partial class AssistBallGUI
 		if (show != null)
 		{
 			double at = show.At(now * 1000.0);
+			if (show != _noted && _onlookers.InFront && at >= (show.Small ? show.Length * BallOnlookers.Best : show.Told) && at < show.Length) SeenOnce(show);
 			if (show.Small)
 			{
 				_onlookers.Watch(show, at);
@@ -290,6 +293,17 @@ internal sealed partial class AssistBallGUI
 		if (birthday) _birthdayDay = _showDay;
 		else _greetDay = _showDay;
 		XingShuConfigService.SetInt(birthday ? XingShuConfigKeys.AssistBirthdayDay : XingShuConfigKeys.AssistGreetingDay, _showDay);
+		XingShuConfigService.Save();
+	}
+
+	private BallAlbum Album => _album ??= new BallAlbum(XingShuConfigService.GetString(XingShuConfigKeys.AssistGreetingSeen, ""));
+
+	// The small things begin whenever they like, the others on the day they are for.
+	private void SeenOnce(BallShow show)
+	{
+		_noted = show;
+		if (!Album.Note(show, show.Small ? DayNumber(DateTime.Now) : _showDay)) return;
+		XingShuConfigService.SetString(XingShuConfigKeys.AssistGreetingSeen, Album.ToString());
 		XingShuConfigService.Save();
 	}
 

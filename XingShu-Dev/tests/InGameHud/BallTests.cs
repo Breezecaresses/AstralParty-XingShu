@@ -564,6 +564,18 @@ internal static class BallTests
         Check(!eyes.Began(), "nor as the same one");
         Check(BallShow.Fade(0) == 1f && BallShow.Fade(BallShow.FadeTime / 2) == .5f && BallShow.Fade(BallShow.FadeTime) == 0f && BallShow.Fade(-1) == 0f, "it fades away");
 
+        // What was seen is kept with its first day, a rare one together with the one it comes from.
+        var album = new BallAlbum(null);
+        Check(album.ToString() == "" && album.First("phoenix") == 0, "nothing was seen yet");
+        Check(album.Note(phoenix, 20270101) && album.First("phoenix") == 20270101 && album.First("sparkler") == 20270101, "both");
+        Check(!album.Note(sparkler, 20270102) && album.First("sparkler") == 20270101, "the first day stays");
+        Check(album.Note(new BallBirthday(0, 127), 20270101) && album.First("birthday-127") == 20270101 && album.First("birthday-118") == 0, "each birthday by itself");
+        Check(new BallAlbum(album.ToString()).ToString() == album.ToString() && album.ToString() == "birthday-127=20270101;phoenix=20270101;sparkler=20270101", "read again");
+        Check(new BallAlbum(";=;a;b=;c=x;d=5;e=-20270101;f=20270101;=20270101").ToString() == "f=20270101", "only what makes sense");
+        for (int kind = 0; kind < BallTreat.Kinds; kind++)
+            Check(BallAlbum.IdOf(BallTreat.Get(0, kind, 0)) == BallAlbum.Treats[kind] && BallAlbum.IdOf(BallTreat.GetRare(0, kind)) == BallAlbum.Rares[kind] && BallAlbum.PlainOf(BallAlbum.Rares[kind]) == BallAlbum.Treats[kind], "the names of " + kind);
+        Check(BallAlbum.PlainOf("sparkler") == null && BallAlbum.IdOf(null) == null, "no others");
+
         // None of them again before all the others were there.
         int left = 0, last = -1;
         for (int round = 0, chance = 7; round < 200; round++)
