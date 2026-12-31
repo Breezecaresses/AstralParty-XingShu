@@ -418,7 +418,6 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
                 out int maxMonsterMark,
                 out int maxMonsterDef,
                 out bool hasBossMonster,
-                out bool anyTargetSlowed,
                 out string markTargetName);
 
             int hp = self.Property?.HP != null ? self.Property.HP.Value : self.player.Hero.Hp;
@@ -448,7 +447,6 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
                 MaxMonsterMarkStacks = maxMonsterMark,
                 MaxMonsterDefense = maxMonsterDef,
                 HasBossMonster = hasBossMonster,
-                AnyTargetSlowed = anyTargetSlowed,
                 MarkTargetName = markTargetName,
                 OwnedRelics = _ownedRelicsBuffer,
             });
@@ -560,13 +558,11 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
         out int maxMark,
         out int maxDef,
         out bool hasBoss,
-        out bool anySlowed,
         out string targetName)
     {
         maxMark = 0;
         maxDef = 0;
         hasBoss = false;
-        anySlowed = false;
         targetName = "";
         if (players == null) return;
         for (int i = 0; i < players.Count; i++)
@@ -598,11 +594,6 @@ public sealed class MegathSkillDamageHint : MonoBehaviour
                 maxMark = mark;
                 string mNick = p.player != null ? p.player.GetNick() : null;
                 targetName = !string.IsNullOrEmpty(mNick) ? GameTextResolver.StripRichTags(mNick) : "怪物";
-            }
-
-            if (p.Property != null && p.Property.ExtraMovePoint < 0)
-            {
-                anySlowed = true;
             }
         }
     }

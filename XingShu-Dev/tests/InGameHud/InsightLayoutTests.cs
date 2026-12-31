@@ -142,7 +142,9 @@ internal static class InsightLayoutTests
     private static void Words()
     {
         InsightScene scene = Scene(new[] { GameInsightMath.ChipUtilityKnifeBasic, GameInsightMath.ChipHawkeyeSight, GameInsightMath.ChipTargetMark });
-        Check(scene.Bonus == 12 && scene.Aimed && scene.Title == "最高 19 攻击" && scene.Sides == "7 +12", "the title");
+        Check(scene.Bonus == 6 && scene.Title == "总共 13 攻击" && scene.Sides == "7 +6", "the title");
+        InsightScene band = Scene(new[] { GameInsightMath.ChipSportWristband });
+        Check(band.Bonus == 0 && band.Title == "总共 7 攻击" && !band.Empty && band.Attack().Contains("再 +4"), "what only counts against a slowed monster is told, not added");
         string[] lines = scene.Attack().Split('\n');
         Check(lines.Length == 4 && lines[2] == "对手是玩家时，总共 11 攻击" && lines[3] == "7 里已经有：美工刀-初级 2、标靶 1", "and what is below it");
         Check(!scene.Attack().Contains("·"), "no dots between the words");

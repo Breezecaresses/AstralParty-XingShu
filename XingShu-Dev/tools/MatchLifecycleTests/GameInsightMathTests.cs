@@ -40,17 +40,16 @@ class GameInsightMathTests
             MaxMonsterMarkStacks = 3,
             MaxMonsterDefense = 4,
             HasBossMonster = true,
-            AnyTargetSlowed = true,
             MarkTargetName = "Boss",
             OwnedRelics = new HashSet<int>
             {
                 GameInsightMath.ChipUtilityKnifeSharp,   // +6 atk from heal
-                GameInsightMath.ChipHawkeyeSight,        // (3+1)*2 = +8 vs monster
+                GameInsightMath.ChipHawkeyeSight,        // its own mark only = +2 vs monster
                 GameInsightMath.ChipNinjutsuDart,        // +3 effect card
                 GameInsightMath.ChipFlashlightStrong,    // 9/4 = +2 vs monster
                 GameInsightMath.ChipGoldenShootingStar,  // 2 + 9 = 11 vs boss
                 GameInsightMath.ChipStarCoinHammer,      // floor(35*0.3) = +10 atk
-                GameInsightMath.ChipSportWristband,      // +4 atk vs slowed
+                GameInsightMath.ChipSportWristband,      // +4 atk vs slowed, never in the total
                 GameInsightMath.ChipRailgun,             // floor(total*0.5)
                 GameInsightMath.ChipPiercingGun,         // +4 effect card
                 GameInsightMath.ChipBookmark,            // +2 effect card
@@ -58,10 +57,21 @@ class GameInsightMathTests
         });
         Check(stacked.Chips.Count == 10, "every chip is listed once");
         Check(stacked.TotalAttackGeneral == 5 + 6 + 10, "general combat ATK includes heal knife (+6) and hammer (+10) without double-counting panel");
-        Check(stacked.TotalAttackVsMonster == 21 + 8 + 2 + 4, "vs-monster ATK adds hawkeye (+8), flashlight (+2), wristband (+4) = 35");
+        Check(stacked.TotalAttackVsMonster == 21 + 2 + 2, "vs-monster ATK adds hawkeye (+2) and flashlight (+2) = 25");
         Check(stacked.EffectCardBonusDmg == 3 + 4 + 2, "effect card bonus sums dart (+3), piercing (+4), bookmark (+2) = 9");
         Check(stacked.GoldenStarBossBonusDmg == 11, "golden shooting star vs boss = 2 + 9 = 11");
-        Check(stacked.RailgunAoeDmg == 17, "railgun AoE = floor(35 * 0.5) = 17");
+        Check(stacked.RailgunAoeDmg == 12, "railgun AoE = floor(25 * 0.5) = 12");
+        InsightChip band = Of(stacked, GameInsightMath.ChipSportWristband);
+        Check(band.State == InsightState.Waits && band.Bonus == 4 && band.Inside == 1 && band.Tell.Contains("+4"), "the wristband only tells what it adds against a slowed one");
+
+        // The marks on the field belong to monsters that may not be the one to be fought, so they never change what the sight shows.
+        foreach (int marks in new[] { 0, 3 })
+        {
+            var one = GameInsightMath.ComputeStackedDamage(new StackedDamageInput { BasePanelAtk = 8, MaxMonsterMarkStacks = marks, OwnedRelics = new HashSet<int> { GameInsightMath.ChipHawkeyeSight } });
+            Check(one.TotalAttackVsMonster == 10, "hawkeye counts its own mark only");
+            var both = GameInsightMath.ComputeStackedDamage(new StackedDamageInput { BasePanelAtk = 8, MaxMonsterMarkStacks = marks, OwnedRelics = new HashSet<int> { GameInsightMath.ChipHawkeyeSight, GameInsightMath.ChipBasicSight } });
+            Check(both.TotalAttackVsMonster == 12, "and the one that the other sight puts on first");
+        }
 
         // 4. v3.3.0 chip synergies: Magic Quiver + Ninjutsu Dart (+1 mark before dart), Delicious Candy (full HP -> +1 card play, no 4-heal gate), Adrenaline + Surging Ward
         var quiverStack = GameInsightMath.ComputeStackedDamage(new StackedDamageInput
@@ -162,7 +172,7 @@ class GameInsightMathTests
                 BasePanelAtk = random.Next(0, 20), Hp = most - random.Next(0, 2) * random.Next(0, most), MaxHp = most, ExtraMaxHp = random.Next(0, 6), Gold = random.Next(0, 60),
                 HealStacks = random.Next(0, 9), StarlightStacks = random.Next(0, 14), ElectricStacks = random.Next(0, 12), SuperEnergyStacks = random.Next(0, 3),
                 HasBlueCurse = random.Next(2) == 0, MaxMonsterMarkStacks = random.Next(0, 6), MaxMonsterDefense = random.Next(0, 5), HasBossMonster = random.Next(2) == 0,
-                AnyTargetSlowed = random.Next(2) == 0, OwnedRelics = new HashSet<int>(all.Where(_ => random.Next(4) == 0)),
+                OwnedRelics = new HashSet<int>(all.Where(_ => random.Next(4) == 0)),
             };
             StackedDamageSummary sum = GameInsightMath.ComputeStackedDamage(input);
             int attack = sum.Chips.Where(chip => chip.Attack && chip.State == InsightState.Adds).Sum(chip => chip.Bonus);
