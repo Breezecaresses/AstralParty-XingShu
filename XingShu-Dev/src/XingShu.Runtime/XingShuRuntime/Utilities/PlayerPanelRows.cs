@@ -151,13 +151,13 @@ internal sealed class PanelRow
     }
 
     // Adds where these parts are right now, in pixels of the screen, for the plates over
-    // the heads on the board: they would be hidden behind them.
-    internal void Taken(List<Rect> into)
+    // the heads on the board: they would be hidden behind them. but: the names of those that do not count.
+    internal void Taken(List<Rect> into, Predicate<string> but = null)
     {
         for (int i = 0; i < _layers.Count; i++)
         {
             GComponent layer = _layers[i];
-            if (layer.isDisposed || !layer.visible) continue;
+            if (layer.isDisposed || !layer.visible || but != null && but(layer.name)) continue;
             Vector2 from = layer.LocalToGlobal(new Vector2(_spaces[i].X, _spaces[i].Y));
             Vector2 to = layer.LocalToGlobal(new Vector2(_spaces[i].Right, _spaces[i].Bottom));
             into.Add(new Rect(from.x, from.y, to.x - from.x, to.y - from.y));

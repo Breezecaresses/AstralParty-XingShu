@@ -322,6 +322,19 @@ impl SessionManager {
         }).cloned()
     }
 
+    pub fn is_bound_main(&self, connection_id: &str) -> bool {
+        let map = self.sessions.read().unwrap();
+        map.get(connection_id).is_some_and(|s| {
+            s.live_player_id.is_some_and(|id| id > 0 && Some(id) == s.expected_bound_player_id)
+                && s.bound_role == "MAIN" && s.connection_state == "CONNECTED"
+        })
+    }
+
+    /// The account recorded for a role, whether or not its game is running.
+    pub fn binding(&self, role: &str) -> Option<RuntimeBinding> {
+        self.bindings.read().unwrap().as_ref()?.iter().find(|b| b.role == role).cloned()
+    }
+
     pub fn is_bound_taptap_spectator(&self, connection_id: &str) -> bool {
         let map = self.sessions.read().unwrap();
         if let Some(s) = map.get(connection_id) {

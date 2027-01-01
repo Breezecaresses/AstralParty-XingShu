@@ -319,25 +319,39 @@ fn revocation_confirmed(response: HubResult<Value>) -> bool {
     response.is_ok() || matches!(response, Err(e) if e.code == "ACCOUNT_LOGIN_EXPIRED")
 }
 
+// The cloud spectator seat can only be returned with a login that still works, so it goes first.
+async fn leave_service<F, Fut>(seat: Option<i64>, patience: Duration, send: F) -> bool
+where F: Fn(&'static str, Value) -> Fut, Fut: std::future::Future<Output = HubResult<Value>> {
+    if let Some(player) = seat {
+        let _ = tokio::time::timeout(patience,
+            send("/account/data/live-hands", cloud_hand_sync::release_body(player))).await;
+    }
+    revocation_confirmed(send("/auth/logout", json!({})).await)
+}
+
 #[tauri::command]
 pub async fn logout_cloud_account(
     app: tauri::AppHandle, state: State<'_, AccountLogin>, session_id: Option<String>,
 ) -> HubResult<Value> {
-    let previous = {
+    let (previous, seat) = {
         let _gate = state.gate.lock().await;
         let mut pending = state.pending.lock().await;
         let root = data_root(&app)?;
         // Even a corrupted DPAPI record can be removed. Never hold the login
         // gate during network I/O or change the next session after the await.
+        let seat = state.hand_sync.lock().unwrap().held_seat();
         let previous = cloud_session::sign_out(&root, &state, session_id.as_deref())?;
         state.grant_revision.fetch_add(1, Ordering::SeqCst);
         *pending = None;
-        previous
+        (previous, seat)
     };
     let remote_revoked = match previous {
-        Ok(Some(token)) => revocation_confirmed(
-            request_inner("/auth/logout", Some(json!({})), Some(&token), 5, false, None).await,
-        ),
+        Ok(Some(token)) => {
+            let token = &token;
+            leave_service(seat, Duration::from_secs(3), |path, body| async move {
+                request_inner(path, Some(body), Some(token), 5, false, None).await
+            }).await
+        }
         Ok(None) => true,
         Err(_) => false,
     };
@@ -902,6 +916,28 @@ mod tests {
         std::fs::create_dir(&session).unwrap();
         assert!(clear_local_session(root.path(), &state).is_err());
         assert_eq!(state.cloud_session.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn signing_out_returns_the_seat_before_the_login_is_revoked() {
+        let sent = SyncMutex::new(Vec::new());
+        let send = |path: &'static str, body: Value| {
+            sent.lock().unwrap().push((path, body));
+            async { Err(error("offline")) }
+        };
+        assert!(!leave_service(Some(101), Duration::from_secs(3), send).await);
+        assert_eq!(*sent.lock().unwrap(), [
+            ("/account/data/live-hands", json!({"playerId":"101", "release":true})), ("/auth/logout", json!({})),
+        ]);
+        sent.lock().unwrap().clear();
+        assert!(!leave_service(None, Duration::from_secs(3), send).await);
+        assert_eq!(*sent.lock().unwrap(), [("/auth/logout", json!({}))]);
+        // A silent service delays the revocation only for a moment.
+        let leaving = leave_service(Some(101), Duration::from_millis(20), |path, _| async move {
+            if path != "/auth/logout" { std::future::pending::<()>().await; }
+            Ok(Value::Null)
+        });
+        assert!(tokio::time::timeout(Duration::from_secs(5), leaving).await.unwrap());
     }
 
     #[test]

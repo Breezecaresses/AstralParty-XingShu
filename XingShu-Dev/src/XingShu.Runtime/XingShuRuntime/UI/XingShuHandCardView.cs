@@ -68,9 +68,7 @@ namespace XingShuRuntime.UI
         // Sync & Runtime Status Card
         private Text _syncStatusText;
         private Text _serverResponseText;
-        private Button _syncButton;
-        private Image _syncButtonImage;
-        private Text _syncButtonText;
+        private Text _guideButtonText;
 
         // Players Hand Status Card
         private Text _playersHeaderLabel;
@@ -165,7 +163,7 @@ namespace XingShuRuntime.UI
         private void BuildCloudHandsCard(GameObject parent)
         {
             var card = CreateCardContainer(parent, "CloudHands", 164f);
-            XingShuDetailLayout.Text(card.transform, "云端手牌与账号同步", 24, 12, 330, 24, 16).fontStyle = FontStyle.Bold;
+            XingShuDetailLayout.Text(card.transform, "队友手牌的连接", 24, 12, 330, 24, 16).fontStyle = FontStyle.Bold;
             _cloudHandStatus = XingShuUIFactory.CreateText(card, "Status", XingShu.Runtime.AndroidCloudHands.Status,
                 15, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft);
             var status = _cloudHandStatus.rectTransform;
@@ -574,17 +572,15 @@ namespace XingShuRuntime.UI
             srtRt.anchoredPosition = new Vector2(24f, -74f);
             srtRt.sizeDelta = new Vector2(-48f, 20f);
 
-            // 手动同步按钮
+            // 看不到队友手牌时该怎么做：电脑上打开启动器的设置步骤，手机上打开局内的绑定页
             Sprite btnSecSprite = XingShuUIAssetService.GetSprite("button_secondary.png");
-            _syncButton = XingShuUIFactory.CreateButton(cardGo, "ManualSyncButton", "🔄 手动同步房间手牌",
+            Button guideButton = XingShuUIFactory.CreateButton(cardGo, "HandsGuideButton", HandsDoor.Label,
                 btnSecSprite,
                 XingShuUIAssetService.IsFallbackSprite(btnSecSprite) ? XingShuUITheme.ButtonSecondaryBase : Color.white,
-                XingShuUITheme.SecondaryText,
-                OnManualSyncClicked, 14);
-
-            _syncButtonImage = _syncButton.GetComponent<Image>();
-            _syncButtonText = _syncButton.GetComponentInChildren<Text>();
-            RectTransform sbrt = _syncButton.GetComponent<RectTransform>();
+                XingShuUITheme.PrimaryText,
+                OnGuideClicked, 14);
+            _guideButtonText = guideButton.GetComponentInChildren<Text>();
+            RectTransform sbrt = guideButton.GetComponent<RectTransform>();
             sbrt.anchorMin = new Vector2(0f, 0f);
             sbrt.anchorMax = new Vector2(0f, 0f);
             sbrt.pivot = new Vector2(0f, 0f);
@@ -645,25 +641,16 @@ namespace XingShuRuntime.UI
             _afterBtnSizePeek?.Invoke();
         }
 
-        private void OnManualSyncClicked()
+        private void OnGuideClicked()
         {
+            // 让启动器先知道现在玩的是哪个号，再打开设置步骤
             try
             {
                 XingShu.Runtime.XingShuRuntimeHost.Instance?.CheckAndEmitIdentityUpdate(force: true);
                 XingShu.Runtime.XingShuRuntimeHost.Instance?.EvaluateAndPublishMatchContext(force: true);
             }
             catch { }
-            if (XingShu.Spectator.SpectatorStateStore.IsInSpectatorSession())
-            {
-                HandCardDisplayManager.MarkOverlayDirty("ManualSyncGUI");
-                HandCardDisplayManager.RefreshAllWidgets();
-                return;
-            }
-            if (HandCardDisplayManager.IsPVEMode())
-            {
-                HandCardDisplayManager.MarkOverlayDirty("ManualSyncPVE");
-                HandCardDisplayManager.TriggerFetchCards("ManualGUI");
-            }
+            HandsDoor.Open();
         }
 
         /// <summary>
@@ -906,13 +893,13 @@ namespace XingShuRuntime.UI
 #if !XINGSHU_ANDROID_PREVIEW
                     else if (!hubLinked)
                     {
-                        _serverResponseText.text = "<b>启动器联动:</b> 未连接到星枢桌面启动器。请保持星枢 Hub 运行并在「游戏账号」页登录游戏账号以同步队友手牌。";
+                        _serverResponseText.text = "<b>启动器联动:</b> " + XingShu.Runtime.MobileCloudPollPolicy.DescribeStatusForUi(XingShu.Runtime.CloudHandDiagnosticState.HubDisconnected, false);
                     }
                     else if (curCloudDiag != XingShu.Runtime.CloudHandDiagnosticState.None)
                     {
                         string diagText = XingShu.Runtime.MobileCloudPollPolicy.DescribeStatusForUi(
                             curCloudDiag, HandTruthSource.AllTeammatesBotInActiveRoom(), curPoolW, curPoolT);
-                        _serverResponseText.text = $"<b>启动器云端手牌:</b> {diagText}";
+                        _serverResponseText.text = $"<b>队友手牌:</b> {diagText}";
                     }
 #endif
                     else if (curTruthMode == HandTruthSourceMode.LOCAL_PVE_AUTHORITATIVE)
@@ -929,17 +916,7 @@ namespace XingShuRuntime.UI
                     }
                 }
 
-                if (_syncButton != null)
-                {
-                    bool isSupported = (curPveMode || curSpectatorMode || curTruthMode != HandTruthSourceMode.None);
-                    _syncButton.interactable = isSupported;
-                    if (_syncButtonText != null)
-                    {
-                        _syncButtonText.color = curDark
-                            ? (isSupported ? XingShuGlassSkin.TextPrimary : XingShuGlassSkin.TextMuted)
-                            : (isSupported ? XingShuUITheme.PrimaryText : XingShuUITheme.SecondaryText);
-                    }
-                }
+                if (_guideButtonText != null) _guideButtonText.color = curDark ? XingShuGlassSkin.TextPrimary : XingShuUITheme.PrimaryText;
             }
 
             // 5. 同步战局玩家手牌列表

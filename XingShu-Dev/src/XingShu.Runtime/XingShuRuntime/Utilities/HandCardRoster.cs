@@ -30,7 +30,9 @@ public sealed class HandCardRoster : MonoBehaviour
         internal long Player;
         internal string Cards, Look;
         internal float LateSince;
-        internal bool Differs;
+        // Unseen: at least some of the cards of somebody else cannot be seen. Arrived: all of them could be seen at least
+        // once. That stays while only the last one is late.
+        internal bool Differs, Unseen, Arrived;
     }
 
     private static HandCardRoster _instance;
@@ -41,6 +43,7 @@ public sealed class HandCardRoster : MonoBehaviour
     private readonly List<HandRosterCardItem> _items = new List<HandRosterCardItem>();
     private readonly StringBuilder _text = new StringBuilder();
     private PlayerPanelHands _panel;
+    private HandsTag _tag;
     private string _session;
     private float _nextSession, _nextLook, _nextFetch;
     private bool _active;
@@ -110,6 +113,17 @@ public sealed class HandCardRoster : MonoBehaviour
         }
     }
 
+    // The player knows by now that a click on a card back opens the hand.
+    private static bool OpenedOnce
+    {
+        get => XingShuConfigService.GetBool(XingShuConfigKeys.HandRosterOpenedOnce, XingShuConfigKeys.HandRosterOpenedOnceDefault);
+        set
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.HandRosterOpenedOnce, value);
+            XingShuConfigService.Save();
+        }
+    }
+
     internal static bool IsExpanded(long player) => _instance != null && _instance._active && _instance._state.IsExpanded(player);
 
     internal static bool HasExpanded
@@ -130,12 +144,17 @@ public sealed class HandCardRoster : MonoBehaviour
     private void Awake()
     {
         _instance = this;
-        _panel = new PlayerPanelHands(Array.ConvertAll(_seats, seat => seat.Shown), _state, Toggle, SayHand, SayCard, SayRest);
+        PanelHolding[] hands = Array.ConvertAll(_seats, seat => seat.Shown);
+        _panel = new PlayerPanelHands(hands, _state, Toggle, SayHand, SayCard, SayRest);
+        _tag = new HandsTag(hands, Toggle);
         XingShuRuntimeHost.LogLifecycle("[HandRoster] ready as part of the player panel");
     }
 
     private void LateUpdate()
     {
+#if XINGSHU_ANDROID_PREVIEW
+        HandsPhonePage.Tick();
+#endif
         if (!_guard.Ready) return;
         try
         {
@@ -170,7 +189,23 @@ public sealed class HandCardRoster : MonoBehaviour
             Look(now);
         }
         _panel.Tick(ShowNames, OneLine, look);
+        PanelRow unseen = First(seat => seat.Unseen), arrived = First(seat => seat.Arrived);
+        bool playing = !HandSessionLifecycle.Watching() && !HandSessionLifecycle.Replaying();
+        int topic = HandsHelp.Topic(HandTruthSource.GetHandsHelpState(), MobileCloudPollPolicy.OnPhone, playing, unseen != null, arrived != null,
+            AutoExpandOnEnter || OpenedOnce);
+        _tag.Tick(_session, topic, unseen, arrived, HandTruthSource.CloudState, OneLine);
         return true;
+    }
+
+    // Where the tag belongs.
+    private PanelRow First(Predicate<Seat> fits)
+    {
+        foreach (PanelRow row in PlayerPanelRows.All)
+        {
+            Seat seat = _seats[row.Index];
+            if (row.Shown && seat.Player == row.Id && seat.Shown.There && fits(seat)) return row;
+        }
+        return null;
     }
 
     // What tells one match from the next. Null without a match whose hands can be seen.
@@ -196,6 +231,7 @@ public sealed class HandCardRoster : MonoBehaviour
                 seat.Player = row.Id;
                 seat.Cards = null;
                 seat.LateSince = 0f;
+                seat.Arrived = false;
             }
             int slot = row.Player.player.Slot;
             seat.Hand = slot >= 0 && slot <= 3 && (present == null || present.Count == 0 || present.Contains(row.Id))
@@ -257,6 +293,8 @@ public sealed class HandCardRoster : MonoBehaviour
             counted, latest, fetching, self);
         int unseen = view.UnknownTailCount, gone = view.MissingFromLocalCount;
         seat.Differs = unseen > 0 || gone > 0;
+        seat.Unseen = !self && !none && (unseen > 0 || !latest);
+        seat.Arrived = !self && _items.Count > 0 && (seat.Arrived || !seat.Unseen);
         bool late = !self && !none && (!latest || gone > 0);
         if (!late) seat.LateSince = 0f;
         else if (seat.LateSince <= 0f) seat.LateSince = now;
@@ -268,12 +306,12 @@ public sealed class HandCardRoster : MonoBehaviour
         _text.Append('#').Append(row.Id).Append('/').Append(number).Append('/').Append(unseen);
         if (open)
         {
-            CloudHandDiagnosticState cloud = Cloud(out int watching, out int total);
-            word = MobileCloudPollPolicy.ShortUnknownTailCaption(cloud, watching, total);
-            nothing = MobileCloudPollPolicy.ShortRosterTileLabel(cloud, HandTruthSource.AllTeammatesBotInActiveRoom(),
-                Math.Max(masked, unseen), latest || none, watching, total);
-            // The picture for the cards nobody has seen says the same.
-            if (late && unseen == 0) status = gone > 0 ? "已减少 " + gone + " 张" : fetching ? "同步中…" : "待更新";
+            CloudHandDiagnosticState state = HandTruthSource.GetHandsHelpState();
+            word = MobileCloudPollPolicy.ShortUnknownTailCaption(state);
+            nothing = MobileCloudPollPolicy.ShortRosterTileLabel(state, HandTruthSource.AllTeammatesBotInActiveRoom(),
+                Math.Max(masked, unseen), latest || none);
+            // The picture for the cards nobody has seen says the same, and so does the one in place of an empty hand.
+            if (late && unseen == 0 && _items.Count > 0) status = gone > 0 ? "已减少 " + gone + " 张" : fetching ? "同步中…" : "待更新";
             _text.Append('/').Append(late).Append(merge).Append(latest).Append(Angel()).Append(word).Append(nothing).Append(status);
         }
         string look = _text.ToString();
@@ -363,22 +401,6 @@ public sealed class HandCardRoster : MonoBehaviour
         }
     }
 
-    private static CloudHandDiagnosticState Cloud(out int watching, out int total)
-    {
-        CloudHandDiagnosticState state = HandTruthSource.GetActiveCloudHandStatus(HandSessionLifecycle.ActiveRoomId(), out watching, out total);
-#if XINGSHU_ANDROID_PREVIEW
-        if (state == CloudHandDiagnosticState.None) state = AndroidCloudHands.CurrentHandDiagnostic;
-#else
-        if (state == CloudHandDiagnosticState.None
-            && !SpectatorStateStore.IsInSpectatorSession()
-            && !XingShu.Bridge.XingShuBridgeClient.Instance.IsHandshakeComplete)
-        {
-            state = CloudHandDiagnosticState.HubDisconnected;
-        }
-#endif
-        return state;
-    }
-
     private static PanelCard Card(HandRosterCardGroup group, TrackedPlayerHand hand, bool self)
     {
         CardInfoConfigure cfg = Configuration(group.CardId);
@@ -411,18 +433,30 @@ public sealed class HandCardRoster : MonoBehaviour
         Seat seat = _seats[row.Index];
         if (!_active || seat.Hand == null || seat.Player != row.Id) return;
         bool open = _state.Toggle(row.Id, Time.unscaledTime, AutoCollapseSeconds);
+        if (open && !OpenedOnce && SimpleSingletonProvider<GameLogicManager>.inst.account?.IsSelf(row.Id) != true) OpenedOnce = true;
         _nextLook = 0f;
         if (open && (HandCardDisplayManager.NeedFetchFromServer || seat.Hand.SyncState != HandSyncState.Latest || seat.Differs))
             HandCardDisplayManager.TriggerFetchCards("RosterGridExpanded");
+        // The tag already says it beside one of them.
+        if (open && FairyGUI.Stage.touchScreen && seat.Unseen && !_tag.At(row)) _panel.Tell(row);
         XingShuRuntimeHost.LogLifecycle("[HandRoster] slot=" + (seat.Hand.Slot + 1) + "; expanded=" + open + "; cards=" + seat.Shown.Number);
     }
 
     private string SayHand(PanelRow row)
     {
-        PanelHolding hand = _seats[row.Index].Shown;
+        Seat seat = _seats[row.Index];
+        PanelHolding hand = seat.Shown;
         if (!hand.There) return null;
-        return PanelTip.Line(hand.Number >= 0 ? "手牌 " + hand.Number + " 张" : "手牌", PanelInk.Text,
-            hand.Open ? "点击收起" : "点击展开", hand.Unseen > 0 ? "其中 " + hand.Unseen + " 张尚未同步" : Outdated(hand));
+        string line = PanelTip.Line(hand.Number >= 0 ? "手牌 " + hand.Number + " 张" : "手牌", PanelInk.Text,
+            hand.Open ? "点击收起" : "点击展开", Outdated(hand));
+        return seat.Unseen ? line + "\n" + Why() : line;
+    }
+
+    // Why cards cannot be seen, and what to do about it.
+    private static string Why()
+    {
+        HandsHelp help = HandsHelp.For(HandTruthSource.GetHandsHelpState(), MobileCloudPollPolicy.OnPhone, HandTruthSource.CloudState);
+        return PanelTip.Reason(help.Title, help.Text);
     }
 
     private static string Outdated(PanelHolding hand) => hand.Status.Length > 0 ? "牌面可能已过时：" + hand.Status : null;
@@ -480,18 +514,15 @@ public sealed class HandCardRoster : MonoBehaviour
     private string SayRest(PanelRow row)
     {
         Seat seat = _seats[row.Index];
-        if (seat.Hand == null) return null;
-        if (seat.Shown.Unseen <= 0)
-            return seat.Shown.Number == 0 || seat.Hand.SyncState == HandSyncState.Latest ? null : HandTruthSource.GetPendingHandReason();
-        CloudHandDiagnosticState cloud = Cloud(out int watching, out int total);
-        return MobileCloudPollPolicy.DescribeUnknownTailTooltip(cloud, seat.Shown.Unseen, watching, total, HandTruthSource.AllTeammatesBotInActiveRoom());
+        if (seat.Hand == null || !seat.Unseen) return null;
+        return seat.Shown.Unseen > 0 ? "还有 " + seat.Shown.Unseen + " 张手牌看不到\n" + Why() : Why();
     }
 
     private static void Empty(Seat seat)
     {
         seat.Cards = seat.Look = null;
         seat.LateSince = 0f;
-        seat.Differs = false;
+        seat.Differs = seat.Unseen = seat.Arrived = false;
         PanelHolding shown = seat.Shown;
         if (!shown.There) return;
         shown.There = shown.Open = false;
@@ -515,6 +546,7 @@ public sealed class HandCardRoster : MonoBehaviour
     {
         _active = false;
         _panel?.Clear();
+        _tag?.Clear();
     }
 
     private void OnDisable() => Leave();
@@ -523,6 +555,9 @@ public sealed class HandCardRoster : MonoBehaviour
     {
         Leave();
         if (_instance != this) return;
+#if XINGSHU_ANDROID_PREVIEW
+        HandsPhonePage.Forget();
+#endif
         _instance = null;
         NativeHandCardAssets.Reset();
     }

@@ -12,7 +12,7 @@ import type { ModGroup, ModItem } from './modsController';
  */
 const COPY: Record<string, { name?: string; brief: string }> = {
   // 局内信息
-  'hand-monitor': { brief: '查看合作局队友的手牌' },
+  'hand-monitor': { brief: '查看合作局队友的手牌，要先登录游戏账号' },
   'battle-stats': { name: '对局伤害|统计', brief: '统计各玩家的输出、承伤、治疗和星币' },
   'shop-tracker': { name: '商店购牌|追踪', brief: '显示商店货架、已购卡牌和队友转账' },
   'chip-tracker': { name: '筹码选择|追踪', brief: '显示全员的筹码三选一和刷新历史' },

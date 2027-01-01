@@ -19,7 +19,7 @@ function reasonText(reason: string | null, zh: boolean): string {
     RUNTIME_CONNECT_TIMEOUT: ['小号的游戏已启动，但始终未连接星枢。', 'The alt’s game started but never connected to XingShu.'],
     LOGIN_TIMEOUT: ['小号的游戏已连接，但始终未完成登录。请在它的游戏里登录后，再让它重新进房。', 'The alt’s game connected but never finished logging in. Log in there, then send it in again.'],
     WRONG_ACCOUNT_LOGGED_IN: ['小号的游戏登录的不是你记录的账号。', 'The alt’s game is logged in to a different account than the bound one.'],
-    WATCH_JOIN_REJECTED: ['游戏拒绝了此次观战，可能是房间不允许观战，或观战码已失效。', 'The game refused to let the alt spectate. The room may not allow it, or the watch code expired.'],
+    WATCH_JOIN_REJECTED: ['游戏拒绝了此次观战，可能是观战码已失效，或房间已经关闭。', 'The game refused to let the alt spectate. The watch code may have expired, or the room may be closed.'],
     WATCH_JOIN_TIMEOUT: ['已通知小号进房，但长时间未能进入。', 'The alt was told to join, but it never got in.'],
     WATCH_TARGET_INVALID: ['房间或观战码无效。', 'The room or watch code is not valid.'],
     DISCONNECTED_DURING_JOIN: DROPPED,
@@ -137,7 +137,7 @@ export function FollowFailed({
         </button>
         {/* 不点就一直停在这里，到这一局打完为止，所以不用另放一个“不跟随”。 */}
         <p className="xs-muted">
-          {zh ? '也可以等到下一局，届时会再次尝试自动跟随。请保持此页打开。' : 'Or wait for the next match, when it tries again. Keep this page open.'}
+          {zh ? '也可以等到下一局，届时会再次尝试自动跟随。' : 'Or wait for the next match, when it tries again.'}
         </p>
       </div>
       {connected && (

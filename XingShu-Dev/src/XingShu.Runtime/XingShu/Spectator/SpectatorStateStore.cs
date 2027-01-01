@@ -52,6 +52,9 @@ namespace XingShu.Spectator
         private static long _sequenceNumber = 0;
         private static int _roomPlayers = 0;
         private static bool _isInSession = false;
+        // The launcher passed these hands on from another game on this computer. This game itself is playing.
+        private static bool _relayed = false;
+        private static long _lastRelayedEpoch = 0;
 
         // Per-Player Snapshot Dictionary: PlayerId -&gt; SpectatorPlayerSnapshot
         private static readonly Dictionary<long, SpectatorPlayerSnapshot> _playerSnapshots = new Dictionary<long, SpectatorPlayerSnapshot>();
@@ -103,6 +106,15 @@ namespace XingShu.Spectator
             lock (_syncRoot)
             {
                 return _isInSession && _spectatorSessionEpoch > 0;
+            }
+        }
+
+        /// <summary>The newest session whose hands were passed on, also after they have ended.</summary>
+        internal static long LastRelayedEpoch
+        {
+            get
+            {
+                lock (_syncRoot) return _lastRelayedEpoch;
             }
         }
 
@@ -235,6 +247,7 @@ namespace XingShu.Spectator
                 _sequenceNumber = 0;
                 _roomPlayers = roomPlayers;
                 _isInSession = true;
+                _relayed = false;
                 _playerSnapshots.Clear();
             }
 
@@ -272,6 +285,17 @@ namespace XingShu.Spectator
         /// </summary>
         public static void RecordSnapshot(SpectatorHandPayload payload)
         {
+            Record(payload, false);
+        }
+
+        /// <summary>The same for hands which the launcher passes on. Only these can end with ClearRelayed.</summary>
+        internal static void RecordRelayedSnapshot(SpectatorHandPayload payload)
+        {
+            Record(payload, true);
+        }
+
+        private static void Record(SpectatorHandPayload payload, bool relayed)
+        {
             if (payload == null) return;
 
             long pid = payload.playerId;
@@ -303,6 +327,8 @@ namespace XingShu.Spectator
 
                 _roomId = (int)payload.roomId;
                 _spectatorSessionEpoch = payload.spectatorSessionEpoch;
+                _relayed = relayed;
+                if (relayed) _lastRelayedEpoch = Math.Max(_lastRelayedEpoch, _spectatorSessionEpoch);
                 if (payload.sequenceNumber > _sequenceNumber || epochOrRoomReset)
                 {
                     _sequenceNumber = payload.sequenceNumber;
@@ -422,6 +448,7 @@ namespace XingShu.Spectator
                     _sequenceNumber = seq;
                 }
                 _isInSession = true;
+                _relayed = false;
                 if (roomPlayers > 0)
                 {
                     _roomPlayers = roomPlayers;
@@ -446,18 +473,39 @@ namespace XingShu.Spectator
         }
 
         /// <summary>
+        /// Ends a session the launcher passed on, and never one this game is watching itself. Room 0 stands for
+        /// any room. The match goes on, so nobody is told about a reset: that would drop the cloud hands too.
+        /// </summary>
+        internal static bool ClearRelayed(long roomId, out long endedRoomId)
+        {
+            lock (_syncRoot)
+            {
+                endedRoomId = _roomId;
+                if (!_isInSession || !_relayed || roomId != 0 && roomId != _roomId) return false;
+                Forget();
+                return true;
+            }
+        }
+
+        private static void Forget()
+        {
+            _roomId = 0;
+            _spectatorSessionEpoch = 0;
+            _sequenceNumber = 0;
+            _roomPlayers = 0;
+            _isInSession = false;
+            _relayed = false;
+            _playerSnapshots.Clear();
+        }
+
+        /// <summary>
         /// Resets the store upon session termination (WatchExitRoomS2C, disconnection, or failure).
         /// </summary>
         public static void Reset()
         {
             lock (_syncRoot)
             {
-                _roomId = 0;
-                _spectatorSessionEpoch = 0;
-                _sequenceNumber = 0;
-                _roomPlayers = 0;
-                _isInSession = false;
-                _playerSnapshots.Clear();
+                Forget();
             }
 
             try

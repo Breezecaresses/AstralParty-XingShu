@@ -77,6 +77,15 @@ namespace XingShu.Truth
             }
         }
 
+        internal bool HasHands(long roomId, DateTime utcNow)
+        {
+            utcNow = NormalizeUtc(utcNow);
+            lock (_syncRoot)
+            {
+                return _latest != null && _latest.RoomId == roomId && utcNow - _latest.ReceivedAtUtc < SnapshotLifetime;
+            }
+        }
+
         internal bool TryGetPlayerCards(long roomId, long playerId, out IReadOnlyList<int> cards, DateTime utcNow)
         {
             utcNow = NormalizeUtc(utcNow);

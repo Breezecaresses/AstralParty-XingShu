@@ -3008,9 +3008,9 @@ public sealed class HandCardDisplayManager : MonoBehaviour
 			GUILayout.Label("<b>服务端最近报文:</b> " + _lastServerResponseText, GUI.skin.box);
 		}
 		GUILayout.BeginHorizontal();
-		if (GUILayout.Button("\ud83d\udd04 手动同步房间手牌") && IsPVEMode())
+		if (GUILayout.Button(HandsDoor.Label))
 		{
-			TriggerFetchCards("ManualGUI");
+			HandsDoor.Open();
 		}
 		if (GUILayout.Button("✕ 关闭面板"))
 		{

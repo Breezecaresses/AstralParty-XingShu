@@ -118,6 +118,7 @@ export type AutoFollowEvent =
   | { type: 'MAIN_MATCH_DETECTED'; target: WatchTargetPrimitive; mainPlayerId?: number }
   | { type: 'PROCESS_STATUS'; isRunning: boolean; pid?: number }
   | { type: 'CLIENT_LAUNCH_INITIATED' }
+  | { type: 'CLIENT_LAUNCH_HELD' }
   | { type: 'CLIENT_LAUNCH_TIMEOUT'; reason?: string }
   | { type: 'RUNTIME_CONNECTED'; connectionId: string; platformId: string; playerId?: number | null }
   | { type: 'RUNTIME_TIMEOUT' }
@@ -354,6 +355,9 @@ export function processAutoFollowTransition(
         nextCtx.failureReason = 'CLIENT_LAUNCH_FAILED';
         nextCtx.failureMessage = event.reason || '已绑定观战客户端启动超时，未检测到进程运行';
         action = 'SHOW_ERROR';
+      } else if (event.type === 'CLIENT_LAUNCH_HELD') {
+        // Nothing was started, so this must not read as a launch in progress.
+        next = 'SPECTATOR_CLIENT_OFFLINE';
       }
       break;
     }

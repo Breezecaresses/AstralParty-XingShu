@@ -1,0 +1,417 @@
+/* ==========================================================================
+   XingShu UI v2 — "See teammates' hands": four steps on the left, the one you are on at the right
+   ========================================================================== */
+
+.xs-page.xs-hands {
+  flex-wrap: nowrap;
+  gap: 56px;
+}
+
+.xs-hands-rail {
+  position: sticky;
+  top: 20px;
+  flex: 0 0 236px;
+}
+
+.xs-hands-rail > ol {
+  display: flex;
+  flex-direction: column;
+  margin-top: 20px;
+}
+
+.xs-hands-step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px 0 0;
+  border: 0;
+  border-radius: var(--xs-r-btn);
+  background: none;
+  color: var(--xs-text-3);
+  font-size: 15px;
+  text-align: left;
+}
+
+button.xs-hands-step:hover {
+  color: var(--xs-pink-text);
+}
+
+button.xs-hands-step:active {
+  color: var(--xs-text);
+}
+
+.xs-hands-step[aria-current] {
+  color: var(--xs-text);
+  font-weight: 700;
+}
+
+/* The small square with the number: done is dark with a yellow tick, the one you are on is pink. */
+.xs-hands-sq {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid var(--xs-outline);
+  border-radius: var(--xs-r-cell);
+  color: var(--xs-text-3);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+[data-state='done'] .xs-hands-sq {
+  border-color: var(--xs-raised);
+  background: var(--xs-raised);
+  color: var(--xs-yellow);
+}
+
+[data-state='now'] .xs-hands-sq {
+  border-color: var(--xs-pink);
+  background: var(--xs-pink);
+  color: var(--xs-on-pink);
+}
+
+/* The next step must not be pushed about by a line more or less, so the pane keeps a floor. */
+.xs-hands-main {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  max-width: 640px;
+  min-height: 380px;
+  padding-top: 4px;
+}
+
+.xs-hands-main > p {
+  color: var(--xs-text-2);
+  line-height: 1.75;
+}
+
+.xs-hands-title {
+  font-family: var(--xs-font-serif);
+  font-size: 24px;
+  font-weight: 900;
+  line-height: 1.4;
+}
+
+.xs-hands-main > .xs-hands-tell,
+.xs-hands-tell {
+  color: var(--xs-text-3);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.xs-hands-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+}
+
+.xs-hands-main > .xs-hands-aside {
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xs-hands-link {
+  margin-left: 8px;
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.xs-hands-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--xs-line);
+}
+
+.xs-hands-list > li {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--xs-line);
+  color: var(--xs-text-2);
+  line-height: 1.6;
+}
+
+/* -- Ways to go on: the whole block is the button -------------------------------------------- */
+.xs-hands-ops {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.xs-hands-op {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 16px;
+  border: 1.5px solid var(--xs-outline);
+  border-radius: var(--xs-r-btn);
+  background: var(--xs-surface);
+  color: var(--xs-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.xs-hands-op > span {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.xs-hands-op strong {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.xs-hands-op small {
+  color: var(--xs-text-3);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.xs-hands-op:hover {
+  border-color: var(--xs-outline-strong);
+  background: color-mix(in srgb, var(--xs-text) 5%, var(--xs-surface));
+}
+
+.xs-hands-op:active {
+  background: color-mix(in srgb, var(--xs-text) 10%, var(--xs-surface));
+}
+
+.xs-hands-op[data-main] {
+  border-color: var(--xs-primary-bg);
+  background: var(--xs-primary-bg);
+  color: var(--xs-primary-fg);
+}
+
+.xs-hands-op[data-main] small {
+  color: inherit;
+  opacity: 0.8;
+}
+
+.xs-hands-op[data-main]:is(:hover, :active) {
+  background: color-mix(in srgb, var(--xs-primary-bg) 86%, var(--xs-bg));
+}
+
+.xs-hands-op[aria-expanded='true'] > .xs-sign {
+  transform: rotate(180deg);
+}
+
+/* Pick one: the ring grows into the padding, so nothing moves. */
+.xs-hands-op > input {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--xs-pink);
+}
+
+.xs-hands-op:has(> input:checked) {
+  padding: 11.5px 15.5px;
+  border: 2px solid var(--xs-pink);
+}
+
+.xs-hands-op[data-off],
+.xs-hands-op[data-off]:is(:hover, :active) {
+  border-color: var(--xs-line);
+  background: none;
+  color: var(--xs-text-3);
+  cursor: default;
+}
+
+/* -- The four small jobs of making an alt ------------------------------------------------------ */
+.xs-hands-rows {
+  border-top: 1px solid var(--xs-line);
+}
+
+.xs-hands-rows > li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--xs-line);
+}
+
+.xs-hands-rows strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.xs-hands-rows > [data-state='now'] strong {
+  font-weight: 700;
+}
+
+.xs-hands-rows small {
+  display: block;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.xs-note.xs-hands-stuck {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 18px;
+  border-radius: var(--xs-r-btn);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.xs-hands-stuck .xs-link {
+  color: inherit;
+}
+
+.xs-hands-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 18px;
+  border-radius: var(--xs-r-btn);
+  background: var(--xs-tile);
+  color: var(--xs-tile-fg);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.xs-hands-block strong {
+  color: var(--xs-text);
+  font-size: 15px;
+}
+
+.xs-hands-who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 40px;
+}
+
+.xs-hands-who dt {
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xs-hands-who dd {
+  font-size: 18px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+/* -- Handing the alt over ----------------------------------------------------------------------- */
+.xs-hands-host {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.xs-hands-treaty {
+  padding: 16px 18px;
+  border: 1px solid var(--xs-line);
+  border-radius: var(--xs-r-btn);
+  background: var(--xs-surface);
+}
+
+.xs-hands-treaty > p {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.xs-hands-treaty > ol {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  color: var(--xs-text-2);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.xs-hands-qr {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.xs-hands-qr > img {
+  flex: 0 0 auto;
+  border: 8px solid #ffffff;
+  border-radius: var(--xs-r-btn);
+}
+
+.xs-hands-qr > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  color: var(--xs-text-2);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.xs-hands-start {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+/* -- Seen: a hand of cards ------------------------------------------------------------------------ */
+.xs-hands-cards {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0 6px;
+}
+
+.xs-hands-cards > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 58px;
+  border: 1.5px solid var(--xs-outline-strong);
+  border-radius: var(--xs-r-cell);
+  background: var(--xs-tile);
+}
+
+@media (max-width: 1100px) {
+  .xs-page.xs-hands {
+    gap: 36px;
+  }
+
+  .xs-hands-rail {
+    flex-basis: 212px;
+  }
+
+  .xs-hands-rail > .xs-h-page {
+    font-size: 28px;
+  }
+}
+
+/* A low window: the steps move up a little, the pane scrolls beside them. */
+@media (max-height: 700px) {
+  .xs-hands-rail > ol {
+    margin-top: 10px;
+  }
+
+  .xs-hands-step {
+    min-height: 44px;
+  }
+}

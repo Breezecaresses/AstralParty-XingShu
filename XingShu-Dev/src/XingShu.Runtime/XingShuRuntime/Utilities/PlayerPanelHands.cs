@@ -39,11 +39,13 @@ internal sealed class PanelHolding
 // pictures of the cards beside it as long as it is open.
 internal sealed class PlayerPanelHands
 {
+    internal const string BackName = "XINGSHU_PanelHand", TrayName = "XINGSHU_PanelTray";
+
     private sealed class Back : PanelPiece
     {
         private readonly PlayerPanelHands _all;
         private readonly PanelHolding _hand;
-        private GComponent _face, _middle;
+        private GComponent _face, _middle, _anchor;
         private PanelCanvas _around;
         private PanelImage _picture;
         private PanelLabel _digits;
@@ -51,7 +53,7 @@ internal sealed class PlayerPanelHands
         private int _number;
         private bool _there, _open;
 
-        internal Back(PlayerPanelHands all, PanelHolding hand) : base("XINGSHU_PanelHand", PanelParts.HandOrder)
+        internal Back(PlayerPanelHands all, PanelHolding hand) : base(BackName, PanelParts.HandOrder)
         {
             _all = all;
             _hand = hand;
@@ -73,6 +75,8 @@ internal sealed class PlayerPanelHands
             // The face grows around its origin, so that is the middle of the card.
             _face = PanelParts.Group(Layer);
             _middle = PanelParts.Group(_face);
+            // Takes no clicks. The tip has to know where it belongs, and an open hand is not to be covered by it.
+            _anchor = PanelParts.Group(Layer, true);
             _around = new PanelCanvas(_middle);
             _picture = new PanelImage(_middle, PanelImage.Kind.Rounded);
             _digits = new PanelLabel(_middle, PanelLabel.Digits, false, PanelInk.Black);
@@ -96,7 +100,16 @@ internal sealed class PlayerPanelHands
             _digits.Place(card.MiddleX - width * .5f, card.MiddleY + digits * PanelLabel.HalfDigit);
             if (Empty) _button.Hide();
             else _button.Show(PanelHand.Reach(_all._scale, _all._phone));
+            float tray = PanelTray.Line(0, _all._trayScale, _all._large).Bottom + PanelPlace.Tray.Y;
+            _anchor.SetXY(space.X, space.Y);
+            _anchor.SetSize(space.W, Math.Max(space.Bottom, tray) - space.Y);
             return space;
+        }
+
+        // Keeps the tip open until the next touch. A finger has nothing to point with.
+        internal void Tell(PanelRow row)
+        {
+            if (Shown) PanelTip.Pin(_anchor, () => _all._sayHand(row));
         }
     }
 
@@ -127,7 +140,7 @@ internal sealed class PlayerPanelHands
         private long _hovered;
         private bool _opened, _over, _wasEmpty;
 
-        internal Tray(PlayerPanelHands all, PanelHolding hand) : base("XINGSHU_PanelTray", PanelParts.TrayOrder)
+        internal Tray(PlayerPanelHands all, PanelHolding hand) : base(TrayName, PanelParts.TrayOrder)
         {
             _all = all;
             _hand = hand;
@@ -604,6 +617,8 @@ internal sealed class PlayerPanelHands
         }
         if (any) PlayerPanelRows.Hand.Leave(Math.Max(1f, PanelTray.Start(_size) + PanelPlace.Hand.X + PanelPlace.Tray.X));
     }
+
+    internal void Tell(PanelRow row) => _backs[row.Index].Tell(row);
 
     // Also at the end of a match.
     internal void Clear()

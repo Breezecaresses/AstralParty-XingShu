@@ -56,7 +56,7 @@ function markSplashPlayed(): void {
 }
 
 /** 已经按第二版重写的页面。其余页面暂时还是旧样子，放在新外壳里照常能用。 */
-const REBUILT_ROUTES = new Set(['/extensions/android', '/player/accounts', '/platform-account', '/dashboard', '/extensions/launcher', '/data', '/tools', '/settings', '/customize', '/diagnostics', '/maintenance/transactions', '/maintenance/backups', '/extensions/import', '/player/matches', '/player/profile', '/player/characters', '/player/cards', '/player/chips', '/player/maps', '/player/replay', '/bridge', '/room', '/spectator']);
+const REBUILT_ROUTES = new Set(['/extensions/android', '/player/accounts', '/platform-account', '/dashboard', '/extensions/launcher', '/data', '/tools', '/settings', '/customize', '/diagnostics', '/maintenance/transactions', '/maintenance/backups', '/extensions/import', '/player/matches', '/player/profile', '/player/characters', '/player/cards', '/player/chips', '/player/maps', '/player/replay', '/bridge', '/room', '/spectator', '/hands']);
 /** 底部启动栏出现在哪些页面。 */
 const DOCK_ROUTES = new Set(['/dashboard', '/extensions/launcher']);
 /** 没有启动栏、但也要说游戏在不在运行、星枢连没连上的页面。 */

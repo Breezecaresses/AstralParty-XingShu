@@ -111,6 +111,18 @@ fn perform_clean_exit(app: &tauri::AppHandle) {
         let _ = panel.close();
     }
     hide_main_tray(app);
+    // The window is gone at once. Only a held cloud spectator seat keeps the process, for a moment.
+    if let Some(release) = account_login::cloud_hand_sync::release_on_exit(app) {
+        if let Some(main_win) = app.get_webview_window("main") {
+            let _ = main_win.hide();
+        }
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            release.await;
+            handle.exit(0);
+        });
+        return;
+    }
     app.exit(0);
 }
 

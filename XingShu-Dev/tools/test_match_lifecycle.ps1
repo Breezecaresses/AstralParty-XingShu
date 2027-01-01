@@ -50,7 +50,7 @@ function Invoke-XingShuLifecycleCompiler {
 }
 if (-not $PluginScopeOnly) {
     $taskExe = Join-Path $taskOutput 'HandSessionLifecycleTests.exe'
-    Invoke-XingShuLifecycleCompiler /nologo /langversion:latest "/out:$taskExe" (Join-Path $PSScriptRoot 'MatchLifecycleTests/Program.cs') (Join-Path $taskSource 'XingShu/Truth/HandSessionLifecycle.cs') (Join-Path $taskSource 'XingShu/Truth/CloudMirrorStore.cs') (Join-Path $taskSource 'XingShu/Runtime/PendingMobileLogin.cs')
+    Invoke-XingShuLifecycleCompiler /nologo /langversion:latest "/out:$taskExe" (Join-Path $PSScriptRoot 'MatchLifecycleTests/Program.cs') (Join-Path $taskSource 'XingShu/Truth/HandSessionLifecycle.cs') (Join-Path $taskSource 'XingShu/Truth/CloudMirrorStore.cs') (Join-Path $taskSource 'XingShu/Runtime/PendingMobileLogin.cs') (Join-Path $taskSource 'XingShuRuntime/Utilities/HandsHelpPolicy.cs')
     & $taskExe
     if ($LASTEXITCODE -ne 0) { throw 'Lifecycle tests failed' }
     $taskExe = Join-Path $taskOutput 'ThinkingTimeTests.exe'

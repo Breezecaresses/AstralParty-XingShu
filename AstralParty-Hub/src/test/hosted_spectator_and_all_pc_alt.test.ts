@@ -113,10 +113,13 @@ async function main() {
     const dir = path.dirname(fileURLToPath(import.meta.url));
     const pageSrc = fs.readFileSync(path.resolve(dir, '../xs/launcher/tools/spectator/SpectatorPage.tsx'), 'utf-8');
     const panelSrc = fs.readFileSync(path.resolve(dir, '../xs/launcher/tools/spectator/HostedObserverPanel.tsx'), 'utf-8');
+    // Signing in to the alt is shared with the hands guide.
+    const authSrc = fs.readFileSync(path.resolve(dir, '../xs/launcher/hands/useHostedAuth.ts'), 'utf-8');
     assert.ok(pageSrc.includes('HostedObserverPanel'), 'SpectatorPage renders HostedObserverPanel');
-    assert.ok(panelSrc.includes('agreementAccepted: true'), 'HostedObserverPanel requires agreementAccepted');
-    assert.ok(panelSrc.includes('startHostedObserverQrAuth'), 'HostedObserverPanel supports all-platform QR/browser login');
-    assert.ok(panelSrc.includes('startHostedObserverNativeAuth'), 'HostedObserverPanel supports local PC channel enrollment');
+    assert.ok(panelSrc.includes('useHostedAuth({'), 'HostedObserverPanel signs in through the shared hook');
+    assert.ok(authSrc.includes('agreementAccepted: true'), 'Enrollment requires agreementAccepted');
+    assert.ok(authSrc.includes('startHostedObserverQrAuth'), 'Enrollment supports all-platform QR/browser login');
+    assert.ok(authSrc.includes('startHostedObserverNativeAuth'), 'Enrollment supports local PC channel enrollment');
     assert.ok(panelSrc.includes('yieldHostedObserver'), 'HostedObserverPanel supports proactive anti-kick-out yield');
   });
 

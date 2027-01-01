@@ -545,6 +545,27 @@ pub struct ConnectedClient {
     pub connected_at: chrono::DateTime<Utc>,
 }
 
+/// A local spectating account that has given hands to the main runtime.
+/// Snapshots only come when a hand changes, so silence means nothing: a feed ends
+/// when a connection, a room or an account binding changes, never on a timer.
+#[derive(Debug, Clone)]
+struct HandFeed {
+    target_connection_id: String,
+    room_id: u64,
+    // The spectator's context when the last snapshot arrived. While it is still the
+    // same one, it is older than that snapshot and cannot contradict its room.
+    source_sequence: Option<u64>,
+    // Loading a watched room briefly reports LOBBY, so leaving only counts after this.
+    spectating: bool,
+}
+
+/// Teammate hands are only for co-op. An unknown mode is not a co-op match.
+fn confirmed_pve_match(session: &RuntimeSession) -> bool {
+    session.match_context.as_ref().is_some_and(|ctx| {
+        ctx.match_state == "MAIN_IN_MATCH" && ctx.match_kind.as_deref() == Some("PVE")
+    })
+}
+
 struct InnerServerState {
     pipe_name: String,
     connection_state: BridgeServerState,
@@ -620,6 +641,9 @@ pub struct BridgeServer {
     security_policy: Arc<Mutex<super::tcp_security::SecurityVerificationPolicy>>,
     session_manager: super::session::SessionManager,
     connection_manager: super::connection::ConnectionManager,
+    // Keyed by the spectator's connection.
+    hand_feeds: Arc<Mutex<HashMap<String, HandFeed>>>,
+    hand_feed_changed: Arc<tokio::sync::Notify>,
     app_handle: Arc<Mutex<Option<crate::desktop_host::AppHandle>>>,
     session_events_tx: tokio::sync::broadcast::Sender<SessionEvent>,
     game_library: Arc<Mutex<Option<crate::game_library::GameLibraryStore>>>,
@@ -661,6 +685,8 @@ impl BridgeServer {
             security_policy: Arc::new(Mutex::new(policy)),
             session_manager: super::session::SessionManager::new(),
             connection_manager: super::connection::ConnectionManager::new(),
+            hand_feeds: Arc::new(Mutex::new(HashMap::new())),
+            hand_feed_changed: Arc::new(tokio::sync::Notify::new()),
             app_handle: Arc::new(Mutex::new(None)),
             session_events_tx,
             game_library: Arc::new(Mutex::new(None)),
@@ -756,9 +782,9 @@ impl BridgeServer {
             matches!(session.platform_id.as_str(), "STEAM_CN" | "TAPTAP" | "BILIBILI" | "WEGAME")
                 && session.connection_state == "CONNECTED" && !session.executable_path.is_empty()
                 && supports_game_ui_revision(&session.runtime_version, 8, 20)
+                && confirmed_pve_match(session)
                 && session.match_context.as_ref().is_some_and(|ctx| {
-                    ctx.match_state == "MAIN_IN_MATCH" && ctx.match_kind.as_deref() == Some("PVE")
-                        && ctx.sequence > 0 && session.room_id.is_some_and(|id| id > 0)
+                    ctx.sequence > 0 && session.room_id.is_some_and(|id| id > 0)
                         && session.live_player_id.is_some_and(|uid| {
                             uid > 0 && ctx.local_player_id == Some(uid) && ctx.roster_player_ids.contains(&uid)
                         })
@@ -805,6 +831,7 @@ impl BridgeServer {
         status: &str,
         pool_watching: Option<u64>,
         pool_total: Option<u64>,
+        reason: Option<&str>,
     ) -> bool {
         let Some(target) = self.cloud_hand_target_for(logged_in_uid) else { return false; };
         if requested.connection_id != target.connection_id
@@ -823,8 +850,94 @@ impl BridgeServer {
         if let Some(total) = pool_total {
             data["poolTotal"] = serde_json::json!(total);
         }
+        if let Some(reason) = reason {
+            data["reason"] = serde_json::json!(reason);
+        }
         let envelope = BridgeEnvelope::new(message_types::CLOUD_HAND_STATUS, data);
         serde_json::to_string(&envelope).is_ok_and(|line| self.connection_manager.send_to(&target.connection_id, &line))
+    }
+
+    /// Whether a local spectating account is giving hands to this game, or to any game when unspecified.
+    pub(crate) fn has_local_hands(&self, target: Option<&RuntimeSession>) -> bool {
+        let mut feeds = self.hand_feeds.lock().unwrap();
+        self.end_lost_hand_feeds(&mut feeds);
+        feeds.values().any(|feed| target.is_none_or(|session| {
+            session.connection_id == feed.target_connection_id && session.room_id == Some(feed.room_id)
+        }))
+    }
+
+    pub(crate) fn is_feeding_hands(&self, source_connection_id: &str) -> bool {
+        let mut feeds = self.hand_feeds.lock().unwrap();
+        self.end_lost_hand_feeds(&mut feeds);
+        feeds.contains_key(source_connection_id)
+    }
+
+    /// Returns once a local feed has started or ended since the last call.
+    pub(crate) async fn local_hands_changed(&self) {
+        self.hand_feed_changed.notified().await;
+    }
+
+    // The spectator only sends hands when they change. A main game that has just entered
+    // the match, or come back to it, would otherwise see nothing until the next card.
+    fn resend_local_hands(&self, main_connection_id: &str) {
+        let Some(main) = self.session_manager.get(main_connection_id) else { return; };
+        if !self.session_manager.is_bound_main(main_connection_id) || !confirmed_pve_match(&main) || self.has_local_hands(Some(&main)) {
+            return;
+        }
+        let latest = self.state.lock().unwrap().latest_spectator_snapshot.clone();
+        let Some(snapshot) = latest.filter(|snapshot| Some(snapshot.room_id) == main.room_id) else { return; };
+        // Only while the spectator is still in there: what it saw before leaving is not current.
+        let source = self.session_manager.list().into_iter().find(|session| {
+            session.live_player_id == Some(snapshot.spectator_account_player_id as i64)
+                && session.room_id == main.room_id
+                && session.match_context.as_ref().is_some_and(|ctx| ctx.match_state == "SPECTATING")
+        });
+        if let Some(source) = source {
+            let _ = self.send_hand_truth_mirror_to_main(&source.connection_id, &snapshot);
+        }
+    }
+
+    fn settle_hand_feeds(&self) {
+        self.end_lost_hand_feeds(&mut self.hand_feeds.lock().unwrap());
+    }
+
+    fn hand_feed_holds(&self, source_connection_id: &str, feed: &mut HandFeed) -> bool {
+        if !self.session_manager.is_bound_taptap_spectator(source_connection_id)
+            || !self.session_manager.is_bound_main(&feed.target_connection_id) {
+            return false;
+        }
+        let Some(target) = self.session_manager.get(&feed.target_connection_id) else { return false; };
+        let Some(source) = self.session_manager.get(source_connection_id) else { return false; };
+        if target.room_id != Some(feed.room_id) || !confirmed_pve_match(&target) { return false; }
+        let same_room = source.room_id == Some(feed.room_id);
+        let context = source.match_context.as_ref();
+        if same_room && context.is_some_and(|ctx| ctx.match_state == "SPECTATING") {
+            feed.spectating = true;
+            return true;
+        }
+        context.map(|ctx| ctx.sequence) == feed.source_sequence || (same_room && !feed.spectating)
+    }
+
+    fn end_lost_hand_feeds(&self, feeds: &mut HashMap<String, HandFeed>) {
+        let mut ended: Vec<(String, u64)> = Vec::new();
+        feeds.retain(|source, feed| {
+            let holds = self.hand_feed_holds(source, feed);
+            let served = (feed.target_connection_id.clone(), feed.room_id);
+            if !holds && !ended.contains(&served) { ended.push(served); }
+            holds
+        });
+        for (target, room_id) in ended { self.announce_hand_feed_end(feeds, &target, room_id); }
+    }
+
+    // A reconnected spectator may already serve the same match over its new connection.
+    fn announce_hand_feed_end(&self, feeds: &HashMap<String, HandFeed>, target: &str, room_id: u64) {
+        self.hand_feed_changed.notify_one();
+        if feeds.values().any(|feed| feed.target_connection_id == target && feed.room_id == room_id) { return; }
+        self.send_envelope_to(target, &BridgeEnvelope::new(
+            message_types::HAND_TRUTH_MIRROR_END,
+            serde_json::json!({ "roomId": room_id }),
+        ));
+        info!("Local hand feed ended for conn={}, roomId={}", target, room_id);
     }
 
     pub fn get_runtime_match_context(&self, connection_id: &str) -> Option<RuntimeMatchContextPayload> {
@@ -853,6 +966,10 @@ impl BridgeServer {
     ///      TapTap spectator roomId == Steam MAIN active roomId.
     ///    - If rooms differ or Steam MAIN is not in match: DO NOT forward mirror.
     ///      Log: `HAND_TRUTH_MIRROR_ROOM_MISMATCH_REJECTED: spectator_room={} != main_room={}`.
+    ///
+    /// 4. Co-op only:
+    ///    - Forward only while the MAIN runtime itself reports a running PVE match.
+    ///      PVP and unknown modes never receive hands.
     pub fn send_hand_truth_mirror_to_main(
         &self,
         source_connection_id: &str,
@@ -875,6 +992,16 @@ impl BridgeServer {
                 source_connection_id, source_session.platform_id, source_session.player_id, source_session.role
             );
             return Err("PRODUCER_INVARIANT_VIOLATION".to_string());
+        }
+
+        // The spectator is already watching another room, whatever happens to this snapshot.
+        {
+            let mut feeds = self.hand_feeds.lock().unwrap();
+            if feeds.get(source_connection_id).is_some_and(|feed| feed.room_id != snapshot.room_id) {
+                if let Some(old) = feeds.remove(source_connection_id) {
+                    self.announce_hand_feed_end(&feeds, &old.target_connection_id, old.room_id);
+                }
+            }
         }
 
         // Enforce Target Invariant
@@ -915,6 +1042,14 @@ impl BridgeServer {
             ));
         }
 
+        if !confirmed_pve_match(&target_session) {
+            warn!(
+                "HAND_TRUTH_MIRROR rejected: MAIN (conn={}) is not in a confirmed PVE match",
+                target_session.connection_id
+            );
+            return Err("STEAM_MAIN_NOT_IN_PVE_MATCH".to_string());
+        }
+
         // Targeted Forwarding exclusively to verified Steam MAIN connection ID
         let mirror_envelope = BridgeEnvelope::new(
             message_types::HAND_TRUTH_MIRROR,
@@ -928,8 +1063,25 @@ impl BridgeServer {
             }
         };
 
+        // Send and record together, so that an END can never overtake the hands it ends.
+        let mut feeds = self.hand_feeds.lock().unwrap();
         let sent = self.connection_manager.send_to(&target_session.connection_id, &mirror_json);
         if sent {
+            let previous = feeds.insert(source_connection_id.to_string(), HandFeed {
+                target_connection_id: target_session.connection_id.clone(),
+                room_id: spectator_room,
+                source_sequence: source_session.match_context.as_ref().map(|ctx| ctx.sequence),
+                spectating: false,
+            });
+            match previous {
+                None => self.hand_feed_changed.notify_one(),
+                Some(old) if old.target_connection_id != target_session.connection_id => {
+                    self.announce_hand_feed_end(&feeds, &old.target_connection_id, old.room_id);
+                }
+                Some(_) => {}
+            }
+            // Either side may have moved on since it was checked above.
+            self.end_lost_hand_feeds(&mut feeds);
             info!(
                 "HAND_TRUTH_MIRROR forwarded to Steam MAIN (conn={}): roomId={}, epoch={}, seq={}",
                 target_session.connection_id, spectator_room, snapshot.spectator_session_epoch, snapshot.sequence_number
@@ -1104,6 +1256,7 @@ impl BridgeServer {
 
         self.session_manager.clear();
         self.connection_manager.clear();
+        self.hand_feeds.lock().unwrap().clear();
 
         self.log_sys_event("SERVER_STOP", "XingShu Bridge Server stopped".to_string());
 
@@ -1912,6 +2065,8 @@ impl BridgeServer {
                 "events".to_string(),
                 // `xingshu://feedback` opens the form in this launcher; without it the game opens the website.
                 "feedback_form".to_string(),
+                // `xingshu://hands` opens the guide to teammate hands; without it the game opens the module page.
+                "hands_guide".to_string(),
                 crate::game_front::CAPABILITY.to_string(),
             ]),
         };
@@ -1972,6 +2127,7 @@ impl BridgeServer {
         writer_handle.abort();
         self.connection_manager.remove(&connection_id);
         self.session_manager.remove(&connection_id);
+        self.settle_hand_feeds();
         #[cfg(feature = "web-ui")]
         if let Some(store) = self.in_game_room.lock().unwrap().as_ref() {
             store.remove_connection(&connection_id);
@@ -2527,6 +2683,10 @@ impl BridgeServer {
                     connection_id, platform_id, payload.internal_room_id, payload.spectator_code, payload.match_state, payload.match_kind, payload.local_player_id
                 );
 
+                if payload.match_state == "MAIN_IN_MATCH" {
+                    self.resend_local_hands(connection_id);
+                }
+
                 if payload.match_state == "LOBBY" {
                     if let Some(session) = self.session_manager.get(connection_id) {
                         if let Some(store) = self.room_auto_enter.lock().unwrap().as_ref().cloned() {
@@ -2614,6 +2774,8 @@ impl BridgeServer {
                 info!("Unhandled message type on {}: {}", connection_id, envelope.message_type);
             }
         }
+        // Rooms, modes and accounts all arrive through the messages above.
+        self.settle_hand_feeds();
     }
 
     pub async fn process_incoming_message(&self, raw_json: &str) {
@@ -3150,6 +3312,7 @@ impl BridgeServer {
     /// bound USER_SPECTATOR (default 3045259). Never route to Steam MAIN.
     pub fn configure_runtime_bindings(&self, bindings: Vec<super::session::RuntimeBinding>) -> Result<(), String> {
         self.session_manager.configure_bindings(bindings)?;
+        self.settle_hand_feeds();
         for session in self.session_manager.list() { self.emit_session_changed(&session); }
         Ok(())
     }
@@ -3466,13 +3629,17 @@ mod tests {
         let wrong_epoch = SpectatorHandPayload { spectator_session_epoch: 99, ..payload };
         assert!(!server.send_cloud_hand_mirror(&main_session, &wrong_epoch));
 
-        assert!(server.send_cloud_hand_status(&main_session, Some(172852), 501, "busy", Some(10), Some(10)));
+        assert!(server.send_cloud_hand_status(&main_session, Some(172852), 501, "busy", Some(10), Some(10), None));
         let status_line = rx_main.try_recv().expect("expected cloud status frame on main session");
         assert!(status_line.contains(message_types::CLOUD_HAND_STATUS));
         assert!(status_line.contains("\"poolWatching\":10"));
         assert!(status_line.contains("\"poolTotal\":10"));
+        assert!(!status_line.contains("reason"), "Older frames must stay exactly as they were");
         assert!(rx_alt.try_recv().is_err());
-        assert!(!server.send_cloud_hand_status(&main_session, Some(172852), 999, "busy", Some(10), Some(10)));
+        assert!(server.send_cloud_hand_status(&main_session, Some(172852), 501, "signed_out", None, None, Some("expired")));
+        let expired: serde_json::Value = serde_json::from_str(&rx_main.try_recv().unwrap()).unwrap();
+        assert_eq!(expired["payload"], serde_json::json!({"roomId": 501, "status": "signed_out", "reason": "expired"}));
+        assert!(!server.send_cloud_hand_status(&main_session, Some(172852), 999, "busy", Some(10), Some(10), None));
     }
 
     use super::*;
@@ -4918,6 +5085,9 @@ mod tests {
         let mut line = String::new();
         buf_r.read_line(&mut line).await.unwrap();
         assert!(line.contains(message_types::HELLO_ACK) && line.contains("ACCEPTED"), "Got: {}", line);
+        for known in ["spectator_hand_snapshot", "status", "events", "feedback_form", "hands_guide"] {
+            assert!(line.contains(&format!("\"{known}\"")), "Missing {known}: {line}");
+        }
 
         tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
         assert_eq!(server.active_generation(), 1);
@@ -5829,6 +5999,9 @@ mod tests {
         let mut s_steam = RuntimeSession::new("conn_steam", "STEAM_CN", 1000, "", Some(1556514), "1.0", 1, "MAIN");
         s_steam.in_match = true;
         s_steam.room_id = Some(88888);
+        s_steam.match_context = Some(RuntimeMatchContext {
+            match_state: "MAIN_IN_MATCH".into(), match_kind: Some("PVE".into()), sequence: 1, ..Default::default()
+        });
         server.session_manager.insert(s_steam);
 
         let snap = SpectatorHandPayload {
@@ -5915,6 +6088,9 @@ mod tests {
         let mut s_main = RuntimeSession::new("conn_steam_main", "STEAM_CN", 1002, "", Some(1556514), "1.0", 1, "MAIN");
         s_main.in_match = true;
         s_main.room_id = Some(88888);
+        s_main.match_context = Some(RuntimeMatchContext {
+            match_state: "MAIN_IN_MATCH".into(), match_kind: Some("PVE".into()), sequence: 1, ..Default::default()
+        });
         server.session_manager.insert(s_main);
 
         let res_main = server.send_hand_truth_mirror_to_main("conn_tap", &snap);
@@ -5987,6 +6163,9 @@ mod tests {
         let mut s_main = RuntimeSession::new("conn_steam_main", "STEAM_CN", 1000, "", Some(1556514), "1.0", 1, "MAIN");
         s_main.in_match = true;
         s_main.room_id = Some(88888);
+        s_main.match_context = Some(RuntimeMatchContext {
+            match_state: "MAIN_IN_MATCH".into(), match_kind: Some("PVE".into()), sequence: 1, ..Default::default()
+        });
         server.session_manager.insert(s_main);
 
         // 3. Bystander client connected on loopback
@@ -6044,7 +6223,8 @@ mod tests {
         assert_eq!(command["payload"]["targetPlatform"], "STEAM_CN");
         let mut ctx = RuntimeMatchContext { connection_id: "main".into(), platform_id: "STEAM_CN".into(),
             process_id: 111, local_player_id: Some(111), internal_room_id: Some(71), room_id: 71,
-            match_state: "MAIN_IN_MATCH".into(), in_match: true, sequence: 1, generation: Some(1), ..Default::default() };
+            match_state: "MAIN_IN_MATCH".into(), match_kind: Some("PVE".into()), in_match: true, sequence: 1,
+            generation: Some(1), ..Default::default() };
         let raw = serde_json::to_string(&BridgeEnvelope::new(message_types::RUNTIME_MATCH_CONTEXT, serde_json::to_value(&ctx).unwrap())).unwrap();
         server.process_incoming_message_for_connection(&raw, "main", "STEAM_CN", 1).await;
         let mut snapshot = SpectatorHandPayload { schema_version: "1.1.0".into(), room_id: 71,
@@ -6062,6 +6242,9 @@ mod tests {
         let stop: serde_json::Value = serde_json::from_str(&spec_rx.try_recv().unwrap()).unwrap();
         assert_eq!(stop["messageType"], "WATCH_STOP");
         assert_eq!(stop["payload"]["roomId"], 71);
+        let end: serde_json::Value = serde_json::from_str(&main_rx.try_recv().unwrap()).unwrap();
+        assert_eq!(end["messageType"], message_types::HAND_TRUTH_MIRROR_END);
+        assert_eq!(end["payload"], serde_json::json!({"roomId": 71}));
         assert!(main_rx.try_recv().is_err());
         assert!(server.get_latest_spectator_snapshot().is_none());
         // A queued message from the ended watch session must not refill the waiting page.
@@ -6080,6 +6263,274 @@ mod tests {
         // Replay of an older main context cannot emit another stop.
         server.process_incoming_message_for_connection(&raw, "main", "STEAM_CN", 1).await;
         assert!(spec_rx.try_recv().is_err());
+    }
+
+    // A main game and the player's own spectating account on the same computer.
+    struct LocalPair {
+        server: BridgeServer,
+        main_rx: tokio::sync::mpsc::Receiver<String>,
+        _alt_rx: tokio::sync::mpsc::Receiver<String>,
+        main_sequence: u64,
+        alt_sequence: u64,
+        epoch: u64,
+        snapshots: u64,
+    }
+
+    impl LocalPair {
+        fn new() -> Self {
+            use super::super::session::RuntimeBinding;
+            let server = BridgeServer::new_test();
+            server.configure_runtime_bindings(vec![
+                RuntimeBinding { platform_id: "STEAM_CN".into(), player_id: 111, role: "MAIN".into() },
+                RuntimeBinding { platform_id: "TAPTAP".into(), player_id: 222, role: "USER_SPECTATOR".into() },
+            ]).unwrap();
+            let main_rx = Self::connect(&server, "main", "STEAM_CN", 111);
+            let _alt_rx = Self::connect(&server, "alt", "TAPTAP", 222);
+            Self { server, main_rx, _alt_rx, main_sequence: 0, alt_sequence: 0, epoch: 1, snapshots: 0 }
+        }
+
+        fn connect(server: &BridgeServer, name: &str, platform: &str, id: i64) -> tokio::sync::mpsc::Receiver<String> {
+            let (tx, rx) = tokio::sync::mpsc::channel(32);
+            server.connection_manager.insert(ActiveConnection::new(name, platform, id as u32, 1, tx));
+            server.session_manager.insert(RuntimeSession::new(name, platform, id as u32, "game.exe", Some(id),
+                "1.0.0-game-ui-r9.12", 1, "UNBOUND"));
+            rx
+        }
+
+        async fn receive(&self, name: &str, kind: &str, payload: serde_json::Value) {
+            let platform = self.server.get_runtime_session(name).unwrap().platform_id;
+            let raw = serde_json::to_string(&BridgeEnvelope::new(kind, payload)).unwrap();
+            self.server.process_incoming_message_for_connection(&raw, name, &platform, 1).await;
+        }
+
+        async fn context(&mut self, name: &str, state: &str, kind: &str, room: i64) {
+            let sequence = if name == "main" { &mut self.main_sequence } else { &mut self.alt_sequence };
+            *sequence += 1;
+            let ctx = RuntimeMatchContext {
+                match_state: state.into(), match_kind: Some(kind.into()),
+                internal_room_id: (room > 0).then_some(room), roster_player_ids: vec![111, 333],
+                sequence: *sequence, generation: Some(1), ..Default::default()
+            };
+            self.receive(name, message_types::RUNTIME_MATCH_CONTEXT, serde_json::to_value(&ctx).unwrap()).await;
+        }
+
+        async fn snapshot(&mut self, name: &str, room: u64) {
+            self.snapshots += 1;
+            let snapshot = SpectatorHandPayload {
+                schema_version: "1.1.0".into(), room_id: room, spectator_session_epoch: self.epoch,
+                sequence_number: self.snapshots, spectator_account_player_id: 222, player_id: 333,
+                card_ids: vec![10001], hand_size: 1, ..Default::default()
+            };
+            self.receive(name, message_types::SPECTATOR_HAND_SNAPSHOT, serde_json::to_value(&snapshot).unwrap()).await;
+        }
+
+        /// Everything the main game was sent since the last look, as "type:room".
+        fn heard(&mut self) -> Vec<String> {
+            let mut lines = Vec::new();
+            while let Ok(line) = self.main_rx.try_recv() {
+                let frame: serde_json::Value = serde_json::from_str(&line).unwrap();
+                lines.push(format!("{}:{}", frame["messageType"].as_str().unwrap(), frame["payload"]["roomId"]));
+            }
+            lines
+        }
+
+        fn feeding(&self) -> bool {
+            let main = self.server.get_runtime_session("main");
+            assert_eq!(self.server.is_feeding_hands("alt"), self.server.has_local_hands(None));
+            self.server.has_local_hands(main.as_ref())
+        }
+
+        async fn playing() -> Self {
+            let mut pair = Self::new();
+            pair.context("main", "MAIN_IN_MATCH", "PVE", 71).await;
+            pair.snapshot("alt", 71).await;
+            pair.context("alt", "SPECTATING", "PVE", 71).await;
+            assert_eq!(pair.heard(), ["HAND_TRUTH_MIRROR:71"]);
+            assert!(pair.feeding());
+            pair
+        }
+    }
+
+    #[tokio::test]
+    async fn local_hands_only_reach_a_confirmed_pve_match() {
+        let mut pair = LocalPair::new();
+        for (state, kind) in [("MAIN_IN_MATCH", "PVP"), ("MAIN_IN_MATCH", "UNKNOWN"), ("SPECTATING", "PVE"),
+            ("MATCH_LOADING", "PVE"), ("MATCH_ENDED", "PVE")] {
+            // Every ended match retires the stream, so each attempt is a new watch session.
+            pair.epoch += 1;
+            pair.context("main", state, kind, 71).await;
+            pair.snapshot("alt", 71).await;
+            assert_eq!(pair.server.get_latest_spectator_snapshot().unwrap().spectator_session_epoch, pair.epoch);
+            assert_eq!(pair.heard(), Vec::<String>::new(), "leaked in {state}/{kind}");
+            assert!(!pair.feeding());
+        }
+        pair.epoch += 1;
+        pair.context("main", "MAIN_IN_MATCH", "PVE", 71).await;
+        pair.snapshot("alt", 71).await;
+        assert_eq!(pair.heard(), ["HAND_TRUTH_MIRROR:71"]);
+        assert!(pair.feeding());
+    }
+
+    #[tokio::test]
+    async fn main_is_told_once_when_the_local_account_leaves() {
+        // Back in the lobby, in another room, or the watch has ended although the room is still reported.
+        for (state, room) in [("LOBBY", 0), ("SPECTATING", 72), ("LOBBY", 71), ("MATCH_ENDED", 71)] {
+            let mut pair = LocalPair::playing().await;
+            pair.context("alt", state, "PVE", room).await;
+            assert_eq!(pair.heard(), ["HAND_TRUTH_MIRROR_END:71"], "{state} in {room}");
+            assert!(!pair.feeding());
+            pair.context("alt", "LOBBY", "UNKNOWN", 0).await;
+            assert!(pair.heard().is_empty());
+            // Coming back starts over.
+            pair.snapshot("alt", 71).await;
+            assert_eq!(pair.heard(), ["HAND_TRUTH_MIRROR:71"]);
+            assert!(pair.feeding());
+        }
+        // A snapshot of another room can arrive before the context does.
+        let mut pair = LocalPair::playing().await;
+        pair.snapshot("alt", 72).await;
+        assert_eq!(pair.heard(), ["HAND_TRUTH_MIRROR_END:71"]);
+        assert!(!pair.feeding());
+    }
+
+    #[tokio::test]
+    async fn loading_the_watched_room_does_not_look_like_leaving() {
+        let mut pair = LocalPair::new();
+        pair.context("main", "MAIN_IN_MATCH", "PVE", 71).await;
+        // The previous room is still the last thing reported when the first hands arrive.
+        pair.context("alt", "LOBBY", "UNKNOWN", 60).await;
+        pair.snapshot("alt", 71).await;
+        assert!(pair.feeding());
+        pair.context("alt", "LOBBY", "PVE", 71).await;
+        pair.context("alt", "MATCH_LOADING", "PVE", 71).await;
+        pair.context("alt", "SPECTATING", "PVE", 71).await;
+        assert_eq!(pair.heard(), ["HAND_TRUTH_MIRROR:71"]);
+        assert!(pair.feeding());
+        // Hours without a new card are not a lost account either.
+        pair.receive("alt", message_types::HEARTBEAT, serde_json::json!({"sequence": 1})).await;
+        assert!(pair.feeding() && pair.heard().is_empty());
+    }
+
+    #[tokio::test]
+    async fn main_changing_match_or_losing_its_role_ends_the_feed() {
+        let mut pair = LocalPair::playing().await;
+        pair.context("main", "MAIN_IN_MATCH", "PVE", 80).await;
+        assert_eq!(pair.heard(), ["HAND_TRUTH_MIRROR_END:71"]);
+        assert!(!pair.feeding());
+
+        let mut pair = LocalPair::playing().await;
+        pair.context("main", "MATCH_ENDED", "PVE", 71).await;
+        pair.context("main", "LOBBY", "UNKNOWN", 0).await;
+        assert_eq!(pair.heard(), ["HAND_TRUTH_MIRROR_END:71"]);
+
+        let mut pair = LocalPair::playing().await;
+        pair.server.configure_runtime_bindings(Vec::new()).unwrap();
+        assert_eq!(pair.heard(), ["HAND_TRUTH_MIRROR_END:71"]);
+        assert!(!pair.feeding());
+
+        // The main game itself went away: nobody left to tell. Once it is back in the match it gets the latest hands.
+        let mut pair = LocalPair::playing().await;
+        pair.server.connection_manager.remove("main");
+        pair.server.session_manager.remove("main");
+        pair.server.settle_hand_feeds();
+        pair.main_rx = LocalPair::connect(&pair.server, "main", "STEAM_CN", 111);
+        pair.main_sequence = 0;
+        assert!(pair.heard().is_empty() && !pair.feeding());
+        pair.context("main", "MAIN_IN_MATCH", "PVE", 71).await;
+        assert_eq!(pair.heard(), ["HAND_TRUTH_MIRROR:71"]);
+        assert!(pair.feeding());
+        pair.context("main", "MAIN_IN_MATCH", "PVE", 71).await;
+        assert!(pair.heard().is_empty(), "only resent when nothing is being served");
+    }
+
+    #[tokio::test]
+    async fn hands_that_arrive_before_main_is_in_the_match_are_resent() {
+        let mut pair = LocalPair::new();
+        pair.context("alt", "SPECTATING", "PVE", 71).await;
+        pair.snapshot("alt", 71).await;
+        assert!(pair.heard().is_empty());
+        for (kind, room) in [("PVP", 71), ("UNKNOWN", 71)] {
+            pair.context("main", "MAIN_IN_MATCH", kind, room).await;
+            assert!(pair.heard().is_empty(), "leaked in {kind}");
+        }
+        pair.context("main", "MAIN_IN_MATCH", "PVE", 71).await;
+        assert_eq!(pair.heard(), ["HAND_TRUTH_MIRROR:71"]);
+        // Once the spectator has left, its last hands stay gone.
+        pair.context("alt", "LOBBY", "UNKNOWN", 0).await;
+        assert_eq!(pair.heard(), ["HAND_TRUTH_MIRROR_END:71"]);
+        pair.context("main", "MAIN_IN_MATCH", "PVE", 71).await;
+        assert!(pair.heard().is_empty() && !pair.feeding());
+        // Another room is not this match.
+        let mut pair = LocalPair::new();
+        pair.context("alt", "SPECTATING", "PVE", 72).await;
+        pair.snapshot("alt", 72).await;
+        pair.context("main", "MAIN_IN_MATCH", "PVE", 71).await;
+        assert!(pair.heard().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_dropped_connection_ends_only_what_no_other_connection_serves() {
+        let mut pair = LocalPair::playing().await;
+        // The account reconnects before the old socket is cleaned up.
+        let _again_rx = LocalPair::connect(&pair.server, "alt_again", "TAPTAP", 222);
+        pair.snapshot("alt_again", 71).await;
+        assert_eq!(pair.heard(), ["HAND_TRUTH_MIRROR:71"]);
+        for (gone, expected) in [("alt", vec![]), ("alt_again", vec!["HAND_TRUTH_MIRROR_END:71"])] {
+            pair.server.connection_manager.remove(gone);
+            pair.server.session_manager.remove(gone);
+            pair.server.settle_hand_feeds();
+            assert_eq!(pair.heard(), expected, "{gone}");
+        }
+        assert!(!pair.server.has_local_hands(None));
+        // An account that never gave any hands ends nothing.
+        let mut idle = LocalPair::new();
+        idle.context("main", "MAIN_IN_MATCH", "PVE", 71).await;
+        idle.server.session_manager.remove("alt");
+        idle.server.settle_hand_feeds();
+        assert!(idle.heard().is_empty());
+    }
+
+    #[tokio::test]
+    async fn closing_the_spectator_socket_tells_the_main_game() {
+        use tokio::io::AsyncWriteExt;
+        let mut pair = LocalPair::new();
+        pair.context("main", "MAIN_IN_MATCH", "PVE", 71).await;
+        pair.server.session_manager.remove("alt");
+        let (mut game, hub) = tokio::io::duplex(64 * 1024);
+        let (reader, writer) = tokio::io::split(hub);
+        let server = pair.server.clone();
+        let pid = std::process::id();
+        let session = tokio::spawn(async move { server.handle_transport_stream(reader, writer, Some(pid), "test", false).await });
+        let hello = BridgeEnvelope::new(message_types::HELLO, serde_json::json!({
+            "component": "XingShu_Runtime", "runtimeVersion": "1.0.0-game-ui-r9.12", "gamePid": pid,
+            "capabilities": ["status", "events"], "platformId": "TAPTAP", "playerId": 222,
+            "sessionChallenge": pair.server.session_challenge()
+        }));
+        let snapshot = BridgeEnvelope::new(message_types::SPECTATOR_HAND_SNAPSHOT, serde_json::to_value(SpectatorHandPayload {
+            schema_version: "1.1.0".into(), room_id: 71, spectator_session_epoch: 1, sequence_number: 1,
+            spectator_account_player_id: 222, player_id: 333, ..Default::default()
+        }).unwrap());
+        for line in [serde_json::to_string(&hello).unwrap(), serde_json::to_string(&snapshot).unwrap()] {
+            game.write_all(format!("{line}\n").as_bytes()).await.unwrap();
+        }
+        let mirror = tokio::time::timeout(std::time::Duration::from_secs(5), pair.main_rx.recv()).await.unwrap().unwrap();
+        assert!(mirror.contains("\"HAND_TRUTH_MIRROR\""), "{mirror}");
+        drop(game);
+        let end = tokio::time::timeout(std::time::Duration::from_secs(5), pair.main_rx.recv()).await.unwrap().unwrap();
+        assert!(end.contains("\"HAND_TRUTH_MIRROR_END\"") && end.contains("\"roomId\":71"), "{end}");
+        session.await.unwrap();
+        assert!(pair.heard().is_empty() && !pair.server.has_local_hands(None));
+    }
+
+    #[tokio::test]
+    async fn a_starting_or_stopping_feed_wakes_whoever_waits_for_it() {
+        let mut pair = LocalPair::playing().await;
+        let short = std::time::Duration::from_millis(50);
+        assert!(tokio::time::timeout(short, pair.server.local_hands_changed()).await.is_ok());
+        pair.snapshot("alt", 71).await;
+        assert!(tokio::time::timeout(short, pair.server.local_hands_changed()).await.is_err());
+        pair.context("alt", "LOBBY", "UNKNOWN", 0).await;
+        assert!(tokio::time::timeout(short, pair.server.local_hands_changed()).await.is_ok());
     }
 
     #[tokio::test]

@@ -32,6 +32,10 @@ import { runtimeSessionResolver } from './runtimeSessionResolver.ts';
 import type { RuntimeSession } from '../types/runtimeSession.ts';
 import { liveMatchContext, livePlayerId } from './runtimeTruth.ts';
 
+/** The alt was not usable at the time. Its game coming back is all that was missing. */
+const ALT_WAS_AWAY = ['CLIENT_LAUNCH_FAILED', 'RUNTIME_CONNECT_TIMEOUT', 'LOGIN_TIMEOUT', 'WRONG_ACCOUNT_LOGGED_IN',
+  'DISCONNECTED_DURING_JOIN', 'SPECTATOR_DISCONNECTED'];
+
 export class AutoFollowService {
   private machine: AutoFollowStateMachine;
   private isListening = false;
@@ -41,6 +45,11 @@ export class AutoFollowService {
   private lastMainContext: { connectionId: string; sequence: number } | null = null;
   private executionMode: 'USER_OWNED' | 'LOCAL_MANAGED' | 'PAUSED' = 'USER_OWNED';
   private managedDispatch: ((target: WatchTargetPrimitive) => Promise<string>) | null = null;
+  private unattended = false;
+  /** A launch was due while unattended. The spectator page makes up for it when it opens. */
+  private launchHeld = false;
+  /** The alt sat in another room during this match. Leaving it is worth one more try. */
+  private altElsewhere = false;
 
   public setExecutionMode(mode: 'USER_OWNED' | 'LOCAL_MANAGED' | 'PAUSED', dispatch?: (target: WatchTargetPrimitive) => Promise<string>): void {
     if (this.executionMode === mode) {
@@ -52,6 +61,14 @@ export class AutoFollowService {
     this.managedDispatch = dispatch ?? null;
     this.lastMainContext = null;
     this.resetToIdle();
+  }
+
+  /**
+   * Following in the background, with no spectator page open. It never starts a game, only follows
+   * co-op matches, and rejoins by itself when the alt comes back. Switching keeps the follow in progress.
+   */
+  public setUnattended(on: boolean): void {
+    this.unattended = on;
   }
 
   constructor(customContext?: Partial<AutoFollowContext>) {
@@ -174,6 +191,7 @@ export class AutoFollowService {
     // 1. Process and Connection Status
     if (specSession && specSession.status === 'CONNECTED') {
       this.clearLaunchTimeout();
+      this.launchHeld = false;
       const livePid = specSession.processId;
       const observedPlayerId = livePlayerId(specSession.session);
       this.machine.configureBindings(mainSession?.session.expectedBoundPlayerId, specSession.session.expectedBoundPlayerId);
@@ -205,6 +223,7 @@ export class AutoFollowService {
       );
       if (samePlatformConnected) {
         this.clearLaunchTimeout();
+        this.launchHeld = false;
         const observedPlayerId = livePlayerId(samePlatformConnected);
         this.machine.dispatch({
           type: 'PROCESS_STATUS',
@@ -227,10 +246,11 @@ export class AutoFollowService {
         }
       } else {
         this.machine.dispatch({ type: 'SPECTATOR_DISCONNECTED', connectionId: this.machine.getContext().spectatorConnectionId ?? undefined });
-        this.machine.dispatch({
+        const gone = this.machine.dispatch({
           type: 'PROCESS_STATUS',
           isRunning: false,
         });
+        if (this.unattended && gone.actionRequired === 'LAUNCH_CLIENT') this.launchHeld = true;
       }
     }
 
@@ -255,6 +275,8 @@ export class AutoFollowService {
       if (previous && (previous.roomId !== (internalRoomId ?? 0) || (previous.watchCode && code && previous.watchCode !== code))) {
         this.onMainMatchEnded('Main runtime moved to another match');
       }
+      // Hands are only shown in co-op. A match the page already follows is left alone.
+      if (this.unattended && matchCtx.matchKind !== 'PVE' && !this.machine.getContext().activeTarget) return;
       void this.onMainMatchDetected({
         roomId: internalRoomId ?? 0,
         internalRoomId,
@@ -264,11 +286,32 @@ export class AutoFollowService {
         playerCount: matchCtx.playerCount,
         rosterPlayerIds: matchCtx.rosterPlayerIds,
       });
+      const alt = specSession?.session ?? null;
+      this.resumeFollow(liveMatchContext(alt)?.internalRoomId || alt?.internalRoomId || alt?.roomId || null);
     } else if (this.machine.getContext().activeTarget) {
       if (this.manualOverrideCode) {
         return;
       }
       this.onMainMatchEnded('Main runtime is no longer in an active match');
+    }
+  }
+
+  /** Picks up what the other way of following left waiting. */
+  private resumeFollow(altRoom: number | null): void {
+    const ctx = this.machine.getContext();
+    if (this.unattended) {
+      const elsewhere = altRoom !== null && altRoom !== (ctx.activeTarget?.internalRoomId ?? ctx.activeTarget?.roomId);
+      if (elsewhere) this.altElsewhere = true;
+      else if (this.altElsewhere && ctx.currentState === 'AUTO_JOIN_FAILED' && ctx.failureReason === 'WATCH_JOIN_REJECTED') {
+        this.altElsewhere = false;
+        void this.retry();
+        return;
+      }
+      if (ctx.currentState === 'AUTO_JOIN_FAILED' && ctx.failureReason && ALT_WAS_AWAY.includes(ctx.failureReason) &&
+          ctx.spectatorConnectionId && ctx.spectatorPlayerId === ctx.expectedSpectatorPlayerId) void this.retry();
+    } else if (this.launchHeld && ctx.currentState === 'SPECTATOR_CLIENT_OFFLINE' &&
+               (ctx.activeTarget?.spectatorCode || ctx.activeTarget?.watchCode)) {
+      void this.launchSpectatorClient();
     }
   }
 
@@ -297,6 +340,8 @@ export class AutoFollowService {
     this.manualOverrideCode = null;
     this.manualOverrideMainRoomId = null;
     this.lastWatchTargetKey = null;
+    this.launchHeld = false;
+    this.altElsewhere = false;
     this.machine.dispatch({
       type: 'MAIN_MATCH_ENDED',
       reason,
@@ -308,6 +353,11 @@ export class AutoFollowService {
    */
   public async launchSpectatorClient(): Promise<boolean> {
     if (this.executionMode === 'PAUSED') return false;
+    this.launchHeld = this.unattended;
+    if (this.unattended) {
+      this.machine.dispatch({ type: 'CLIENT_LAUNCH_HELD' });
+      return false;
+    }
     const binding = gameAccountService.getBindings().find(b => b.role === 'USER_SPECTATOR');
     if (!binding) return false;
     this.syncBindings();
@@ -467,6 +517,7 @@ export class AutoFollowService {
     this.manualOverrideCode = null;
     this.manualOverrideMainRoomId = null;
     this.lastWatchTargetKey = null;
+    this.launchHeld = false;
     this.machine.dispatch({ type: 'RESET_TO_IDLE' });
   }
 

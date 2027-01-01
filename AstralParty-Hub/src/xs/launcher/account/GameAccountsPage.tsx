@@ -1,6 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { openUrl } from '@tauri-apps/plugin-opener';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { RichGameName } from '../../../components/common/RichGameName';
 import { api } from '../../../shared/api/tauri';
@@ -10,7 +9,7 @@ import type { GameAccountRole } from '../../../types/gameAccount';
 import { SettingRow, SwitchRow } from '../controls';
 import { useLaunch } from '../launchController';
 import { usePluginGate } from '../launchNotes';
-import { modalLayer, useModalKeys } from '../modal';
+import { QrDialog } from '../hands/QrDialog';
 import { platformText } from '../tools/spectator/words';
 import { channelText, useCloudLogin, type CloudHandState, type CloudLogin } from './useCloudLogin';
 import { readGamePath, saveGamePath, useLocalRoles } from './useLocalRoles';
@@ -39,91 +38,6 @@ function seenText(iso: string | null, zh: boolean): string {
   if (Number.isNaN(date.getTime())) return '';
   const text = date.toLocaleString(zh ? 'zh-CN' : 'en-US', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
   return zh ? `上次在游戏中出现：${text}` : `last seen in game ${text}`;
-}
-
-/** 扫码登录的弹框：二维码、在浏览器里打开、先收起来。 */
-function QrDialog({ cloud, onCancel, zh }: { cloud: CloudLogin; onCancel: () => void; zh: boolean }) {
-  const closeButton = useRef<HTMLButtonElement>(null);
-  const [openFailed, setOpenFailed] = useState(false);
-  const [asked, setAsked] = useAsked(cloud.busy);
-  const { grant, stage } = cloud;
-
-  useEffect(() => closeButton.current?.focus(), []);
-
-  useModalKeys(true, (event) => {
-    if (event.key === 'Escape') onCancel();
-  });
-
-  const scanning = !!grant && stage === 'pending';
-
-  return (
-    <div
-      className="xs-dialog-backdrop xs-dialog-backdrop--top"
-      ref={modalLayer}
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onCancel();
-      }}
-    >
-      <div className="xs-card xs-dialog xs-dialog--narrow xs-acct-dialog" role="dialog" aria-modal="true" aria-labelledby="xs-acct-qr-title">
-        <div className="xs-dialog-text">
-          <h2 className="xs-h-page" id="xs-acct-qr-title">
-            {scanning ? (zh ? '用手机扫这个码登录。' : 'Scan this code with your phone.') : grant ? (zh ? '在打开的页面里完成登录。' : 'Finish signing in on the page that opened.') : zh ? '这次登录没有成功。' : 'This sign-in did not finish.'}
-          </h2>
-          {scanning && (
-            <p className="xs-muted">
-              {zh
-                ? '首次验证可能会使该游戏账号掉线，重启游戏即可。也可以在浏览器中使用手机号、Steam、B 站、TapTap、WeGame、小米或 4399 登录。手机号和验证码只用于本次登录，不会写入日志。'
-                : 'First verification may disconnect you. Restart the game to reconnect. Browser options include phone, Steam, Bilibili, TapTap, WeGame, Xiaomi and 4399. We never log your number or code or use them beyond sign-in.'}
-            </p>
-          )}
-          {!scanning && grant && <p className="xs-muted">{zh ? '登录成功后，这个对话框会自动关闭。' : 'This closes by itself once you are signed in.'}</p>}
-          {!grant && cloud.notice && <p className="xs-muted">{cloud.notice.text}</p>}
-        </div>
-        {scanning && grant && <img className="xs-acct-qr-code" src={`data:image/png;base64,${grant.qrPng}`} width={232} height={232} alt={zh ? '登录二维码' : 'Sign-in QR code'} />}
-        <div className="xs-dialog-foot">
-          {openFailed && <NoteLine note={{ text: zh ? '浏览器未能打开，请直接使用手机扫码。' : 'The browser did not open. Scan the code with your phone instead.', tone: 'error' }} />}
-          <button type="button" className="xs-btn xs-btn--quiet" ref={closeButton} onClick={onCancel}>
-            {grant ? (zh ? '取消登录' : 'Cancel sign-in') : zh ? '关闭' : 'Close'}
-          </button>
-          <div className="xs-acct-dialog-side">
-            {grant && (
-              <button type="button" className="xs-btn xs-btn--outline" onClick={cloud.hideDialog}>
-                {zh ? '暂时收起' : 'Hide for now'}
-              </button>
-            )}
-            {scanning && grant && (
-              <button
-                type="button"
-                className="xs-btn xs-btn--primary"
-                onClick={() => {
-                  setOpenFailed(false);
-                  if (!/^https:\/\//i.test(grant.loginUrl)) {
-                    setOpenFailed(true);
-                    return;
-                  }
-                  void openUrl(grant.loginUrl).catch(() => setOpenFailed(true));
-                }}
-              >
-                {zh ? '在浏览器中登录' : 'Use the browser'}
-              </button>
-            )}
-            {!grant && (
-              <TaskButton
-                look="xs-btn--primary"
-                words={zh ? ['重新获取二维码', '正在连接…'] : ['Get a new code', 'Connecting…']}
-                off={cloud.busy}
-                working={asked === 'scan'}
-                onClick={() => {
-                  setAsked('scan');
-                  void cloud.start();
-                }}
-              />
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 /** 把 QQ Bot 发来的登录链接贴进来，用本机的游戏给它授权。 */
@@ -363,10 +277,16 @@ function StartActions({ cloud, preferred, doing, onAsk, onCancel, zh }: { cloud:
   );
 }
 
-function describeHandSyncNote(hands: CloudHandState, loggedUid: string, needsPlugin: boolean, zh: boolean): string {
+/** 后端后来加的几项。 */
+type HandSync = CloudHandState & { detail?: string | null; expired?: boolean; source?: string | null };
+
+function describeHandSyncNote(hands: HandSync, loggedUid: string, needsPlugin: boolean, zh: boolean): string {
   const active = hands.activeGame ?? null;
   const plat = active?.platformId ? platformText(active.platformId, zh) : '';
   const activeUid = active?.playerId ? String(active.playerId) : '';
+  if (hands.source === 'local') {
+    return zh ? '你的小号正在观战，队友的手牌已经送到游戏里。' : 'Your alt is spectating, and teammates’ hands are reaching the game.';
+  }
   if (hands.status === 'forwarded') {
     return zh
       ? `正在同步队友手牌${plat ? `（${plat}` : ''}${activeUid ? `${plat ? ' · ' : '（'}UID ${activeUid}` : ''}${plat || activeUid ? '）' : ''}。`
@@ -374,13 +294,21 @@ function describeHandSyncNote(hands: CloudHandState, loggedUid: string, needsPlu
   }
   if (hands.status === 'busy') {
     return zh
-      ? '已检测到合作对局，云端观战席位满载排队中，空出后将自动同步队友手牌。'
-      : 'Co-op match detected. The cloud spectator pool is full and will sync automatically once a slot opens.';
+      ? '公共观战号都有人在用，正在排队，有空位时会自动显示。也可以改用自己的小号观战。'
+      : 'Every shared spectator account is in use. You are in line and hands show up once one is free, or use your own alt instead.';
+  }
+  if (hands.detail === 'unsupported') {
+    return zh ? '这一局的模式不支持，看不到队友的手牌。' : 'This match’s mode is not supported, so teammates’ hands cannot be shown.';
+  }
+  if (hands.detail === 'idle') {
+    return zh
+      ? '这一局还没有观战号进来，正在等待。如果这一局一直没有，请下一局再看。'
+      : 'No spectator account is in this match yet. If none joins, check again next match.';
   }
   if (hands.status === 'waiting_snapshot') {
     return zh
-      ? '已检测到合作对局，正在连接云端观战并等待队友手牌刷新…'
-      : 'Co-op match detected. Connecting cloud spectator and waiting for teammate hands…';
+      ? hands.detail === 'waiting_cards' ? '观战号已找到，正在等待队友的手牌…' : '已进入合作对局，正在安排观战号…'
+      : hands.detail === 'waiting_cards' ? 'A spectator account is ready. Waiting for teammates’ hands…' : 'Co-op match detected. Getting a spectator account ready…';
   }
   if (hands.status === 'identity_mismatch' || hands.accountMismatch) {
     return zh
@@ -389,16 +317,19 @@ function describeHandSyncNote(hands: CloudHandState, loggedUid: string, needsPlu
   }
   if (hands.status === 'unavailable') {
     return zh
-      ? '云端手牌服务暂时连接波动，正在自动重试。'
-      : 'Cloud hand sync is temporarily unreachable and will retry automatically.';
+      ? '暂时连接不上星枢服务器，会自动重试，不用重新登录。'
+      : 'The XingShu server cannot be reached right now. It retries by itself; no need to sign in again.';
+  }
+  if (hands.expired) {
+    return zh ? '登录过期了，重新登录后才能看到队友的手牌。' : 'The sign-in expired. Sign in again to see teammates’ hands.';
   }
   if (!hands.enabled) {
-    return zh ? '当前已关闭。' : 'Currently off.';
+    return zh ? '手牌同步没有在运行，请重新打开星枢。' : 'Hand sync is not running. Reopen XingShu.';
   }
   if (needsPlugin) {
     return zh
-      ? '已开启，在游戏中安装星枢插件后才会生效。进入允许观战的合作对局后，队友的手牌会自动同步。'
-      : 'On once the XingShu plugin is installed in the game. Teammates’ hands sync automatically in co-op matches that allow spectating.';
+      ? '已开启，在游戏中安装星枢插件后才会生效。进入合作局后，点一下队友头像旁边的卡背就能看到牌。'
+      : 'On once the XingShu plugin is installed in the game. In co-op, click the card backs beside a teammate’s portrait to see their cards.';
   }
   if ((hands.connectedGames ?? 0) > 0 && (hands.identifiedGames ?? 0) === 0) {
     return zh
@@ -407,12 +338,12 @@ function describeHandSyncNote(hands: CloudHandState, loggedUid: string, needsPlu
   }
   if ((hands.connectedGames ?? 0) > 0) {
     return zh
-      ? `已连接${plat ? ` ${plat} ` : ''}游戏${activeUid ? `（UID ${activeUid}）` : ''}。进入允许观战的合作对局后，队友的手牌会自动同步。`
-      : `Connected to${plat ? ` ${plat}` : ''} game${activeUid ? ` (UID ${activeUid})` : ''}. Teammates’ hands sync automatically in spectatable co-op matches.`;
+      ? `已连接${plat ? ` ${plat} ` : ''}游戏${activeUid ? `（UID ${activeUid}）` : ''}。进入合作局后，点一下队友头像旁边的卡背就能看到牌。`
+      : `Connected to${plat ? ` ${plat}` : ''} game${activeUid ? ` (UID ${activeUid})` : ''}. In co-op, click the card backs beside a teammate’s portrait to see their cards.`;
   }
   return zh
-    ? '已开启（当前未检测到连接星枢的游戏）。保持星枢运行，进入允许观战的合作对局后，队友的手牌会自动同步。'
-    : 'On (no connected game detected yet). Keep XingShu running and enter a spectatable co-op match to sync teammates’ hands.';
+    ? '已开启（当前未检测到连接星枢的游戏）。保持星枢运行，进入合作局后，点一下队友头像旁边的卡背就能看到牌。'
+    : 'On (no connected game detected yet). Keep XingShu open and start a co-op match, then click the card backs beside a teammate’s portrait.';
 }
 
 function SignIn({ cloud, preferred, note, qqProblem, onAsk, zh }: { cloud: CloudLogin; preferred: string | null; note: ReactNode; qqProblem: string; onAsk: (spot: Spot) => void; zh: boolean }) {
@@ -470,7 +401,11 @@ function SignIn({ cloud, preferred, note, qqProblem, onAsk, zh }: { cloud: Cloud
             <SettingRow
               title={zh ? '队友手牌同步' : 'Teammate hand sync'}
               note={describeHandSyncNote(cloud.cloudHands, account.uid, needsPlugin, zh)}
-            />
+            >
+              <Link className="xs-btn xs-btn--outline xs-btn--sm" to="/hands">
+                {zh ? '一步步设置' : 'Step by step'}
+              </Link>
+            </SettingRow>
           </>
         )}
 
@@ -807,8 +742,39 @@ function RoleRow({
   );
 }
 
-function Roles({ zh }: { zh: boolean }) {
+/** 登录不会记下主账号，而用自己的小号观战要靠这条记录，所以登录以后接着问一句。 */
+function SignedInMain({ uid, guesses, taken, onBind, zh }: { uid: number; guesses: (string | null | undefined)[]; taken?: string; onBind: (platformId: string) => void; zh: boolean }) {
+  // 主账号和小号要在不同的渠道。
+  const free = PC_PLATFORMS.filter((id) => id !== taken);
+  const guess = free.find((id) => guesses.find((one) => free.some((other) => other === one)) === id) ?? free[0];
+  const [picked, setPicked] = useState<string | null>(null);
+  const platformId = picked ?? guess;
+  return (
+    <div className="xs-note xs-acct-found">
+      <p>
+        {zh
+          ? `已登录 UID ${uid}，但还没有记录主账号。用自己的小号观战前，要先记录它。请选择平时玩的渠道：`
+          : `UID ${uid} is signed in, but no main account is recorded. Your own alt can only follow a recorded main. Choose where you play:`}
+      </p>
+      <div className="xs-acct-pairs">
+        <select className="xs-select" aria-label={zh ? '主账号所在的渠道' : 'Platform of the main account'} value={platformId} onChange={(event) => setPicked(event.target.value)}>
+          {free.map((id) => (
+            <option key={id} value={id}>
+              {platformText(id, zh)}
+            </option>
+          ))}
+        </select>
+        <button type="button" className="xs-btn xs-btn--outline xs-btn--sm" onClick={() => onBind(platformId)}>
+          {zh ? '这是我的主账号' : 'This is my main account'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Roles({ cloud, zh }: { cloud: CloudLogin; zh: boolean }) {
   const roles = useLocalRoles();
+  const { target } = useLaunch();
   const needsPlugin = useNeedsPlugin();
   const [bindError, setBindError] = useState('');
 
@@ -820,6 +786,11 @@ function Roles({ zh }: { zh: boolean }) {
       setBindError(reason instanceof Error ? reason.message : String(reason));
     }
   };
+
+  // 正开着、已经认出来的，下面那一条会问，渠道也是准的。
+  const uid = Number(cloud.account?.uid);
+  const askMain = !roles.main && Number.isSafeInteger(uid) && uid > 0 && roles.alt?.playerId !== uid && !roles.running.some((game) => game.playerId === uid);
+  const playing = cloud.cloudHands.activeGame;
 
   const row = (role: GameAccountRole, binding: GameAccountBinding | null) => (
     <RoleRow
@@ -853,6 +824,16 @@ function Roles({ zh }: { zh: boolean }) {
         )}
       </p>
 
+      {askMain && (
+        <SignedInMain
+          key={uid}
+          uid={uid}
+          guesses={[Number(playing?.playerId) === uid ? playing?.platformId : null, cloud.account?.platform, target.channel]}
+          taken={roles.alt?.platformId}
+          onBind={(platformId) => quickBind('MAIN', uid, platformId)}
+          zh={zh}
+        />
+      )}
       {roles.unassigned.map((game) => (
         <div className="xs-note xs-acct-found" key={game.connectionId}>
           <p>
@@ -1022,7 +1003,7 @@ export function GameAccountsPage() {
         {desktop && (
           <div className="xs-acct-cols">
             <SignIn cloud={cloud} preferred={preferred} note={at('rows')} qqProblem={spot === 'qq' && notice?.tone === 'error' ? notice.text : ''} onAsk={setSpot} zh={zh} />
-            <Roles zh={zh} />
+            <Roles cloud={cloud} zh={zh} />
           </div>
         )}
 
