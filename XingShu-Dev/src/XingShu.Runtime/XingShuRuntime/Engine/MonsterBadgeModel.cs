@@ -190,6 +190,8 @@ internal readonly struct PlateBox
         return new PlateBox(x, y, Math.Max(Right, b.Right) - x, Math.Max(Bottom, b.Bottom) - y);
     }
 
+    internal bool Holds(float x, float y) => x >= X && x <= Right && y >= Y && y <= Bottom;
+
     internal bool Intersects(PlateBox b) =>
         X < b.Right && Right > b.X && Y < b.Bottom && Bottom > b.Y;
 }

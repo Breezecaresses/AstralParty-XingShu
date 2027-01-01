@@ -263,9 +263,14 @@ internal static class XingShuConfigKeys
 
 	internal const bool MonsterArrowBoostEnabledDefault = true;
 
-	// What the arrow of a monster shows: one bit for each of the four parts.
+	// Where each of several monsters on the same tile can go.
+	internal const string MonsterWaysEnabled = "XINGSHU_MONSTER_WAYS_ENABLED_V1";
+
+	internal const bool MonsterWaysEnabledDefault = true;
+
+	// What the arrow of a monster shows: one bit for each of the five parts.
 	internal const string MonsterRouteParts = "XINGSHU_MONSTER_ROUTE_PARTS_V1";
-	internal const int MonsterRoutePartsDefault = 15;
+	internal const int MonsterRoutePartsDefault = 31;
 
 	internal const string MatchKillFightSize = "XINGSHU_MATCH_KILL_FIGHT_SIZE";
 

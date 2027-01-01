@@ -167,7 +167,9 @@ internal static partial class CenterBindings
             CenterStore.SwitchOf(() => MonsterTargetRuntime.PathMarkersEnabled, MonsterTargetRuntime.SetPathMarkersEnabled,
                 XingShuConfigKeys.MonsterActionPathMarkersEnabledDefault),
             CenterStore.SwitchOf(() => MonsterTargetRuntime.ArrowBoostEnabled, MonsterTargetRuntime.SetArrowBoostEnabled,
-                XingShuConfigKeys.MonsterArrowBoostEnabledDefault));
+                XingShuConfigKeys.MonsterArrowBoostEnabledDefault),
+            CenterStore.SwitchOf(() => MonsterTargetRuntime.WaysEnabled, MonsterTargetRuntime.SetWaysEnabled,
+                XingShuConfigKeys.MonsterWaysEnabledDefault));
 
         // Which parts come back when it is switched on again.
         s.Also("monster-route", () =>
@@ -296,16 +298,17 @@ internal static partial class CenterBindings
             : "延长到原来的";
     }
 
-    // The four parts of "monster-route/show" as bits, in the order of its options.
-    private const int RouteTarget = 1, RouteDice = 2, RouteSteps = 4, RouteArrows = 8;
+    // The five parts of "monster-route/show" as bits, in the order of its options.
+    private const int RouteTarget = 1, RouteDice = 2, RouteSteps = 4, RouteArrows = 8, RouteWays = 16;
     // The steps on the tiles are only there together with the dice, so on their own they show nothing.
-    private const int RouteSeen = RouteTarget | RouteDice | RouteArrows;
+    private const int RouteSeen = RouteTarget | RouteDice | RouteArrows | RouteWays;
 
     private static int RouteParts() =>
         (MonsterTargetRuntime.IsEnabled ? RouteTarget : 0) | (MonsterTargetRuntime.RollMoveEnabled ? RouteDice : 0) |
-        (MonsterTargetRuntime.PathMarkersEnabled ? RouteSteps : 0) | (MonsterTargetRuntime.ArrowBoostEnabled ? RouteArrows : 0);
+        (MonsterTargetRuntime.PathMarkersEnabled ? RouteSteps : 0) | (MonsterTargetRuntime.ArrowBoostEnabled ? RouteArrows : 0) |
+        (MonsterTargetRuntime.WaysEnabled ? RouteWays : 0);
 
-    // The runtime has no switch for all of it. Off takes all four away and keeps in mind which there were, on brings them back.
+    // The runtime has no switch for all of it. Off takes all five away and keeps in mind which there were, on brings them back.
     private static void SetRoute(bool value)
     {
         int parts = RouteParts();
@@ -317,7 +320,7 @@ internal static partial class CenterBindings
         }
         else
         {
-            // Saved together with the first of the four below.
+            // Saved together with the first of the five below.
             XingShuConfigService.SetInt(XingShuConfigKeys.MonsterRouteParts, parts);
             parts = 0;
         }
@@ -325,5 +328,6 @@ internal static partial class CenterBindings
         MonsterTargetRuntime.SetRollMoveEnabled((parts & RouteDice) != 0);
         MonsterTargetRuntime.SetPathMarkersEnabled((parts & RouteSteps) != 0);
         MonsterTargetRuntime.SetArrowBoostEnabled((parts & RouteArrows) != 0);
+        MonsterTargetRuntime.SetWaysEnabled((parts & RouteWays) != 0);
     }
 }
