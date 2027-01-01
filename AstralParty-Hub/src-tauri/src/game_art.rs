@@ -1013,7 +1013,7 @@ impl InstallCatalog {
                 if id.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("bundle")) {
                     let name = bundle_leaf(id).ok_or_else(|| catalog_error("资源清单包含无效的容器名称。"))?;
                     if id.contains(':') || id.starts_with(['/', '\\']) {
-                        return Err(catalog_error("游戏资源容器路径不受支持，已停止安装。"));
+                        return Err(catalog_error("游戏的资源清单已被其他工具改过，已停止安装。请先在原来的工具中还原官方资源，再重试。"));
                     }
                     let request = catalog.requests.get(&index);
                     let location = BundleLocation::from_internal_id(id, request.is_some())?;

@@ -364,7 +364,7 @@ fn other_loaders(game: &GameInstallation) -> HubResult<String> {
     let root = extension_center::game_root(game)?;
     let found: Vec<_> = [
         ("BepInEx/core", "BepInEx"), ("MelonLoader", "MelonLoader"), ("doorstop_config.ini", "Doorstop（doorstop_config.ini）"),
-        ("winhttp.dll", "winhttp.dll"), ("version.dll", "version.dll"), ("dinput8.dll", "dinput8.dll"), ("winmm.dll", "winmm.dll"),
+        ("winhttp.dll", "winhttp.dll"), ("version.dll", "version.dll"), ("dinput8.dll", "dinput8.dll"), ("winmm.dll", "winmm.dll"), ("dwmapi.dll", "dwmapi.dll"),
         ("dependence/apx_modern_assist_ui.bundle", "APX"),
     ].into_iter().filter(|(path, _)| root.join(path).exists() && !(*path == crate::system_clock::FILE && crate::system_clock::is_ours(&root.join(path)))).map(|(_, name)| name).collect();
     Ok(if found.is_empty() { "没有发现".into() } else { found.join("、") })

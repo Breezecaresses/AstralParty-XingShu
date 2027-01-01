@@ -11,8 +11,10 @@ import { Choice, Swap } from './controls';
 import { counted } from './counted';
 import { errorCode, errorText, withoutTempId } from './errorText';
 import { EntryGlyph } from './Glyph';
-import { useLaunch } from './launchController';
+import { useLaunch, useWatchGame } from './launchController';
+import { ModsNotices, useNoticeScope } from './ModActions';
 import { useMods } from './modsController';
+import { fileNames } from './otherLoaders';
 import { SearchBox } from './SearchBox';
 import { useWindowReturn } from './useWindowReturn';
 import './upkeep.css';
@@ -785,8 +787,57 @@ function folderInGame(path: string, root: string): string {
   return inside.split(/[\\/]/).filter(Boolean).slice(0, -1).join('\\');
 }
 
+/** 会随游戏加载的其他插件，能停用；由星枢停用过的，能恢复。都没有时不显示。 */
+function LoaderRows({ zh }: { zh: boolean }) {
+  const mods = useMods();
+  const running = useLaunch().action === 'running';
+  const off = Boolean(mods.pendingKey) || running;
+  const groups = [
+    { restore: false, list: mods.loaders?.active ?? [], title: zh ? '随游戏加载' : 'Loads with the game', action: zh ? '停用' : 'Turn off' },
+    { restore: true, list: mods.loaders?.aside ?? [], title: zh ? '已停用' : 'Turned off', action: zh ? '恢复' : 'Put back' },
+  ].filter((group) => group.list.length > 0);
+  if (!groups.length) return null;
+  return (
+    <div className="xs-inbox-group">
+      {groups.map((group) => (
+        <div key={group.title}>
+          <h3 className="xs-tag xs-tag--plain">{group.title}</h3>
+          <ul className="xs-inbox-loaders">
+            {group.list.map((item) => (
+              <li key={item.file}>
+                <strong>{item.file}</strong>
+                <button
+                  type="button"
+                  className="xs-btn xs-btn--outline xs-btn--sm"
+                  aria-disabled={off || undefined}
+                  aria-label={`${group.action} ${item.file}`}
+                  title={running ? (zh ? '请先退出游戏。' : 'Quit the game first.') : undefined}
+                  onClick={() => {
+                    if (!off) void mods.moveLoaders([item], group.restore);
+                  }}
+                >
+                  {group.action}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      {mods.notice?.start === 'loaders' && (
+        <div className="xs-mods-status">
+          <ModsNotices />
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** 游戏文件夹里不是星枢装的插件（右边一栏），和电脑上配套的本地贴图模组库（有才显示）。 */
 function OtherFiles({ installationId, zh, blocked, onChanged }: { installationId: string; zh: boolean; blocked: boolean; onChanged: () => void }) {
+  const { loaders } = useMods();
+  // 游戏一退出，“停用”就能点了。
+  useWatchGame();
+  useNoticeScope();
   const [report, setReport] = useState<ModReport | null>(null);
   const [failure, setFailure] = useState('');
   /** 点了“重新检查”、还没查完。切回窗口时的重读是悄悄做的，按钮不跟着变。 */
@@ -834,6 +885,14 @@ function OtherFiles({ installationId, zh, blocked, onChanged }: { installationId
     };
   }, [load]);
 
+  // 停用、恢复或撤销以后，文件不在原来的位置了，下面的结果跟着重读。
+  const active = loaders ? fileNames(loaders.active, true) : null;
+  const before = useRef(active);
+  useEffect(() => {
+    if (before.current !== null && active !== null && before.current !== active) void load(true);
+    before.current = active ?? before.current;
+  }, [active, load]);
+
   const recheck = async () => {
     if (asked || working) return;
     setAsked(true);
@@ -880,6 +939,11 @@ function OtherFiles({ installationId, zh, blocked, onChanged }: { installationId
     }
   };
 
+  // 上面单独列着、能直接停用的加载文件，下面不再重复；和别的文件有冲突的留着，那里写了是哪一种。
+  const listed = new Set((loaders?.active ?? []).map((item) => item.file.toLowerCase()));
+  const findings = (report?.findings ?? []).filter(
+    (item) => item.level !== 'review' || !listed.has(item.name.toLowerCase()) || folderInGame(item.path, report?.gamePath ?? ''),
+  );
   const library = report?.library ?? [];
   const usable = library.some((item) => item.canInstall || item.canRestore);
   const shown = library.filter((item) => `${item.name} ${item.author} ${item.archive}`.toLowerCase().includes(query.trim().toLowerCase()));
@@ -995,13 +1059,19 @@ function OtherFiles({ installationId, zh, blocked, onChanged }: { installationId
           ) : (
             <p className="xs-muted">{zh ? '正在检查游戏文件夹中的文件…' : 'Checking files in the game folder…'}</p>
           )
-        ) : report.findings.length === 0 ? (
-          <p className="xs-muted">
-            {zh ? '游戏文件夹中未发现其他插件或加载器。手动替换过的贴图无法在这里检测。' : 'No other plugins or loaders were found in the game folder. Manually replaced textures are not detected here.'}
-          </p>
+        ) : findings.length === 0 ? (
+          <>
+            <LoaderRows zh={zh} />
+            <p className="xs-muted">
+              {listed.size > 0
+                ? zh ? '未发现其他需要处理的文件。手动替换过的贴图无法在这里检测。' : 'Nothing else needs your attention. Manually replaced textures are not detected here.'
+                : zh ? '游戏文件夹中未发现其他插件或加载器。手动替换过的贴图无法在这里检测。' : 'No other plugins or loaders were found in the game folder. Manually replaced textures are not detected here.'}
+            </p>
+          </>
         ) : (
           <>
-            {grouped(report.findings, zh).map(([level, reasons]) => (
+            <LoaderRows zh={zh} />
+            {grouped(findings, zh).map(([level, reasons]) => (
               <div className="xs-inbox-group" key={level}>
                 <h3 className={`xs-tag${level === 'compatible' ? ' xs-tag--plain' : ''}`}>{label(FINDING_LEVEL, level, zh)}</h3>
                 {reasons.map(([reason, files]) => (
@@ -1018,25 +1088,28 @@ function OtherFiles({ installationId, zh, blocked, onChanged }: { installationId
                 ))}
               </div>
             ))}
-            <div className="xs-inbox-save" data-update-busy={saving ? 'true' : undefined}>
-              <button
-                type="button"
-                className="xs-btn xs-btn--outline xs-btn--sm"
-                title={zh ? '将检查结果和相应文件的副本保存为一个压缩包，可发给他人协助排查。' : 'Packs the report and copies of those files into one archive you can send to someone for help.'}
-                aria-disabled={off || undefined}
-                aria-busy={saving || undefined}
-                onClick={() => void saveReport()}
-              >
-                <Swap words={saveWords} now={saveWords[saving ? 1 : 0]} />
-              </button>
-              {saved && (
-                <Saved path={saved} zh={zh}>
-                  {zh ? `检查结果和相应文件的副本已保存到：${saved}。原文件不受影响。` : `The report and copies of those files were saved to: ${saved}. The originals are untouched.`}
-                </Saved>
-              )}
-              {saveProblem && <Said>{saveProblem}</Said>}
-            </div>
           </>
+        )}
+        {/* 上面单独列着的加载文件也在报告里，有文件就能保存。 */}
+        {report && report.findings.length > 0 && (
+          <div className="xs-inbox-save" data-update-busy={saving ? 'true' : undefined}>
+            <button
+              type="button"
+              className="xs-btn xs-btn--outline xs-btn--sm"
+              title={zh ? '将检查结果和相应文件的副本保存为一个压缩包，可发给他人协助排查。' : 'Packs the report and copies of those files into one archive you can send to someone for help.'}
+              aria-disabled={off || undefined}
+              aria-busy={saving || undefined}
+              onClick={() => void saveReport()}
+            >
+              <Swap words={saveWords} now={saveWords[saving ? 1 : 0]} />
+            </button>
+            {saved && (
+              <Saved path={saved} zh={zh}>
+                {zh ? `检查结果和相应文件的副本已保存到：${saved}。原文件不受影响。` : `The report and copies of those files were saved to: ${saved}. The originals are untouched.`}
+              </Saved>
+            )}
+            {saveProblem && <Said>{saveProblem}</Said>}
+          </div>
         )}
       </section>
 

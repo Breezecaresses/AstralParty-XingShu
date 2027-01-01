@@ -26,6 +26,7 @@ const fresh = () => ({
   rows: [local('m0', 'disabled', 'library'), ...workshopItems.slice(0, 10).map((m) => local(m.id)), local('a'), local('b')],
   dropped: [{ modId: 'old', name: 'local', phase: 'disabled', targets: ['a'], canRestore: true }],
   art: { mode: 'steam_native', supported: true, enabled: false },
+  loaders: { active: [{ file: 'version.dll', stamp: 'version.dll:1:1' }], aside: [] },
 });
 const state: Record<string, any> = { snapshot: { rows: {}, skipCompare: false } };
 const set = (key: string) => (v: any) => {
@@ -34,13 +35,13 @@ const set = (key: string) => (v: any) => {
 };
 const switched = { current: new Map() }, wishedNow = { current: new Map() };
 const shownFor = { current: '' };
-const apply = Function('sameSnapshot', 'installedFiles', 'FILE_BUDGET', 'switched', 'wishedNow', 'shownFor', 'setCatalog', 'setLocalSnapshot', 'setDropped', 'setNativeArt',
-  'return (modCat,localList,droppedList,art,installationId,wasQuiet)=>{' +
+const apply = Function('sameSnapshot', 'installedFiles', 'FILE_BUDGET', 'switched', 'wishedNow', 'shownFor', 'setCatalog', 'setLocalSnapshot', 'setDropped', 'setNativeArt', 'setLoaders', 'setKeptLoaders', 'keptFor',
+  'return (modCat,localList,droppedList,art,others,installationId,wasQuiet)=>{' +
   stripTypeScriptTypes(clip('const keep = wasQuiet', 'setLoadedFor(installationId)')) + '}'
-)(sameSnapshot, installedFiles, FILE_BUDGET, switched, wishedNow, shownFor, set('catalog'), set('snapshot'), set('dropped'), set('nativeArt'));
+)(sameSnapshot, installedFiles, FILE_BUDGET, switched, wishedNow, shownFor, set('catalog'), set('snapshot'), set('dropped'), set('nativeArt'), set('loaders'), set('kept'), () => []);
 const value = (data: unknown) => ({ status: 'fulfilled', value: data });
 function publish(data = fresh(), dir = 'folder', quiet = true) {
-  apply(value(data.catalog), value(data.rows), value(data.dropped), value(data.art), dir, quiet);
+  apply(value(data.catalog), value(data.rows), value(data.dropped), value(data.art), value(data.loaders), dir, quiet);
 }
 
 let lists = 0, checks = 0, memoIndex = 0;
@@ -76,6 +77,7 @@ function render() {
 publish();
 const first = render();
 const firstChecks = checks;
+const firstLoaders = state.loaders;
 assert.equal(state.localStates.m0.source, 'workshop');
 assert.equal(first.length, count + 5);
 for (let i = 0; i < 20; i++) {
@@ -84,6 +86,7 @@ for (let i = 0; i < 20; i++) {
 }
 console.log('First checks:', firstChecks, '20 quiet refreshes, additional list calculations:', lists - 1, 'community checks:', checks - firstChecks);
 assert.equal(lists, 1);
+assert.equal(state.loaders, firstLoaders, '其他插件的文件没变，不换新对象');
 assert.equal(firstChecks, 12, '十个工坊记录、两个本机记录，每个只判断一次');
 assert.equal(checks, firstChecks);
 assert.equal(render(), first);
@@ -242,12 +245,13 @@ for (const flow of [switched, wishedNow]) {
 }
 const prior = render();
 const error = { status: 'rejected' };
-apply(error, error, error, error, 'other', true);
+apply(error, error, error, error, error, 'other', true);
 assert.equal(render(), prior);
-apply(error, error, error, error, 'third', true);
+apply(error, error, error, error, error, 'third', true);
 assert.equal(state.catalog, undefined);
 assert.deepEqual(state.localStates, {});
 assert.deepEqual(state.dropped, []);
+assert.equal(state.loaders, null);
 console.log('PASS local mods, file changes, order, toggles, failures and directory changes');
 
 // 实际 effect 的重复触发。旧宿主读取不可取消，新的状态必须在上一次结束后重新查。
@@ -265,6 +269,7 @@ const probe = {
   quiet: { current: false }, landed: { current: 0 }, target: { channel: 'STEAM_CN' }, diskState: 'ok',
   useRef: () => ({ current: disk }), useEffect: (f: () => () => void) => { cancel = f(); },
   setCatalog: set('catalog'), setLocalSnapshot: set('snapshot'), setDropped: set('dropped'), setNativeArt: set('nativeArt'),
+  setLoaders: set('loaders'), setKeptLoaders: set('kept'), keptFor: () => [],
   isTauriRuntime: () => true, setLoading() {}, setLoadedFor(dir: string) { updates.push(dir); },
   settle() {}, setNotice() {}, errorText() { return 'failed'; }, zh: true,
   invoke: async () => ({ ready: true }),

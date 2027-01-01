@@ -691,6 +691,15 @@
   color: var(--xs-text-3);
 }
 
+.xs-inbox-group .xs-inbox-loaders > li {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.xs-inbox-other > .xs-muted + .xs-inbox-save {
+  margin-top: 16px;
+}
+
 .xs-inbox-save {
   display: flex;
   flex-direction: column;

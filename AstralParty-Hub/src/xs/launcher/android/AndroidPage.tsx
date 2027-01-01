@@ -9,6 +9,7 @@ import { modGroups, shortBrief } from '../modCopy';
 import { rowKeys, useLasting } from '../ModRows';
 import { SearchBox } from '../SearchBox';
 import { usePhone, type Phone, type PhoneChannel, type PhoneInspection } from './usePhone';
+import '../steps.css';
 import './android.css';
 
 /** 手机上没有这几项：前两项后端也不让从电脑上开；手机游戏切到后台就停住，没有“置前”可做。 */

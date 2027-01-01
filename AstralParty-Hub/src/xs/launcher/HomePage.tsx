@@ -11,15 +11,18 @@ import { useLaunchNotes, type LaunchNote } from './launchNotes';
 import { fromTodos, ModsNotices, NoteButton, useNoticeScope } from './ModActions';
 import { ModBoard } from './ModBoard';
 import { pluginNews, someNames } from './ModPresets';
-import { useMods, versionChoicePrompt } from './modsController';
+import { LOADERS_KEY, useMods, versionChoicePrompt } from './modsController';
 import { useGameNews } from './useGameNews';
 import { pausedAfter, pausedNote, pausedTitle, readaptWords } from './pluginIssue';
+import { fileNames } from './otherLoaders';
+import { StartGuide, useStartGuide } from './StartGuide';
 import { useCareer } from './useHomeStats';
 import './help.css';
 
 /**
  * 启动器主页（第二版）。
  * 左边：一句话说清现在的状态，下面只在真有事时列出“等你处理”的事，最下面是我的战绩。
+ * 第一次用时，战绩的位置换成开始使用的四步（StartGuide）。
  * 右边：模组棋盘，看得到这次会带上哪些模组，点一下就能改，上面一排是整套切换的方案。
  * 启动按钮、渠道和游戏版本在窗口底部的启动栏里。
  */
@@ -74,6 +77,7 @@ export function HomePage() {
   const officialOnly = Boolean(launch.pluginIssue?.officialOnly) && !session?.running;
   // 游戏更新以后，先说星枢现在能不能用。
   const { news, notice, read, readNotice } = useGameNews();
+  const guide = useStartGuide();
   // 没有启用要靠插件的模组时，启动不会去装插件，冲突就不碍事。
   const stuck = launch.conflict && blocked > 0;
 
@@ -99,12 +103,14 @@ export function HomePage() {
                 ? zh ? [`有 ${blocked} 个模组`, `${launch.pluginIssue.effect}。`] : [`${blocked} of your mods`, `${launch.pluginIssue.effect}.`]
                 : officialOnly
                   ? attention
+                  : guide.open && !guide.modsOn
+                  ? zh ? ['欢迎使用星枢，', '还差几步就好。'] : ['Welcome.', 'A few steps to go.']
                   : standing > 0
                     ? zh ? ['一切就绪，', `${standing} 个模组已经待命。`] : ['All set.', `${counted(standing, 'mod is', 'mods are')} standing by.`]
                     : zh ? ['一切就绪，', '这次不带模组。'] : ['All set', 'for a vanilla launch.'];
 
   // -- 等你处理的事：只有真有事才出现，而且能当场办的就当场办 ----------------
-  const todos: Array<Omit<LaunchNote, 'line' | 'note'> & { note: ReactNode }> = [];
+  const todos: Array<Omit<LaunchNote, 'line' | 'note'> & { note: ReactNode; pass?: { label: string; run: () => void } }> = [];
   // 停用着的不提：本来就没在用，也没有什么要玩家处理。
   const paused = mods.mine.filter((item) => item.enabled && item.paused);
   const stopped = paused.map((item) => item.name);
@@ -112,7 +118,7 @@ export function HomePage() {
   // 游戏开着时文件不能动，等退出以后再点。
   const running = launch.action === 'running';
   const quitFirst = zh ? '退出游戏后即可更新。' : 'Quit the game to update.';
-  if (!installationId && !launch.target.busy) {
+  if (!installationId && !launch.target.busy && !guide.open) {
     todos.push({
       key: 'game',
       title: zh ? '尚未找到游戏' : 'Game not found yet',
@@ -126,6 +132,27 @@ export function HomePage() {
   if (skipped) todos.push(skipped);
   if (plugin && (blocked > 0 || officialOnly)) todos.push(plugin);
   if (newer) todos.push(newer);
+  // 只提醒一次：停用了就没有了，选择保留的不再问。
+  const loaders = mods.loadersToAsk;
+  if (loaders.length > 0 && !guide.open) {
+    const working = mods.pendingKey === LOADERS_KEY;
+    const [stop, stopping] = zh ? ['停用', '停用中'] : ['Turn off', 'Turning off'];
+    todos.push({
+      key: 'loaders',
+      title: zh ? '游戏还会加载其他插件' : 'Another plugin loads with the game',
+      note: running
+        ? zh ? '退出游戏后即可停用。' : 'Quit the game to turn it off.'
+        : zh
+          ? `文件是 ${fileNames(loaders, true)}。与星枢同时使用，可能导致功能重复或闪退。`
+          : `The file is ${fileNames(loaders, false)}. Using it with XingShu can double up features or crash the game.`,
+      action: working ? stopping : stop,
+      words: [stop, stopping],
+      waiting: working,
+      locked: running,
+      run: () => void mods.moveLoaders(loaders, false),
+      pass: { label: zh ? '保留' : 'Keep it', run: mods.keepLoaders },
+    });
+  }
   if (launch.uidMismatch) {
     todos.push({
       key: 'uid',
@@ -296,6 +323,11 @@ export function HomePage() {
                         {todo.also.label}
                       </Link>
                     )}
+                    {todo.pass && (
+                      <button type="button" className="xs-btn xs-btn--quiet" onClick={todo.pass.run}>
+                        {todo.pass.label}
+                      </button>
+                    )}
                     <NoteButton note={todo} />
                   </div>
                 </div>
@@ -303,20 +335,23 @@ export function HomePage() {
             </div>
           </section>
         )}
+        {guide.open && <StartGuide modsOn={guide.modsOn} onClose={guide.close} />}
         <div className="xs-mods-status xs-home-result" aria-live="polite" ref={resultRef}>
           {here && <ModsNotices />}
         </div>
 
-        <section className="xs-home-record" aria-label={zh ? '我的战绩' : 'My record'}>
-          <h2 className="xs-h-section">
-            <Link to="/data" className="xs-board-title xs-home-record-link" title={zh ? '查看完整数据' : 'See all data'}>
-              {zh ? '我的战绩' : 'My record'}
-              <Mark name="go" />
-            </Link>
-          </h2>
-          {career ? <CareerBlock career={career} zh={zh} /> : <CareerEmpty key={account?.uid} reading={reading} onRetry={retry} />}
-          {career?.last && account && <LastMatch match={career.last} uid={String(account.uid)} zh={zh} />}
-        </section>
+        {!guide.open && (
+          <section className="xs-home-record" aria-label={zh ? '我的战绩' : 'My record'}>
+            <h2 className="xs-h-section">
+              <Link to="/data" className="xs-board-title xs-home-record-link" title={zh ? '查看完整数据' : 'See all data'}>
+                {zh ? '我的战绩' : 'My record'}
+                <Mark name="go" />
+              </Link>
+            </h2>
+            {career ? <CareerBlock career={career} zh={zh} /> : <CareerEmpty key={account?.uid} reading={reading} onRetry={retry} />}
+            {career?.last && account && <LastMatch match={career.last} uid={String(account.uid)} zh={zh} />}
+          </section>
+        )}
       </div>
 
       <ModBoard />

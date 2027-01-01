@@ -23,6 +23,8 @@ pub mod android_installer;
 #[cfg(feature = "web-ui")]
 pub mod external_mods;
 #[cfg(feature = "web-ui")]
+mod other_loaders;
+#[cfg(feature = "web-ui")]
 pub mod dropped_mods;
 #[cfg(feature = "web-ui")]
 pub mod mod_inspector;
@@ -643,6 +645,8 @@ pub fn run() {
             external_mods::get_external_mod_report,
             external_mods::external_mod_action,
             external_mods::archive_external_mod_report,
+            other_loaders::launcher_other_loaders,
+            other_loaders::launcher_move_loaders,
             dropped_mods::inspect_dropped_mod,
             dropped_mods::install_dropped_mod,
             dropped_mods::export_dropped_mod_android_pack,
