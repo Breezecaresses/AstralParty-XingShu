@@ -471,7 +471,9 @@ namespace XingShuRuntime.Targeting
                 var vis = _visuals[i];
                 if (vis.Arrow == null || vis.Arrow.isDisposed) continue;
 
-                if (cam == null || !vis.HasWorldCoords)
+                // The way of a monster is being shown between these two tiles.
+                int shown = MonsterWayRuntime.Tile;
+                if (cam == null || !vis.HasWorldCoords || shown >= 0 && (shown == vis.Spec.ForkNodeId || shown == vis.Spec.ExitNodeId))
                 {
                     SetVisualVisible(vis, false);
                     continue;

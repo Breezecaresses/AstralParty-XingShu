@@ -791,6 +791,24 @@ namespace XingShuRuntime.Engine
             }
         }
 
+        // Whether the pointer is on what stands at this monster: its name, its life, or what we have added. front: what
+        // it touches there.
+        internal static bool PlateUnder(BattlePlayerData pd, Vector2 at, GObject front)
+        {
+            UICom_AttrInfo info = pd?.CharacterInst?.window?.Com_AttrInfo;
+            if (info == null || !Displayed(info)) return false;
+            bool under = Displayed(info.txt_Name) && Bounds(info.txt_Name).Holds(at.x, at.y) ||
+                Displayed(info.txt_HP) && Bounds(info.txt_HP).Holds(at.x, at.y);
+            if (!under && info.txt_Name != null && _instance != null && _instance._visuals.TryGetValue(info.txt_Name, out var view) &&
+                view.SeenInFrame >= Time.frameCount - 1)
+                under = view.HasStrip && view.Stand.InPixels(view.Strip).Holds(at.x, at.y) ||
+                    view.HasPaper && view.Stand.InPixels(view.Paper).Holds(at.x, at.y);
+            if (!under || front == null) return under;
+            // Unless a card, a button or a window is in front of it.
+            while (front != null && front != info.parent) front = front.parent;
+            return front != null;
+        }
+
         // name: as it was before the plate was moved. What is asked here has moved with it.
         private static void ReserveNativePlate(BattlePlayerData pd, PlateBox name, MonsterBadgeView view)
         {

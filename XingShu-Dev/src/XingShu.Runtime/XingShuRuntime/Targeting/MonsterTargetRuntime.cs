@@ -60,6 +60,7 @@ namespace XingShuRuntime.Targeting
 
         private bool _enabled;
         private bool _arrowBoostEnabled;
+        private bool _waysEnabled;
         private bool _rollMoveEnabled;
         private bool _pathMarkersEnabled;
         private object _room;
@@ -84,6 +85,9 @@ namespace XingShuRuntime.Targeting
 
         internal static bool ArrowBoostEnabled => _instance != null ? _instance._arrowBoostEnabled :
             XingShuConfigService.GetBool(XingShuConfigKeys.MonsterArrowBoostEnabled, XingShuConfigKeys.MonsterArrowBoostEnabledDefault);
+
+        internal static bool WaysEnabled => _instance != null ? _instance._waysEnabled :
+            XingShuConfigService.GetBool(XingShuConfigKeys.MonsterWaysEnabled, XingShuConfigKeys.MonsterWaysEnabledDefault);
 
         internal static bool RollMoveEnabled => _instance != null ? _instance._rollMoveEnabled :
             XingShuConfigService.GetBool(XingShuConfigKeys.MonsterActionRollMoveEnabled, XingShuConfigKeys.MonsterActionRollMoveEnabledDefault);
@@ -112,6 +116,13 @@ namespace XingShuRuntime.Targeting
             if (_instance == null) return;
             _instance._arrowBoostEnabled = value;
             if (!value) _instance._arrowBoost.RestoreAll();
+        }
+
+        internal static void SetWaysEnabled(bool value)
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.MonsterWaysEnabled, value);
+            XingShuConfigService.Save();
+            if (_instance != null) _instance._waysEnabled = value;
         }
 
         internal static void SetRollMoveEnabled(bool value)
@@ -156,9 +167,21 @@ namespace XingShuRuntime.Targeting
             _arrowBoostEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.MonsterArrowBoostEnabled, XingShuConfigKeys.MonsterArrowBoostEnabledDefault);
             _rollMoveEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.MonsterActionRollMoveEnabled, XingShuConfigKeys.MonsterActionRollMoveEnabledDefault);
             _pathMarkersEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.MonsterActionPathMarkersEnabled, XingShuConfigKeys.MonsterActionPathMarkersEnabledDefault);
+            // Whoever had switched all of this off before there were ways must not find it switched on again, and gets them
+            // together with the rest when it is.
+            if (!_enabled && !_rollMoveEnabled && !_arrowBoostEnabled && !XingShuConfigService.HasKey(XingShuConfigKeys.MonsterWaysEnabled))
+            {
+                XingShuConfigService.SetBool(XingShuConfigKeys.MonsterWaysEnabled, false);
+                if (XingShuConfigService.HasKey(XingShuConfigKeys.MonsterRouteParts))
+                    XingShuConfigService.SetInt(XingShuConfigKeys.MonsterRouteParts,
+                        XingShuConfigService.GetInt(XingShuConfigKeys.MonsterRouteParts, XingShuConfigKeys.MonsterRoutePartsDefault) | 16);
+                XingShuConfigService.Save();
+            }
+            _waysEnabled = XingShuConfigService.GetBool(XingShuConfigKeys.MonsterWaysEnabled, XingShuConfigKeys.MonsterWaysEnabledDefault);
             MonsterHeadBadgeHost.Install(gameObject);
             MonsterHeadBadgeHost.RegisterBuiltIn(RouteProvider, 30, ProvideRoute);
             EventMonsterSpawnRuntime.Install(gameObject);
+            MonsterWayRuntime.Install(gameObject);
             Debug.Log("[XingShu Targeting] 怪物行动可视已接入：索敌推演 + 投点与移动路径可视化");
         }
 
