@@ -2,16 +2,14 @@ import { useSyncExternalStore } from 'react';
 import type { FeedbackSeed } from '../../../shared/feedbackLink';
 import { hushSent } from '../../feedback/sending.ts';
 
-/** 启动器里的“问题反馈”开没开着。小猫、检查与反馈页、设置、出错页都能打开它，所以放在页面外面。 */
+/** 启动器里的“问题反馈”和许愿台开没开着。小猫、检查与反馈页、设置、出错页都能打开它，所以放在页面外面。 */
 export interface FeedbackDesk {
   open: boolean;
   /** 直接写一条，带着已经知道的；空的就是先看清单。每次打开都是新的一份。 */
   seed: FeedbackSeed | null;
-  /** 自己写的有新进展，还没有看过。 */
-  news: boolean;
 }
 
-let now: FeedbackDesk = { open: false, seed: null, news: false };
+let now: FeedbackDesk = { open: false, seed: null };
 const listeners = new Set<() => void>();
 const set = (next: Partial<FeedbackDesk>) => {
   now = { ...now, ...next };
@@ -29,7 +27,6 @@ export const feedbackDesk = {
     hushSent();
     set({ open: false, seed: null });
   },
-  setNews: (news: boolean) => { if (news !== now.news) set({ news }); },
 };
 
 const subscribe = (tell: () => void) => {

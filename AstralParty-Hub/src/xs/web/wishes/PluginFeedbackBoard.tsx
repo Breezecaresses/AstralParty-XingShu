@@ -17,7 +17,8 @@ import { lostText, MineLost } from '../../feedback/MineLost';
 import { NewDot } from '../../feedback/NewDot';
 import { hushFailed, hushSent, useSending } from '../../feedback/sending';
 import { modOf, targetOptions } from '../../feedback/targets';
-import { useFeedbackBoard, useFull, useSeen } from '../../feedback/useFeedbackBoard';
+import { useFeedbackBoard } from '../../feedback/useFeedbackBoard';
+import { useFull, useSeen } from '../../feedback/useItems';
 import type { MineRow } from '../../feedback/useMine';
 import { writeWords } from '../../feedback/writeWords';
 import { Mark } from '../../launcher/Glyph';
@@ -51,7 +52,7 @@ export function PluginFeedbackBoard({ box }: { box: RefObject<HTMLElement | null
 
   // 是来写反馈的，清单不跟着筛：要看得到别人写过的。
   const [startMod] = useState(() => (initWrite ? '' : (params.get('mod') ?? '')));
-  const board = useFeedbackBoard(startMod);
+  const board = useFeedbackBoard({ startMod });
   const { data, rows, mine, mineNews, showMine, status, look, kind, platform, modFilter, q, page, pages, loading, trouble, load, patch } = board;
   const [writing, setWriting] = useState(initWrite);
   const [handling, setHandling] = useState<PluginFeedbackItem | null>(null);
@@ -108,7 +109,7 @@ export function PluginFeedbackBoard({ box }: { box: RefObject<HTMLElement | null
         onDelete={() => void board.remove(item)}
       />
     ) : (
-      own && <MineLost row={own} onAgain={() => mine.again(id)} onForget={() => { mine.forget(id); hand(mainSpot); }} />
+      own && <MineLost row={own} statusName={fbStatusName} onAgain={() => mine.again(id)} onForget={() => { mine.forget(id); hand(mainSpot); }} />
     );
 
   return (

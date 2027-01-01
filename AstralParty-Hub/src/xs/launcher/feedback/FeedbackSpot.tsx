@@ -1,10 +1,32 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from '../../../i18n';
+import { openExternalUrl } from '../../../shared/runtime';
+import { useAskReplies, useReplyNews } from '../../feedback/useReplyNews';
+import { WEB_BASE_URL } from '../useHomeStats';
 import { feedbackDesk, useCatShown, useFeedbackDesk } from './feedbackDesk';
-import { useFeedbackNews } from './useFeedbackNews';
 import './feedbackSpot.css';
 
-const FeedbackBody = lazy(() => import('./FeedbackBody'));
+const DeskBody = lazy(() => import('./DeskBody'));
+
+/** 小猫在每一页上都有。它出了错只少了它，不能让整个启动器变成出错的样子。 */
+class Quiet extends Component<{ instead?: ReactNode; children: ReactNode }, { broken: boolean }> {
+  state = { broken: false };
+  static getDerivedStateFromError = () => ({ broken: true });
+  render() {
+    return this.state.broken ? this.props.instead ?? null : this.props.children;
+  }
+}
+
+/** 面板里出了错时画的。 */
+function Broken({ zh }: { zh: boolean }) {
+  return (
+    <div className="xs-spot-broken" role="alert">
+      <p>{zh ? '面板没有打开。请重新启动星枢后再试，也可以在网页上写。' : 'This panel could not open. Restart XingShu and try again, or use the website.'}</p>
+      <button type="button" className="xs-btn xs-btn--primary xs-btn--sm" onClick={() => void openExternalUrl(`${WEB_BASE_URL}/feedback`)}>{zh ? '在网页上打开' : 'Open on the web'}</button>
+      <button type="button" className="xs-btn xs-btn--outline xs-btn--sm" onClick={feedbackDesk.close}>{zh ? '关闭' : 'Close'}</button>
+    </div>
+  );
+}
 
 /** 小猫：一个长了耳朵的对话框。眼睛会眨，鼠标移过来就冒出来。 */
 function Cat() {
@@ -26,14 +48,21 @@ function Cat() {
 }
 
 /**
- * 右下角趴着的小猫，点一下就能写反馈、看反馈，和网页上的问题反馈是同一份。
+ * 右下角趴着的小猫，点一下就能写反馈、许愿、看进展，和网页上的是同一份。
  * 有启动栏时趴在启动栏上面，没有时趴在窗口底边；面板开着时坐到面板上。
  */
-export function FeedbackSpot() {
+export const FeedbackSpot = () => <Quiet><Spot /></Quiet>;
+
+function Spot() {
   const zh = useTranslation().locale === 'zh-CN';
-  const { open, seed, news } = useFeedbackDesk();
-  useFeedbackNews();
-  const [shown] = useCatShown();
+  const { open, seed } = useFeedbackDesk();
+  useAskReplies();
+  const { feedback, wishes } = useReplyNews();
+  const news = Boolean(feedback || wishes);
+  const [kept] = useCatShown();
+  // 设置里关掉了小猫的，有新进展时也出来说一声；看过了、焦点也不在它身上了，再收起来。
+  const [called, setCalled] = useState(false);
+  const shown = kept || news || called;
   const cat = useRef<HTMLButtonElement>(null);
   const card = useRef<HTMLDivElement>(null);
   // 每次打开都从头来，不接着上一次停在的那一步。
@@ -58,8 +87,19 @@ export function FeedbackSpot() {
     };
   }, [open]);
 
-  const name = zh ? '问题反馈' : 'Report a problem';
-  const said = news ? (zh ? '你的反馈有新进展' : 'News on your report') : zh ? '有问题告诉我' : 'Something wrong? Tell me';
+  useEffect(() => {
+    if (news) setCalled(true);
+    if (news || open) return undefined;
+    const timer = window.setTimeout(() => { if (document.activeElement !== cat.current) setCalled(false); });
+    return () => window.clearTimeout(timer);
+  }, [news, open]);
+
+  const name = zh ? '反馈与许愿' : 'Feedback and wishes';
+  const said = feedback === 'reply' ? (zh ? '官方回复了你的反馈' : 'Your report has a reply')
+    : wishes === 'reply' ? (zh ? '官方回复了你许的愿' : 'Your wish has a reply')
+      : feedback ? (zh ? '你的反馈有新进展' : 'News on your report')
+        : wishes ? (zh ? '你许的愿有新进展' : 'News on your wish')
+          : zh ? '有问题或想法，告诉我' : 'A problem or an idea? Tell me';
   return (
     <div className="xs-spot" data-open={open || undefined}>
       {shown && <button
@@ -69,6 +109,7 @@ export function FeedbackSpot() {
         data-news={(news && !open) || undefined}
         aria-label={news ? `${name}，${said}` : name}
         aria-expanded={open}
+        onBlur={() => !news && !open && setCalled(false)}
         onClick={() => (open ? feedbackDesk.close() : feedbackDesk.open())}
       >
         {!open && <span className="xs-spot-say" aria-hidden="true">{said}</span>}
@@ -77,9 +118,11 @@ export function FeedbackSpot() {
       </button>}
       {open && (
         <div ref={card} className="xs-spot-card" role="dialog" aria-label={name}>
-          <Suspense fallback={null}>
-            <FeedbackBody key={round} seed={seed} onClose={feedbackDesk.close} />
-          </Suspense>
+          <Quiet key={round} instead={<Broken zh={zh} />}>
+            <Suspense fallback={null}>
+              <DeskBody seed={seed} onClose={feedbackDesk.close} />
+            </Suspense>
+          </Quiet>
         </div>
       )}
     </div>

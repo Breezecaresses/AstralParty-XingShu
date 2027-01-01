@@ -89,7 +89,7 @@
   border-radius: 12px;
 }
 
-/* 移过来时说一句是干什么的。 */
+/* 移过来时说一句是干什么的；有新进展时自己先说一会儿，再留下黄点。 */
 .xs-spot-say {
   position: absolute;
   right: 64px;
@@ -110,6 +110,29 @@
 .xs-spot-cat:is(:hover, :focus-visible) .xs-spot-say {
   opacity: 1;
   transform: none;
+}
+
+.xs-spot-cat[data-news] .xs-spot-say {
+  animation: xs-spot-tell 10s ease;
+}
+
+@keyframes xs-spot-tell {
+  4%,
+  95% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.xs-spot-broken {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 20px;
+}
+
+.xs-spot-broken > p {
+  flex: 1 1 100%;
 }
 
 .xs-spot-dot {

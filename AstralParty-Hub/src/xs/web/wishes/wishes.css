@@ -320,11 +320,12 @@
 }
 
 .xsws-own,
+.xsws-tile,
 .xsws-step-box {
   position: relative;
 }
 
-.xsws-step-box > .xsws-new {
+:is(.xsws-tile, .xsws-step-box) > .xsws-new {
   top: -4px;
   right: -4px;
 }

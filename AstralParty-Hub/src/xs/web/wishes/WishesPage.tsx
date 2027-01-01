@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
+import { useReplyNews } from '../../feedback/useReplyNews';
 import { Page } from '../Page';
 import { SHAPES } from '../shapes';
 import { useZh } from '../shell';
@@ -24,9 +25,11 @@ export function WishesPage() {
   const tab: 'wishes' | 'feedback' =
     pathname === '/feedback' || params.get('tab') === 'feedback' ? 'feedback' : 'wishes';
 
+  const news = useReplyNews();
+  const fresh = zh ? '有新进展' : 'New progress';
   const steps: Step[] = [
-    { id: 'wishes', label: zh ? 'Mod 许愿台' : 'Mod Wishlist', to: '/wishes', glyph: SHAPES.wish },
-    { id: 'feedback', label: zh ? '问题反馈' : 'Feedback', to: '/feedback', glyph: SHAPES.flag },
+    { id: 'wishes', label: zh ? 'Mod 许愿台' : 'Mod Wishlist', to: '/wishes', glyph: SHAPES.wish, note: news.wishes ? fresh : undefined },
+    { id: 'feedback', label: zh ? '问题反馈' : 'Feedback', to: '/feedback', glyph: SHAPES.flag, note: news.feedback ? fresh : undefined },
   ];
 
   const [seen, setSeen] = useState({ tab, turned: false });

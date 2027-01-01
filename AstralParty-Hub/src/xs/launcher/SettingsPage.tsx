@@ -404,7 +404,7 @@ function AboutSection({ zh }: { zh: boolean }) {
         </SettingRow>
         <SwitchRow
           title={zh ? '右下角的小猫' : 'The cat in the corner'}
-          note={zh ? '点击即可写反馈、看进度。关闭后仍可从这里和“检查与反馈”页打开。' : 'Click it to report a problem or see progress. With it off, use this page or Checks & feedback.'}
+          note={zh ? '点击即可写反馈、许愿和看进展。关闭后，只在你写的有新进展时出现。' : 'Click it to report a problem, make a wish or see progress. With it off, it only shows up when there is news on what you wrote.'}
           checked={cat}
           onChange={setCat}
         />

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { hasNews, mergedMine, withMine } from '../xs/feedback/facts.ts';
-import { leftToAsk } from '../xs/launcher/feedback/news.ts';
+import { leftToAsk } from '../xs/feedback/news.ts';
 import { escIsMine, firstStep, LIST, seedOf, stepBack, type Step } from '../xs/launcher/feedback/steps.ts';
 
 // 1. 从哪一步开始，往回退到哪
