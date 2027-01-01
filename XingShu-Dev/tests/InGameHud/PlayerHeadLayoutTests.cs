@@ -45,7 +45,31 @@ internal static class PlayerHeadLayoutTests
         Measure(true);
         Ticks();
         Figure();
+        SmallerWithTheCamera();
         Console.WriteLine("PASS: " + _checks + " player head checks");
+    }
+
+    // Plates that the free camera has made smaller are drawn again for it. Compared to its plate the
+    // figure stays as large as it was, whatever the size: it must not jump when the camera stops.
+    private static void SmallerWithTheCamera()
+    {
+        var usual = new PlayerHeadLayout();
+        var small = new PlayerHeadLayout();
+        for (float pixel = .25f; pixel < 3f; pixel += .013f)
+        {
+            Check(PlayerHeadLayout.Coarser(pixel, 1f) == pixel, "nothing changes at the usual size, pixel " + pixel);
+            Fill(usual, Full(), pixel, true);
+            float last = 0f;
+            for (float zoom = 1f; zoom >= .35f; zoom -= .05f)
+            {
+                float drawn = PlayerHeadLayout.Coarser(pixel, zoom);
+                string name = $" (pixel {pixel}, zoom {zoom})";
+                Check(drawn >= pixel && drawn >= last && drawn <= Math.Max(pixel, 2.2f) + .001f, "coarser, step by step" + name);
+                last = drawn;
+                Fill(small, Full(), drawn, true);
+                Check(Near(small.Figure.W, usual.Figure.W), "the figure stays as large" + name);
+            }
+        }
     }
 
     private static HeadReading Full() => new HeadReading
@@ -135,7 +159,7 @@ internal static class PlayerHeadLayoutTests
     private static void Ticks()
     {
         var layout = new PlayerHeadLayout();
-        foreach (float pixel in new[] { .45f, .5f, .6f, .75f, 1f, 1.09f, 1.5f, 1.67f, 1.9f })
+        foreach (float pixel in new[] { .45f, .5f, .6f, .75f, 1f, 1.09f, 1.5f, 1.67f, 1.9f, 2.2f })
         {
             for (int max = 1; max <= 40; max++)
             {
@@ -160,7 +184,7 @@ internal static class PlayerHeadLayoutTests
     private static void Figure()
     {
         PlayerHeadLayout with = new PlayerHeadLayout(), without = new PlayerHeadLayout();
-        foreach (float pixel in new[] { .3f, .45f, .5f, .667f, .75f, 1f, 1.09f, 1.25f, 1.5f, 1.9f, 2.14f })
+        foreach (float pixel in new[] { .3f, .45f, .5f, .667f, .75f, 1f, 1.09f, 1.25f, 1.5f, 1.9f, 2.14f, 2.2f })
         {
             foreach (var reading in Readings())
             {
@@ -227,7 +251,7 @@ internal static class PlayerHeadLayoutTests
     {
         // One layout for all of them: nothing may stay behind from the reading before.
         var layout = new PlayerHeadLayout();
-        foreach (float pixel in new[] { .45f, .6f, 1f, 1.09f, 1.5f, 1.9f })
+        foreach (float pixel in new[] { .45f, .6f, 1f, 1.09f, 1.5f, 1.9f, 2.2f })
         {
             foreach (var reading in Readings())
             {
@@ -311,7 +335,7 @@ internal static class PlayerHeadLayoutTests
         float end = layout.TextX[6] + Advance("+1", 19);
         Check(Near(end, layout.Bar.Right), "movement ends where the bar ends");
         // Movement alone, on a plate that is wider than it because of the figure.
-        foreach (float pixel in new[] { .45f, 1f, 1.09f, 1.9f })
+        foreach (float pixel in new[] { .45f, 1f, 1.09f, 1.9f, 2.2f })
         {
             foreach (int move in new[] { 1, -2, 12 })
             {

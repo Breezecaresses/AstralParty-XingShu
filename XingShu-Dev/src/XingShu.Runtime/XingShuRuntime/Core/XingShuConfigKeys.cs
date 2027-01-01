@@ -137,6 +137,25 @@ internal static class XingShuConfigKeys
 
 	internal const float MapScrollSpeedMax = 0.5f;
 
+	// How small the plates of the monsters get with the map. It never gets smaller than the least.
+	internal const string MapLeastLabel = "XINGSHU_MAP_LEAST_LABEL";
+
+	internal const float MapLeastLabelDefault = CameraPort.PortMath.LeastLabel;
+
+	internal const float MapLeastLabelMin = 0.35f;
+
+	internal const float MapLeastLabelMax = 1f;
+
+	// The same for our plates over the heads of the players. They keep their size unless told otherwise.
+	internal const string MapLeastHead = "XINGSHU_MAP_LEAST_HEAD";
+
+	internal const float MapLeastHeadDefault = 1f;
+
+	// Both only as small as it takes to keep them off each other.
+	internal const string MapPlatesWhenCrowded = "XINGSHU_MAP_PLATES_WHEN_CROWDED";
+
+	internal const bool MapPlatesWhenCrowdedDefault = false;
+
 	// Wave 2: 移动端/通用 UI 缩放 (XingShuMobileUIHelper)
 	internal const string MobileUserScale = "XINGSHU_UI_USER_SCALE";
 

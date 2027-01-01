@@ -33,18 +33,21 @@ internal static class MonsterBadgeLayoutTests
     public static void Main()
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        foreach (Action part in new Action[] { Values, Words, Sizes, Strips, Papers, Tapes, Heads, Notes, Nobody, Spread, Floor, Crowd, Pushes, Passing, Whole, Sizing, Edges })
+        foreach (Action part in new Action[] { Values, Words, Sizes, Strips, Papers, Tapes, Heads, Notes, Nobody, Spread, Floor, Crowd, Pushes, Passing, Whole, Sizing })
         {
             part();
             Console.WriteLine("  " + part.Method.Name + " " + clock.ElapsedMilliseconds + " ms");
         }
+        // As small as the map, as it is at first, and never smaller: it is up to the player.
+        foreach (float least in new[] { .35f, PortMath.LeastLabel, 1f })
         foreach (bool phone in new[] { false, true })
         {
+            _least = least;
             _phone = phone;
-            foreach (Action part in new Action[] { Cuts, Wheel, Zoom, Near, Nowhere })
+            foreach (Action part in new Action[] { Edges, Cuts, Wheel, Zoom, Near, Nowhere })
             {
                 part();
-                Console.WriteLine("  " + part.Method.Name + (phone ? " on a phone " : " ") + clock.ElapsedMilliseconds + " ms");
+                Console.WriteLine("  " + part.Method.Name + " down to " + least + (phone ? " on a phone " : " ") + clock.ElapsedMilliseconds + " ms");
             }
         }
         Console.WriteLine("PASS: " + _checks + " monster plate checks, at most " + _most + " corners in one mesh");
@@ -751,7 +754,8 @@ internal static class MonsterBadgeLayoutTests
     }
 
     private static bool _phone;
-    private static float Size(float scale) => PortMath.LabelSize(scale);
+    private static float _least = PortMath.LeastLabel;
+    private static float Size(float scale) => PortMath.LabelSize(scale, _least);
     // What we put on a plate is 1.3 times as large there. scale: see StripTop.
     private static float PlateTop(float scale)
     {
@@ -781,6 +785,13 @@ internal static class MonsterBadgeLayoutTests
             Check(Fit(7, .35f, 1f) && Fit(7, .8f, 1f), "seven of them find room from far away" + (phone ? " on a phone" : ""));
         }
         _phone = false;
+        // Whoever lets them shrink with the map gets the whole picture of the game, only smaller.
+        for (float scale = .35f; scale <= 1f; scale += .01f)
+        {
+            float size = PortMath.LabelSize(scale, .35f);
+            Check(size == scale && Math.Abs(PortMath.LabelRise(scale, size) - BadgePush.Rise * scale) < .01f && Math.Abs(PortMath.LabelSide(272f, scale, size) - 217.6f * scale) < .01f, "as small as the map at " + scale);
+            Check(PortMath.LabelSize(scale, 1f) == 1f, "or never smaller at " + scale);
+        }
         Check(Size(1f) == 1f && PortMath.LabelRise(1f, 1f) == BadgePush.Rise && Math.Abs(PortMath.LabelSide(272f, 1f, 1f) - 217.6f) < .01f, "without the free camera it is where the game puts it");
     }
 

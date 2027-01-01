@@ -81,7 +81,7 @@ internal static class PlayerHeadShapeTests
 
     private static void Geometry()
     {
-        foreach (float pixel in new[] { .139f, .278f, .45f, 1f, 1.09f, 1.9f })
+        foreach (float pixel in new[] { .139f, .278f, .45f, 1f, 1.09f, 1.9f, 2.2f })
         {
             for (int mask = 0; mask < 16; mask++)
             {
@@ -252,7 +252,7 @@ internal static class PlayerHeadShapeTests
     {
         var tip = new PlayerHeadShape();
         const float middle = PlayerHeadShape.TipWidth * .5f;
-        foreach (float pixel in new[] { .45f, .5f, .75f, 1f, 1.09f, 1.5f, 1.9f })
+        foreach (float pixel in new[] { .45f, .5f, .75f, 1f, 1.09f, 1.5f, 1.9f, 2.2f })
         {
             Draw(Reading(15), pixel);
             float border = Layout.Edge + Layout.Line, reach = PlayerHeadShape.TipReach;
@@ -370,7 +370,7 @@ internal static class PlayerHeadShapeTests
         }
         // Straight above the figure and beside it, the white edge and the dark line are as wide
         // as around the plate: 2.35 and 1.28 units, in whole pixels. Round at its corners.
-        foreach (float pixel in new[] { .139f, .185f, .25f, .278f, .333f, .5f, .667f, .75f, 1f, 1.176f, 1.5f, 2f })
+        foreach (float pixel in new[] { .139f, .185f, .25f, .278f, .333f, .5f, .667f, .75f, 1f, 1.176f, 1.5f, 2f, 2.2f })
         {
             Draw(Reading(6), pixel, true);
             figure.BuildFigure(Layout, Enumerable.Repeat(0x808080, size * size).ToArray());

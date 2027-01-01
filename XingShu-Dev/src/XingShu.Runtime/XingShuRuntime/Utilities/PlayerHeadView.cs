@@ -104,15 +104,18 @@ internal sealed class PlayerHeadView
 
     // pixel: panel units per screen pixel, which decides where edges can be sharp.
     // font: the game's number font, known once the native player panel is there.
-    internal void Fit(float pixel, string font)
+    // True when the plate was built again for it.
+    internal bool Fit(float pixel, string font)
     {
         // The native panel may be rebuilt during a match. Its font stays the same.
         if (string.IsNullOrEmpty(font)) font = _font;
-        if (_font == font && Mathf.Abs(pixel - _pixel) < _pixel * .001f) return;
+        if (_font == font && Mathf.Abs(pixel - _pixel) < _pixel * .001f) return false;
         _font = font;
         _pixel = pixel;
         _complete = false;
-        if (Initialized && HasContent) Rebuild();
+        if (!Initialized || !HasContent) return false;
+        Rebuild();
+        return true;
     }
 
     // figure: the cells of the character, or null.

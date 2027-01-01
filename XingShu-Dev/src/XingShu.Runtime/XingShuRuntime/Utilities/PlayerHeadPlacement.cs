@@ -9,6 +9,9 @@ internal sealed class HeadSpot
 {
     // Middle of the head, top of the hair and height of the character.
     internal float X, Head, Body;
+    // How far it goes for a place in the open, at least. For a plate that the camera has made
+    // smaller, while the names around it have kept most of their size.
+    internal float Reach;
     // The plate with its outline, and how much of the height is only the figure on
     // top of it. The figure may leave the screen or pass behind parts of the game,
     // rather than press the plate down onto a face.
@@ -521,7 +524,7 @@ internal sealed class PlayerHeadPlacement
             PlateBox was = Last(spot);
             _between = true;
             spot.Between = spot.Settled && _board != null && _board.InColumn(Solid(spot, was)) && Free(spot, was) &&
-                Way(start, was.X, was.Y) < Math.Max(spot.Width + spot.Height, spot.Body);
+                Way(start, was.X, was.Y) < Far(spot);
             _between = false;
             if (spot.Between) return was;
         }
@@ -606,9 +609,11 @@ internal sealed class PlayerHeadPlacement
     {
         if (!Blocked(spot, box)) return 0f;
         if (push > 0f && !Blocked(spot, new PlateBox(box.X + box.W * .5f - .5f, box.Y, 1f, box.H))) push = 0f;
-        return Math.Max(spot.Width + spot.Height, spot.Body) +
+        return Far(spot) +
             push * Math.Abs(box.X - Clamp(spot.X - spot.Width * .5f, _screen.X, _screen.Right - spot.Width));
     }
+
+    private static float Far(HeadSpot spot) => Math.Max(Math.Max(spot.Width + spot.Height, spot.Body), spot.Reach);
 
     // From a free place back towards the start, up to a gap from what is in the way, which
     // includes a sign it has gone around. Otherwise a plate would give way by a quarter of

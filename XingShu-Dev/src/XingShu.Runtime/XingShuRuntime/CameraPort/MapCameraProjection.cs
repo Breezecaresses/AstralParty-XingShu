@@ -48,10 +48,21 @@ internal sealed class MapCameraProjection
 	internal static float LabelZoom { get; private set; } = 1f;
 	internal float AnnotationScale = 1f;
 	internal float OverheadIconScale = 1f;
+	// How small the plates of the monsters can get, and ours over the players.
+	internal float LeastLabel = PortMath.LeastLabel;
+	internal float LeastHead = 1f;
+	// They only get as small as it takes to keep them off each other.
+	internal bool WhenCrowded;
+	private readonly PlateCrowd _crowd = new PlateCrowd();
+	private static float _headShare = 1f;
+
+	// For our plates over the players, which are not a part of the game. See PlayerCombatStatusHud.
+	internal static float HeadSize(float least) => LabelZoom >= 0.999f ? 1f : PortMath.LabelSize(LabelZoom, least, _headShare);
 
 	private void RestoreLabelScales()
 	{
 		LabelZoom = 1f;
+		_crowd.Forget();
 		foreach (var entry in _nativeScales)
 		{
 			try
@@ -177,7 +188,9 @@ internal sealed class MapCameraProjection
 	{
 		_compactLabels.Clear();
 		float zoom = Mathf.Clamp(AnnotationScale, 0.35f, 1f);
-		float size = PortMath.LabelSize(zoom);
+		float size = PortMath.LabelSize(zoom, LeastLabel, WhenCrowded ? _crowd.Share : 1f);
+		_headShare = WhenCrowded ? _crowd.Share : 1f;
+		_crowd.Clear();
 		float rise = PortMath.LabelRise(zoom, size);
 		LabelZoom = zoom;
 		for (int i = 0; i < container.numChildren; i++)
@@ -208,10 +221,19 @@ internal sealed class MapCameraProjection
 				&& (character.transform.localPosition - character.standLand.transform.localPosition).x > 0.1f;
 			// The native layout uses a fixed 200px rise and 0.8 * width side offset. The gap to the
 			// monster shrinks with the map, so the leader line also gets shorter.
+			if (WhenCrowded) _crowd.AddMonster(position.x, position.y, label.width, right, zoom);
 			position.x += (right ? 1f : -1f) * PortMath.LabelSide(label.width, zoom, size);
 			position.y -= rise;
 			label.xy = position;
 			_compactLabels.Add(label);
+		}
+		// For the next frame. Another window may show the game's own picture in between, and the
+		// plates have the same size again if that was short.
+		if (!WhenCrowded) _crowd.Forget();
+		else
+		{
+			if (zoom < 0.999f) PlayerCombatStatusHud.AddTo(_crowd, container);
+			_crowd.Tick(PortMath.LabelSize(zoom, LeastLabel), PortMath.LabelSize(zoom, LeastHead), Time.unscaledDeltaTime);
 		}
 		// The native collision pass moves every pair once and for its full size. A small map brings
 		// many monsters together, so all plates are set apart at once, by the size they really have.

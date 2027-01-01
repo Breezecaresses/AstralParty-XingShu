@@ -48,6 +48,7 @@ internal static class PlayerHeadPlacementTests
         NothingNew();
         AnythingNew();
         AnyScene();
+        MadeSmaller();
         Console.WriteLine("PASS: " + _checks + " player head placement checks");
     }
 
@@ -61,6 +62,44 @@ internal static class PlayerHeadPlacementTests
         // The caller's list is sorted on the way.
         placement.Arrange(people.ToList(), Screen, Gap, rise, Tip, board, covers);
         return placement;
+    }
+
+    // The camera is far away: the plate is small, the names of the monsters are not. It still goes
+    // around them as far as a large one, and no further than it has to.
+    private static void MadeSmaller()
+    {
+        foreach (float zoom in new[] { .35f, .5f, .6f, .8f })
+        foreach (float aside in new[] { -30f, 0f, 45f })
+        {
+            var board = new MonsterBadgePlacement();
+            board.Begin(Screen);
+            var name = new PlateBox(860f + aside, 440f, 200f, 70f);
+            board.Reserve(name);
+            HeadSpot small = Person(960f, 500f, 150f * zoom, 60f);
+            small.Height = 64f * zoom;
+            float near = small.Width + small.Height;
+            small.Reach = (small.Width + small.Height) / zoom;
+            Arrange(new[] { small }, board, rise: Rise * zoom);
+            Check(!small.Box.Intersects(name), "a small plate keeps off the name of a monster at " + zoom);
+            Check(Math.Abs(Middle(small) - small.X) + Math.Abs(small.Box.Bottom - small.Head) < 150f + 64f, "not far away at " + zoom);
+            Check(near < small.Reach, "further than its own size at " + zoom);
+
+            HeadSpot free = Person(400f, 800f, 150f * zoom, 60f);
+            free.Height = 64f * zoom;
+            free.Reach = 150f + 64f;
+            Arrange(new[] { free }, board, rise: Rise * zoom);
+            Check(Near(Middle(free), 400f) && Near(free.Box.Bottom, 800f - Rise * zoom), "it stays where nothing is in the way");
+        }
+        HeadSpot plain = Person(960f, 500f), same = Person(960f, 500f);
+        same.Reach = same.Width + same.Height;
+        foreach (HeadSpot one in new[] { plain, same })
+        {
+            var signs = new MonsterBadgePlacement();
+            signs.Begin(Screen);
+            signs.Reserve(new PlateBox(860f, 440f, 200f, 70f));
+            Arrange(new[] { one }, signs);
+        }
+        Check(plain.Box.X == same.Box.X && plain.Box.Y == same.Box.Y, "nothing changes at the usual size");
     }
 
     private static float Middle(HeadSpot spot) => spot.Box.X + spot.Box.W * .5f;
