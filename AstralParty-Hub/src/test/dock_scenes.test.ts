@@ -123,12 +123,12 @@ for (let i = 0; i < 20000; i += 1) {
 }
 assert.ok(Math.abs(springs / 20000 - 0.7) < 0.02, `春节的占了 ${springs / 200}%`);
 
-// 看过哪些：只记第一次的日子；记录坏了、混进别的东西时不出错。
-noteSeen(['teru'], on('2027-01-01'));
-noteSeen(['teru', 'foxfire'], on('2027-01-09'));
-assert.deepEqual(album(), { teru: '2027-01-01', foxfire: '2027-01-09' });
+// 看过哪些：只记第一次的时间；记录坏了、混进别的东西时不出错。
+noteSeen(['teru'], new Date(2027, 0, 1, 21, 5, 59));
+noteSeen(['teru', 'foxfire'], new Date(2027, 0, 9, 0, 0));
+assert.deepEqual(album(), { teru: '2027-01-01 21:05', foxfire: '2027-01-09 00:00' });
 for (const text of [null, '', '{', '[]', '1', 'null']) assert.deepEqual(readAlbum(text), {});
-assert.deepEqual(readAlbum('{"teru":"2027-01-01","owl":5,"a b":"2027-01-01","lion":"<b>"}'), { teru: '2027-01-01' });
+assert.deepEqual(readAlbum('{"teru":"2027-01-01","owl":5,"dud":"2027-01-01 21:5","duck":"2027-01-01 21:05","a b":"2027-01-01","lion":"<b>"}'), { teru: '2027-01-01', duck: '2027-01-01 21:05' });
 for (const scene of [...SCENES, ...RARE]) assert.ok(readAlbum(JSON.stringify({ [scene.id]: '2027-01-01' }))[scene.id], scene.id);
 
 console.log(`dock scenes passed: ${SCENES.length} + ${RARE.length}`);
