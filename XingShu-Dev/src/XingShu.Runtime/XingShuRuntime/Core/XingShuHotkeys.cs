@@ -8,7 +8,8 @@ internal enum XingShuShortcut
     Center, SpeedPanel, Acceleration, ModsPanel, ReplayPanel, AssistVisibility,
     HandCardDebug, CameraLeft, CameraRight, CameraUp, CameraDown, CameraCancelDrag,
     HandOrganizerToggle, StatsBoardHold,
-    SkipAnimationToggle, SpeedFaster, SpeedSlower, SpeedHold
+    SkipAnimationToggle, SpeedFaster, SpeedSlower, SpeedHold,
+    QuickFocus
 }
 
 /// <summary>Cached bindings shared by every runtime input handler. Preferences are read only on load.</summary>
@@ -59,7 +60,8 @@ internal static class XingShuHotkeys
         new Binding(XingShuShortcut.SkipAnimationToggle, "开关跳过动画", XingShuConfigKeys.SkipAnimationHotkey, KeyCode.None),
         new Binding(XingShuShortcut.SpeedFaster, "加速：快一档", XingShuConfigKeys.SpeedFasterHotkey, KeyCode.Equals, XingShuHotkeyModifiers.Alt),
         new Binding(XingShuShortcut.SpeedSlower, "加速：慢一档", XingShuConfigKeys.SpeedSlowerHotkey, KeyCode.Minus, XingShuHotkeyModifiers.Alt),
-        new Binding(XingShuShortcut.SpeedHold, "临时加速（按住）", XingShuConfigKeys.SpeedHoldHotkey, KeyCode.None)
+        new Binding(XingShuShortcut.SpeedHold, "临时加速（按住）", XingShuConfigKeys.SpeedHoldHotkey, KeyCode.None),
+        new Binding(XingShuShortcut.QuickFocus, "一键集火", XingShuConfigKeys.QuickFocusHotkey, KeyCode.R)
     };
     // A binding this window has no use for: it takes no key away from the others, and what is saved for it stays.
     private static XingShuShortcut? _left;

@@ -30,6 +30,10 @@ private static void BindAuto(CenterStore s)
     s.Switch("auto-thanks/on", () => XingShuAutoThanks.IsEnabled, v => XingShuAutoThanks.IsEnabled = v,
         XingShuConfigKeys.AutoThanksEnabledDefault);
 
+    s.Switch("quick-phrases/on", () => QuickPhraseRuntime.IsEnabled, QuickPhraseRuntime.SetEnabled, XingShuConfigKeys.QuickPhrasesEnabledDefault);
+    s.Switch("quick-phrases/focus", () => QuickPhraseRuntime.Focuses, QuickPhraseRuntime.SetFocuses, XingShuConfigKeys.QuickPhrasesFocusDefault);
+    s.Switch("quick-phrases/more", () => QuickPhraseRuntime.AddsMore, QuickPhraseRuntime.SetAddsMore, XingShuConfigKeys.QuickPhrasesMoreDefault);
+
     s.Switch("auto-praise/on", () => XingShuAutoPraise.IsEnabled, v => XingShuAutoPraise.IsEnabled = v,
         XingShuConfigKeys.AutoPraiseEnabledDefault);
     s.Choice("auto-praise/look", () => XingShuAutoPraise.Bless ? 1 : 0, v => XingShuAutoPraise.Bless = v == 1,

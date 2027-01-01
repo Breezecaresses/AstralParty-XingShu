@@ -682,6 +682,16 @@ internal sealed class MonsterBadgeView
 
     // ---- what it says under the pointer
 
+    // at: on the screen. Whether it lies on what we have added above the line under the name.
+    internal bool Covers(Vector2 at)
+    {
+        if (_hidden || !PanelParts.Alive(Info)) return false;
+        Vector2 local = Info.displayObject.GlobalToLocal(at);
+        return HasStrip && Within(Strip) || HasPaper && Within(Paper);
+
+        bool Within(PanelBox box) => local.x >= box.X && local.x <= box.Right && local.y >= box.Y && local.y <= box.Bottom;
+    }
+
     // at: on the screen. Whether something of ours is there.
     internal bool Under(Vector2 at)
     {

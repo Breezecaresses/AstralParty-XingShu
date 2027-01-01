@@ -501,6 +501,16 @@ internal static class CenterCatalog
         },
         new CenterFeature
         {
+            Group = "auto", Id = "quick-phrases", Tab = 51, Title = "快捷|短语", Old = "一键集火 标记 集火某只怪 集火队友 请求治疗 更多短语 快捷聊天 发言 喊话",
+            What = "合作对局里和队友说话更快。发出去的都是游戏自带的话，队友没装星枢也看得到。",
+            First = new[]
+            {
+                S("focus", "一键集火", "电脑：鼠标指着怪物或队友按一下快捷键，直接喊“集火”和名字；指着自己喊“请求治疗”。这个键如果在游戏设置里另有用处，以游戏的为准。\n手机：按住怪物或角色约半秒，弹出游戏自带的标记轮盘。\n队友的标记轮盘正中多一个“集火”", "QuickFocus"),
+                S("more", "更多短语", "在游戏的短语列表后面，接上房间、结算和其他地图才有的句子，原来的次序不变。电脑用滚轮、手机用手指往下翻"),
+            },
+        },
+        new CenterFeature
+        {
             Group = "auto", Id = "auto-praise", Tab = 20, Title = "自动|点赞", Old = "结算自动点赞 祝",
             What = "结算时自动点赞。不想赞谁，对局中按 Esc 或点左上角的菜单，在左边的名单里点一下。",
             First = new[] { G("look", "图标", null, "大拇指", "祝") },
@@ -785,7 +795,7 @@ internal static class CenterCatalog
     {
         new[] { "Center", "打开或关闭功能中心" }, new[] { "AssistVisibility", "显示或隐藏悬浮球" }, new[] { "Acceleration", "开关加速" },
         new[] { "SpeedFaster", "加速快一档" }, new[] { "SpeedSlower", "加速慢一档" }, new[] { "SpeedHold", "按住临时加速" },
-        new[] { "SpeedPanel", "打开加速页" }, new[] { "SkipAnimationToggle", "开关跳过动画" }, new[] { "ReplayPanel", "打开看回放" }, new[] { "HandCardDebug", "打开队友手牌的设置" },
+        new[] { "SpeedPanel", "打开加速页" }, new[] { "SkipAnimationToggle", "开关跳过动画" }, new[] { "QuickFocus", "一键集火" }, new[] { "ReplayPanel", "打开看回放" }, new[] { "HandCardDebug", "打开队友手牌的设置" },
         new[] { "HandOrganizerToggle", "展开手牌面板第二排" }, new[] { "StatsBoardHold", "按住展开对局统计" },
         new[] { "CameraUp", "镜头向上" }, new[] { "CameraDown", "镜头向下" }, new[] { "CameraLeft", "镜头向左" }, new[] { "CameraRight", "镜头向右" },
         new[] { "CameraCancelDrag", "按住时不拖动镜头" },

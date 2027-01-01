@@ -1292,7 +1292,7 @@ internal sealed class SharedPart
         Of("OwnShops", "chip-price action-assist mutator-aid", false),
         Of("PlayerCardBadgeHost", "party-detector", true),
         Of("StatsReportView", "battle-stats", false),
-        Of("SideColumn", "battle-stats megath-damage", false),
+        Of("SideColumn", "battle-stats megath-damage quick-phrases", false),
         Of("ModImgTextureLoader DynamicCardVideoManager", "static-portraits", true),
         Of("XingShuAutoPraiseView", "auto-praise", true),
         Of("XingShuHandPanelPeek", "hand-monitor", true),
