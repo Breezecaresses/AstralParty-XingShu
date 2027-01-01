@@ -17,10 +17,13 @@ internal sealed class PluginQuickMenu
 	// What the plugins have put here, in their order.
 	internal static List<AssistBall.ActionItem> Actions() => Actions(out _);
 
+	// These came from plugins once and have no switch in the menu, so they are listed as well.
+	private static readonly HashSet<string> Own = new HashSet<string> { "voice_subtitle_adjust", "fps_unlock_cycle" };
+
 	private static List<AssistBall.ActionItem> Actions(out int revision)
 	{
 		List<AssistBall.ActionItem> actions = AssistBall.GetActions(out revision);
-		actions.RemoveAll(action => action.Owner == null);
+		actions.RemoveAll(action => action.Owner == null && !Own.Contains(action.Id));
 		actions.Sort((a, b) => a.Order != b.Order
 			? a.Order.CompareTo(b.Order) : string.CompareOrdinal(a.Id, b.Id));
 		return actions;

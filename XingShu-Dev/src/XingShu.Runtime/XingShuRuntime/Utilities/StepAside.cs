@@ -3,6 +3,25 @@ using System.Collections.Generic;
 
 namespace XingShuRuntime.Utilities;
 
+// For something that is only there for a moment and does not move while it is.
+internal static class NewsRoom
+{
+    // The first height below all that is in its way, or where it was when that is further down than the lowest.
+    internal static float Below(PanelBox box, IReadOnlyList<PanelBox> taken, float apart, float lowest)
+    {
+        float home = box.Y;
+        for (int i = 0; i < taken.Count; i++)
+        {
+            if (!box.Meets(taken[i])) continue;
+            box.Y = taken[i].Bottom + apart;
+            if (box.Bottom > lowest) return home;
+            // It may lie on one now that was not in its way before.
+            i = -1;
+        }
+        return box.Y;
+    }
+}
+
 // Makes room for what comes up where something of ours is, and goes back when that is gone.
 internal sealed class StepAside
 {

@@ -311,7 +311,7 @@ private static void BindViewSubtitles(CenterStore s)
         () => Subtitles()?.Bilingual ?? XingShuConfigKeys.VoiceSubtitleBilingualDefault,
         on => ChangeSubtitles(settings => settings.SetBilingual(on)),
         XingShuConfigKeys.VoiceSubtitleBilingualDefault);
-    // The bar closes the centre itself and opens it again when it is done.
+    // The panel takes the place of the centre, which comes back when it is done.
     s.Press("voice-subtitle/tune", () =>
     {
         VoiceSubtitle.VoiceSubtitleRuntime runtime = VoiceSubtitle.VoiceSubtitleRuntime.Instance;

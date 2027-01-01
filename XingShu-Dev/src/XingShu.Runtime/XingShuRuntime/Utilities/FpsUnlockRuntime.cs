@@ -4,6 +4,7 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using XingShuRuntime.Core;
+using XingShuRuntime.Engine;
 using XingShuRuntime.UI;
 
 namespace XingShuRuntime.Utilities
@@ -84,8 +85,8 @@ namespace XingShuRuntime.Utilities
             Instance = this;
             _windowStart = Time.unscaledTime;
 
-            int saved = SanitizeTarget(XingShuConfigService.GetInt(XingShuConfigKeys.FpsUnlockTarget, XingShuConfigKeys.FpsUnlockTargetDefault));
-            SetTarget(saved, persist: false, showToast: false);
+            ReadTarget();
+            BuiltInPlugins.Reread[BuiltInPlugins.Fps] = ReadTarget;
 
             try
             {
@@ -105,6 +106,9 @@ namespace XingShuRuntime.Utilities
 
             Debug.Log("[XingShu FpsUnlock] 帧率解锁官方模块已加载，当前档位：" + DescribeTarget(_target));
         }
+
+        private void ReadTarget() =>
+            SetTarget(XingShuConfigService.GetInt(XingShuConfigKeys.FpsUnlockTarget, XingShuConfigKeys.FpsUnlockTargetDefault), persist: false, showToast: false);
 
         internal void SetTarget(int rawTarget, bool persist = true, bool showToast = false)
         {

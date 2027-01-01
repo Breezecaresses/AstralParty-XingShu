@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using XingShuRuntime.Core;
+using XingShuRuntime.Engine;
 using XingShuRuntime.UI;
 using XingShuRuntime.Utilities;
 
@@ -82,6 +83,7 @@ namespace XingShuRuntime.VoiceSubtitle
             try
             {
                 Settings = new SubtitleSettings();
+                BuiltInPlugins.Reread[BuiltInPlugins.Subtitles] = Settings.Read;
                 LineTable lineTable = new LineTable(LineData.Heroes, LineData.Rows);
                 GameVoice gameVoice = new GameVoice();
                 _tap = new VoiceTap(gameVoice, lineTable, Log);

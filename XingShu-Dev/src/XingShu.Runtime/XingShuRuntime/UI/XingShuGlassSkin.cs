@@ -1151,6 +1151,7 @@ namespace XingShuRuntime.UI
                         case XingShuPluginState.PendingRestart:
                             stateLabel = string.IsNullOrEmpty(rec.PendingVersion) ? "已更新 · 重启生效" : $"已更新 v{rec.PendingVersion} · 重启生效";
                             break;
+                        case XingShuPluginState.Stopped: stateLabel = "没有运行"; break;
                         default: stateLabel = "加载异常（已隔离）"; break;
                     }
 
@@ -1163,7 +1164,7 @@ namespace XingShuRuntime.UI
                     {
                         detail += "\n异常：" + rec.ErrorMessage;
                     }
-                    else if (!string.IsNullOrEmpty(rec.StatusNote) && (rec.State == XingShuPluginState.PendingRestart || rec.IsLegacyEntry))
+                    else if (!string.IsNullOrEmpty(rec.StatusNote) && (rec.State == XingShuPluginState.PendingRestart || rec.State == XingShuPluginState.Stopped || rec.IsLegacyEntry))
                     {
                         detail += "\n提示：" + rec.StatusNote;
                     }
@@ -1193,7 +1194,7 @@ namespace XingShuRuntime.UI
                     bool currentlyDisabled = rec.State == XingShuPluginState.Disabled;
 
                     // Hot-reload button
-                    if (!currentlyDisabled && !rec.IsLegacyEntry)
+                    if (!currentlyDisabled && !rec.IsLegacyEntry && rec.State != XingShuPluginState.Stopped)
                     {
                         XingShuViewCardHelper.CreateActionButton(row, "ReloadDll_" + i, "热重载", () =>
                         {

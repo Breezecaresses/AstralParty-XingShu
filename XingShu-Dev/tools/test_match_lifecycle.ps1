@@ -95,6 +95,7 @@ $sources = @(
     "$testDir/PluginScopeDoubles.cs"
     "$taskSource/XingShuRuntime/Engine/IXingShuPlugin.cs"
     "$taskSource/XingShuRuntime/Engine/XingShuPluginEngine.cs"
+    "$taskSource/XingShuRuntime/Engine/BuiltInPlugins.cs"
     "$taskSource/XingShuRuntime/Engine/PluginInstallTransaction.cs"
     "$taskSource/XingShuRuntime/Engine/XingShuPluginHotUpdaterCore.cs"
     "$taskSource/XingShuRuntime/Engine/XingShuZipReader.cs"

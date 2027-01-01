@@ -16,7 +16,7 @@ public sealed class ScopeFixture : IXingShuPlugin, IXingShuHotReloadablePlugin
 {
     private readonly ScopeProbe _probe = new ScopeProbe();
     private IXingShuPluginContext _context;
-    private readonly string _id = ScopeProbe.Conflict ? "other-plugin" : "scope-test";
+    private readonly string _id = ScopeProbe.BuiltIn ? "community.fps-unlock" : ScopeProbe.Conflict ? "other-plugin" : "scope-test";
     public string Id => _id;
     public string Name => ScopeProbe.FailAt == "metadata" ? throw new Exception("metadata") : "Scope test";
     public string Version => _probe.Number.ToString();
@@ -96,7 +96,7 @@ public sealed class ScopeFixture : IXingShuPlugin, IXingShuHotReloadablePlugin
 
 public sealed class SiblingFixture : IXingShuPlugin
 {
-    private readonly string _id = ScopeProbe.Conflict ? "other-plugin-note" : "scope-test_note";
+    private readonly string _id = ScopeProbe.BuiltIn ? "community.voice-subtitle" : ScopeProbe.Conflict ? "other-plugin-note" : "scope-test_note";
     public string Id => _id;
     public string Name => Id;
     public string Version => "1";

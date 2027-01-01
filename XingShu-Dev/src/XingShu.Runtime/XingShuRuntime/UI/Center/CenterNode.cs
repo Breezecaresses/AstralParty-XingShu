@@ -55,6 +55,7 @@ internal sealed class CenterPlate
 
     internal static readonly CenterPlate Window = new CenterPlate(CenterInk.Plate, 20f, 5f, All, CenterInk.Ink, 2.5f, CenterInk.Edge, 2.5f, CenterInk.Ink, 4f);
     internal static readonly CenterPlate Toast = new CenterPlate(CenterInk.Ink, 12f, 0f, All, CenterInk.Edge, 3f);
+    internal static readonly CenterPlate Word = new CenterPlate(CenterInk.Plate, 14f, 3f, All, CenterInk.Ink, 2f, CenterInk.Edge, 2f, CenterInk.Ink, 3f), WordMark = Inked(CenterInk.Yellow, 4f, 2.5f);
     internal static readonly CenterPlate Header = Plain(CenterInk.Deep, 16f, Upper), Side = Plain(CenterInk.Deep, 16f, LowerRight), Rail = Plain(CenterInk.Deep, 16f, LowerLeft);
     internal static readonly CenterPlate Ruler = Plain(CenterInk.Ink, 0f), Hairline = Plain(CenterInk.Line, 0f), Bar = Plain(CenterInk.Cell, 0f);
     internal static readonly CenterPlate Button = Inked(CenterInk.Cell, 12f), Bright = Inked(CenterInk.Yellow, 12f);

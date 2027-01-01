@@ -1064,6 +1064,7 @@ namespace XingShuRuntime.Engine
             var newPlugins = new List<IXingShuPlugin>();
             var newScopes = new List<PluginScope>();
             var newRecords = new List<XingShuPluginRecord>();
+            var idleRecords = new List<XingShuPluginRecord>();
             Exception firstInitError = null;
             int mountedCount = 0;
 
@@ -1082,6 +1083,26 @@ namespace XingShuRuntime.Engine
                 {
                     plugin = (IXingShuPlugin)Activator.CreateInstance(t);
                     string id = string.IsNullOrEmpty(plugin.Id) ? t.FullName : plugin.Id;
+                    if (BuiltInPlugins.Replaces(id))
+                    {
+                        idleRecords.Add(new XingShuPluginRecord
+                        {
+                            Id = id,
+                            Name = string.IsNullOrEmpty(plugin.Name) ? id : plugin.Name,
+                            Version = string.IsNullOrEmpty(plugin.Version) ? "1.0.0" : plugin.Version,
+                            Author = string.IsNullOrEmpty(plugin.Author) ? "社区作者" : plugin.Author,
+                            Description = plugin.Description ?? string.Empty,
+                            Category = string.IsNullOrEmpty(plugin.Category) ? "扩展插件" : plugin.Category,
+                            FilePath = dllPath,
+                            PluginDirectory = pluginDir,
+                            WorkshopModId = workshopModId,
+                            AssemblyName = effectiveAsmName,
+                            Sha256 = newSha256,
+                            State = XingShuPluginState.Stopped,
+                            StatusNote = BuiltInPlugins.Note,
+                        });
+                        continue;
+                    }
                     scope = new PluginScope(slot, id, plugin, attempt.Version);
                     _callbackScope = scope;
                     var ctx = new PluginContextImpl(id, host, pluginsDir, scope);
@@ -1209,6 +1230,28 @@ namespace XingShuRuntime.Engine
                 return false;
             }
 
+            if (newRecords.Count == 0 && firstInitError == null && idleRecords.Count > 0)
+            {
+                statusMessage = BuiltInPlugins.Note;
+                try { confirmInstall?.Invoke(); }
+                catch (Exception ex)
+                {
+                    statusMessage = "插件安装确认失败：" + ex.Message;
+                    return false;
+                }
+                StopSlotInstances(slot);
+                slot.PluginDirectory = pluginDir;
+                slot.WorkshopModId = workshopModId;
+                slot.ActiveDllPath = dllPath;
+                slot.ActiveAssemblyName = effectiveAsmName;
+                slot.ActiveSha256 = newSha256;
+                slot.PendingDllPath = slot.PendingSha256 = null;
+                slot.Records = idleRecords;
+                NotifyChanged();
+                foreach (var record in idleRecords) Rested(record.Id);
+                return true;
+            }
+
             if (newRecords.Count == 0)
             {
                 if (slot.LivePlugins.Count > 0)
@@ -1294,6 +1337,13 @@ namespace XingShuRuntime.Engine
                 : $"已热激活 {label}";
             foreach (var record in newRecords)
                 Diagnostic("activated", record.Id, record.Version, "外部插件已激活");
+            // From the same file, but not running: it is listed after those that are.
+            foreach (var record in idleRecords)
+            {
+                slot.Records.Add(record);
+                Rested(record.Id);
+            }
+            if (idleRecords.Count > 0) NotifyChanged();
             return true;
         }
 
@@ -1489,6 +1539,42 @@ namespace XingShuRuntime.Engine
                     catch (Exception ex) { XingShuRuntimeHost.LogLifecycle("[XingShuPluginEngine] 捕获热载状态异常: " + ex.Message); }
                 }
             }
+        }
+
+        /// <summary>A module can also be turned on while its old plugin is running already.</summary>
+        internal static void RestReplacedPlugins()
+        {
+            var slots = new List<PluginSlot>();
+            lock (SyncRoot) slots.AddRange(SlotsByKey.Values);
+            bool any = false;
+            foreach (PluginSlot slot in slots)
+            {
+                for (int i = slot.LiveScopes.Count - 1; i >= 0; i--)
+                {
+                    PluginScope scope = slot.LiveScopes[i];
+                    if (!BuiltInPlugins.Replaces(scope.PluginId)) continue;
+                    IXingShuPlugin plugin = slot.LivePlugins[i];
+                    slot.LivePlugins.RemoveAt(i);
+                    slot.LiveScopes.RemoveAt(i);
+                    TeardownSingle(plugin, scope);
+                    foreach (XingShuPluginRecord record in slot.Records)
+                    {
+                        if (!string.Equals(record.Id, scope.PluginId, StringComparison.OrdinalIgnoreCase)) continue;
+                        record.State = XingShuPluginState.Stopped;
+                        record.StatusNote = BuiltInPlugins.Note;
+                    }
+                    Rested(scope.PluginId);
+                    any = true;
+                }
+            }
+            if (any) NotifyChanged();
+        }
+
+        private static void Rested(string id)
+        {
+            try { BuiltInPlugins.Adopt(id, new PluginConfigStoreImpl(id)); }
+            catch (Exception ex) { XingShuRuntimeHost.LogLifecycle("[XingShuPluginEngine] 沿用旧插件的设置失败：" + id + " " + ex.Message); }
+            XingShuRuntimeHost.LogLifecycle("[XingShuPluginEngine] 已自带，不再运行：" + id);
         }
 
         private static void StopSlotInstances(PluginSlot slot)
