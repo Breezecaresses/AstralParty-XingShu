@@ -97,6 +97,9 @@ def load_official_modules(modules_path: Path | None) -> list[dict]:
             raise ValueError(f"Invalid or duplicate official module id: {mod_id!r}")
         if mod_id in DESKTOP_ONLY_MODULES:
             continue
+        if len(desc) > 256:
+            # Older released Android launchers enforce description.length() <= 256.
+            desc = desc[:255].rstrip("，、；： ") + "…"
         if not name or len(name) > 64 or len(desc) > 256 or len(group) > 32:
             raise ValueError(f"Invalid official module metadata for {mod_id!r}")
         seen_ids.add(mod_id)
