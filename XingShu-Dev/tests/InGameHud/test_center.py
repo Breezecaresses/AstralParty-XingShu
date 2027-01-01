@@ -294,6 +294,45 @@ class CenterContracts(unittest.TestCase):
         self.assertLess(tick.index("AssistBallGUI.Instance?.SetMenuOpen(false);"), tick.index("if (!BoardSeen)"))
         self.assertLess(tick.index("if (_canvas.enabled) ShowBoard();"), tick.index("return;"))
 
+    def test_the_panel_for_the_subtitles(self):
+        body = lambda name: BOARD.split(name, 1)[1].split("\n        }\n", 1)[0]
+        tick = body("private void TickBoard()")
+        # It closes itself, and its module can go away.
+        self.assertLess(tick.index("LeaveTune(true);"), tick.index("if (!BoardSeen)"))
+        self.assertIn("_board.TuneOpen", tick.split("KeyCode.Escape", 1)[1].split("_board.Back();", 1)[0])
+        self.assertIn("_board.TuneOpen", BOARD.split("private bool BoardSeen =>", 1)[1].split(";", 1)[0])
+        # Never two windows at once.
+        self.assertIn("LeaveTune(false);", body("private void SetBoardOpen(bool open)"))
+        self.assertIn("LeaveTune(false);", body("internal static void SetQuickOpen(bool open, Rect ball)"))
+        opening = body("internal static void OpenTune()")
+        self.assertIn("SetBoardOpen(false);", opening)
+        self.assertIn("AssistBallGUI.Instance?.SetMenuOpen(false);", opening)
+        self.assertIn("StopPreview();", body("private void LeaveTune(bool back)"))
+        # Turned off in the launcher, the module is still there but has no page.
+        self.assertIn("!CanTune", tick)
+        self.assertIn("!Instance.CanTune", opening)
+        self.assertIn("_board.Find(CenterWindow.TuneOf) != null", BOARD.split("private bool CanTune =>", 1)[1].split(";", 1)[0])
+
+    def test_a_plugin_that_was_replaced(self):
+        mount = (ROOT / "Utilities/UtilityRuntime.cs").read_text(encoding="utf-8-sig").split("internal static bool ReloadAndMountOfficialModules(", 1)[1]
+        self.assertLess(mount.index("InstallAllowedBuiltinModules(targetHost);"), mount.index("XingShuPluginEngine.RestReplacedPlugins();"))
+        page = (ROOT / "UI/XingShuGlassSkin.cs").read_text(encoding="utf-8-sig")
+        self.assertIn('case XingShuPluginState.Stopped: stateLabel = "没有运行"; break;', page)
+
+    def test_the_ball_says_it_in_the_new_window(self):
+        ball = (ROOT / "Utilities/AssistBallGUI.cs").read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+        toast = ball.split("public void ShowToast(string message, float duration = 2.5f)", 1)[1].split("\n\t}\n", 1)[0]
+        self.assertRegex(toast, r"^\s*\{\s*if \(XingShuRuntime\.UI\.XingShuUICenter\.BoardActive\)\s*\{\s*"
+                                r"XingShuRuntime\.UI\.XingShuUICenter\.TellAbove\(message, duration\);\s*return;")
+
+    def test_what_has_no_switch_is_in_the_menu_of_the_ball(self):
+        menu = (ROOT / "Utilities/PluginQuickMenu.cs").read_text(encoding="utf-8-sig")
+        source = "\n".join(path.read_text(encoding="utf-8-sig") for path in ROOT.rglob("*Runtime.cs"))
+        names = re.findall(r'"([^"]+)"', menu.split("HashSet<string> Own = new HashSet<string> {", 1)[1].split("}", 1)[0])
+        self.assertEqual(names, ["voice_subtitle_adjust", "fps_unlock_cycle"])
+        for name in names:
+            self.assertIn(f'"{name}"', source)
+
     def test_the_window_keeps_clicks_from_the_play(self):
         self.assertIn("XingShuOverlayInput.Register(this, () => _board != null ? _boardCovers.width > 0f : _isOpen,", CENTRE)
         self.assertIn("XingShuOverlayInput.Register(this, () => _board != null && _boardNews.width > 0f, () => _boardNews);", CENTRE)

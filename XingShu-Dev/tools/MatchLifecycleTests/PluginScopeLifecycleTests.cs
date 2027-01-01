@@ -18,7 +18,7 @@ public sealed class ScopeProbe
     public static IXingShuPluginContext Sibling;
     public static Action InRound;
     public static bool BuildPage;
-    public static bool Conflict;
+    public static bool Conflict, BuiltIn;
     public static int LegacyInstalls;
     public static readonly MonsterHeadBadgeProvider SharedProvider = _ => "active";
     public static readonly IXingShuExternalPage SharedPage = new DelegateExternalPage(
@@ -225,6 +225,71 @@ public static class PluginScopeLifecycleTests
             PluginInstallTransaction.Pending(Path.GetDirectoryName(legacy)), "same-file static update stays pending");
         XingShuPluginEngine.RescanAndHotReloadAll();
         Check(ScopeProbe.LegacyInstalls == 1, "static install executed once");
+    }
+
+    // XingShu has this one itself now. It must not run a second time beside that.
+    private static void VerifyBuiltIn(string plugins, string source)
+    {
+        string dll = Path.Combine(plugins, "FpsUnlock.dll");
+        ScopeProbe.BuiltIn = true;
+        XingShuPluginRecord Of(string id) => Array.Find(XingShuPluginEngine.GetExternalPluginSnapshot(), r => r.Id == id && Path.GetFileName(r.FilePath) == "FpsUnlock.dll");
+        bool Runs(string id) => XSRuntimeBridge.Plugins.ContainsKey(id) && Of(id).State == XingShuPluginState.Loaded;
+        bool Rests(string id) => !XSRuntimeBridge.Plugins.ContainsKey(id) && Of(id).State == XingShuPluginState.Stopped && Of(id).StatusNote.Contains("自带");
+        void Old(string id, string key, string value) => XingShuConfigService.SetString("XINGSHU_V2EXT_" + id.Length + "_" + id + "_" + key, value);
+        const string Fps = BuiltInPlugins.Fps, Subtitles = BuiltInPlugins.Subtitles;
+        int reread = 0;
+        BuiltInPlugins.Reread[Fps] = () => reread++;
+        try
+        {
+            File.Copy(source, dll);
+            Check(XingShuPluginEngine.HotReloadPlugin(dll, true, out string message), message);
+            Check(Runs(Fps) && Runs(Subtitles), "without the modules both run as before");
+
+            // The launcher turns one module on while the game is running.
+            Old(Fps, "target", "i240");
+            ScopeProbe first = ScopeProbe.Last;
+            LauncherModules.Loaded = "FpsUnlockRuntime";
+            XingShuPluginEngine.RestReplacedPlugins();
+            Check(Rests(Fps) && Runs(Subtitles) && first.Stops == 1, "the one that is built in stops, the other goes on");
+            Check(XingShuConfigService.GetInt(XingShuConfigKeys.FpsUnlockTarget, 0) == 240 && reread == 1, "the module goes on with what was set there");
+            XingShuConfigService.SetInt(XingShuConfigKeys.FpsUnlockTarget, 90);
+            XingShuPluginEngine.RestReplacedPlugins();
+            Check(first.Stops == 1 && reread == 1, "once");
+
+            Check(XingShuPluginEngine.HotReloadPlugin(dll, true, out message), message);
+            Check(Rests(Fps) && Runs(Subtitles), "the same when it is loaded with the module there");
+            Check(XingShuConfigService.GetInt(XingShuConfigKeys.FpsUnlockTarget, 0) == 90 && reread == 1, "what was chosen in the module since is kept");
+
+            Old(Subtitles, "show", "i0");
+            Old(Subtitles, "look", "i3");
+            Old(Subtitles, "opacity", "f0.5");
+            XingShuConfigService.SetBool(XingShuConfigKeys.VoiceSubtitleBilingual, true);
+            Old(Subtitles, "bilingual", "i0");
+            LauncherModules.Loaded = "both";
+            Check(XingShuPluginEngine.HotReloadPlugin(dll, true, out message), message);
+            Check(Rests(Fps) && Rests(Subtitles), "with both modules there is nothing left to run");
+            Check(!XingShuConfigService.GetBool(XingShuConfigKeys.VoiceSubtitleEnabled, true) && XingShuConfigService.GetInt(XingShuConfigKeys.VoiceSubtitleLook, 1) == 3
+                && XingShuConfigService.GetFloat(XingShuConfigKeys.VoiceSubtitleOpacity, 1f) == .5f && XingShuConfigService.GetBool(XingShuConfigKeys.VoiceSubtitleBilingual, false),
+                "all that was set there, but not what was set in the module");
+            XingShuPluginEngine.RescanAndHotReloadAll();
+            Check(Rests(Fps) && Rests(Subtitles) && ScopeProbe.Last.Context == null, "looking again does not start them");
+
+            // An update of it from the workshop is kept, or it would be offered again and again.
+            string staged = Stage(plugins, "replaced", source, "Replaced.dll");
+            string folder = Path.GetDirectoryName(staged);
+            Check(XingShuPluginEngine.HotReloadPlugin(staged, true, out message) && File.Exists(staged) && !PluginInstallTransaction.Pending(folder), message);
+
+            LauncherModules.Loaded = null;
+            Check(XingShuPluginEngine.HotReloadPlugin(dll, true, out message), message);
+            Check(Runs(Fps) && Runs(Subtitles), "without the modules they run again");
+            Check(XingShuPluginEngine.HotSetPluginDisabled(dll, true, out message), message);
+        }
+        finally
+        {
+            ScopeProbe.BuiltIn = false;
+            LauncherModules.Loaded = null;
+            BuiltInPlugins.Reread.Clear();
+        }
     }
 
     private static void VerifyNativePluginMenu(ScopeProbe probe)
@@ -485,6 +550,7 @@ public static class PluginScopeLifecycleTests
             VerifyInstallTransitions(plugins, args);
             VerifyEntryDiagnostics(plugins);
             VerifyUpdateDiagnostics(plugins, args[1]);
+            VerifyBuiltIn(plugins, args[0]);
             Console.WriteLine("Plugin lifecycle: " + _checks + " checks passed");
         }
         finally

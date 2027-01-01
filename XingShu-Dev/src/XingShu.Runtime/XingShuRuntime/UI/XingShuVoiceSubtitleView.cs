@@ -159,7 +159,7 @@ namespace XingShuRuntime.UI
             Text playTitle = XingShuUIFactory.CreateText(playCard, "Title", "在对局中调整", 16, XingShuUITheme.PrimaryText, TextAnchor.MiddleLeft, FontStyle.Bold);
             XingShuViewCardHelper.PlaceTopLeft(playTitle.rectTransform, new Vector2(20f, -14f), new Vector2(240f, 26f));
 
-            Text playDesc = XingShuUIFactory.CreateText(playCard, "Description", "收起功能中心并在画面上方打开调整条。对局中按 F6（或点击悬浮球「调整语音字幕」）也可随时呼出或收起。", 12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
+            Text playDesc = XingShuUIFactory.CreateText(playCard, "Description", "收起功能中心并在画面上方打开调整面板。对局中按 F6（或点击悬浮球「调整语音字幕」）也可随时呼出或收起。", 12, XingShuUITheme.SecondaryText, TextAnchor.UpperLeft);
             XingShuViewCardHelper.PlaceStretchTop(playDesc.rectTransform, 44f, 44f, 300f);
 
             Button adjustBtn = XingShuViewCardHelper.CreateActionButton(playCard, "OpenAdjustBar", "在画面上调整", OnOpenAdjustBar, 132f, 34f, 13);

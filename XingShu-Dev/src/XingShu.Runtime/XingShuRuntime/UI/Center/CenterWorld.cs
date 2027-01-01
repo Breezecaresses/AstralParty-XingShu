@@ -113,6 +113,8 @@ internal abstract class CenterWorld
     internal abstract bool Available(CenterFeature feature);
     // The pages of the plugins that are installed.
     internal abstract List<CenterFeature> Plugins();
+    // The first height from y downwards where a box of this size covers nothing of ours, or y where there is none.
+    internal virtual float Below(float x, float y, float w, float h) => y;
     // Something of the features is on the screen now.
     internal abstract bool InMatch { get; }
     // Touch screen / phone layout adjustments (safe area, larger touch scale, no PC keyboard hotkeys).

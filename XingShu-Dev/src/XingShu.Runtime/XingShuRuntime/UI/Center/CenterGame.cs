@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using FairyGUI;
 using UnityEngine;
 using XingShuRuntime.Core;
 using XingShuRuntime.Engine;
@@ -86,6 +87,29 @@ internal sealed class CenterGame : CenterWorld
             if (DesktopCoreUpdateCheck.NewVersion.Length > 0) return "有新版 " + DesktopCoreUpdateCheck.NewVersion;
 #endif
             return null;
+        }
+    }
+
+    private readonly List<PanelBox> _near = new List<PanelBox>();
+
+    internal override float Below(float x, float y, float w, float h)
+    {
+        if (!_inMatch || GRoot.inst == null || GRoot.inst.isDisposed) return y;
+        _near.Clear();
+        // The boxes come in units of the interface of the game, and the board is 1080 high.
+        float unit = 1080f / GRoot.inst.height;
+        foreach (string name in new[] { "__xs_action_nav_bar__", "XINGSHU_SpeedPad", "XINGSHU_MonsterTurns", "XINGSHU_EventSpawnBannerRoot" }) Block(GRoot.inst.GetChild(name));
+        Block(PlayerPanelRows.OpenTasks);
+        MutatorAidRuntime.Occupied(_near);
+        VoiceSubtitle.VoiceSubtitleRuntime.Occupied(_near);
+        for (int i = 0; i < _near.Count; i++) _near[i] = new PanelBox(_near[i].X * unit, _near[i].Y * unit, _near[i].W * unit, _near[i].H * unit);
+        return NewsRoom.Below(new PanelBox(x, y, w, h), _near, 8f, 430f);
+
+        void Block(GObject part)
+        {
+            if (!MonsterHeadBadgeHost.OnScreen(part)) return;
+            Rect at = GRoot.inst.GlobalToLocal(part.LocalToGlobal(new Rect(0f, 0f, part.width, part.height)));
+            _near.Add(new PanelBox(at.x, at.y, at.width, at.height));
         }
     }
 
@@ -468,6 +492,8 @@ internal static class CenterPlugins
                 return "这个插件没有加载成功" + (string.IsNullOrEmpty(record.ErrorMessage) ? "。" : "：" + record.ErrorMessage);
             case XingShuPluginState.PendingRestart:
                 return "有改动要重新启动游戏后才生效。";
+            case XingShuPluginState.Stopped:
+                return record.StatusNote;
             case XingShuPluginState.Disabled:
                 // One that runs from its own entry goes on until the game is closed.
                 return record.IsLegacyEntry && !string.IsNullOrEmpty(record.StatusNote) ? record.StatusNote : null;

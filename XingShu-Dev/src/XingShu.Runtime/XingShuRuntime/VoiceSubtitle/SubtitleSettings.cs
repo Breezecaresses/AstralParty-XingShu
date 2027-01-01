@@ -19,12 +19,15 @@ namespace XingShuRuntime.VoiceSubtitle
         internal bool Bilingual { get; private set; }
         internal int Changes { get; private set; }
 
-        internal SubtitleSettings()
+        internal SubtitleSettings() => Read();
+
+        internal void Read()
         {
             Show = XingShuConfigService.GetBool(XingShuConfigKeys.VoiceSubtitleEnabled, XingShuConfigKeys.VoiceSubtitleEnabledDefault);
             Look = Valid(XingShuConfigService.GetInt(XingShuConfigKeys.VoiceSubtitleLook, XingShuConfigKeys.VoiceSubtitleLookDefault));
             Opacity = Step(XingShuConfigService.GetFloat(XingShuConfigKeys.VoiceSubtitleOpacity, XingShuConfigKeys.VoiceSubtitleOpacityDefault));
             Bilingual = XingShuConfigService.GetBool(XingShuConfigKeys.VoiceSubtitleBilingual, XingShuConfigKeys.VoiceSubtitleBilingualDefault);
+            Changes++;
         }
 
         internal void SetShow(bool value)

@@ -30,6 +30,10 @@ internal sealed partial class CenterWindow
     private string _news;
     private Action _undo;
     private float _newsLeft;
+    // Said by the ball or by a key: near the eyes, not at the foot of the screen where the cards are.
+    private bool _newsAbove;
+    // How high it is. It is looked for once, or it would jump about while it is read.
+    private float _newsY = -1f;
     private string _sure;
     private float _sureLeft;
 
@@ -244,7 +248,17 @@ internal sealed partial class CenterWindow
         _news = news;
         _undo = undo;
         _newsLeft = undo != null ? 6f : 2.5f;
+        _newsAbove = false;
+        _newsY = -1f;
         Stale = true;
+    }
+
+    /// <summary>What the ball and the keys report. It is seen with every window closed as well.</summary>
+    internal void Tell(string news, float seconds)
+    {
+        Say(news);
+        _newsLeft = seconds;
+        _newsAbove = true;
     }
 
     private void Undo()
@@ -295,6 +309,7 @@ internal sealed partial class CenterWindow
         else if (_cardCasting) EndCardCasting();
         else if (_crediting && _reporting) CancelReport();
         else if (_crediting) EndCrediting();
+        else if (TuneOpen) EndTune();
         else if (QuickOpen) QuickOpen = false;
         else if (Query.Length > 0) Query = "";
         else if (_owner != null) _owner = null;
@@ -429,6 +444,10 @@ internal sealed partial class CenterWindow
             else if (_world.Look == Beside) DrawBeside(root);
             else DrawTiles(root);
         }
+        else if (TuneOpen)
+        {
+            DrawTune(root);
+        }
         else if (QuickOpen)
         {
             DrawQuick(root);
@@ -439,6 +458,12 @@ internal sealed partial class CenterWindow
 
     private void DrawNews(CenterNode root)
     {
+        CenterNode small = Open ? null : root.Children.Find(child => child.Key == "window");
+        if (_undo == null && (small != null || _newsAbove && !Open))
+        {
+            DrawWord(root, small);
+            return;
+        }
         float words = _world.WordsWidth(_news, 20f, false), wide = words + 44f + (_undo != null ? 98f : 0f);
         // In the side look it stays over the panel, away from the play.
         float middle = Open && _page == null && !Picking && _world.Look == Beside ? BesideMiddle() : _safeL + SafeWidth * .5f;
@@ -453,6 +478,29 @@ internal sealed partial class CenterWindow
         news.Box(CenterPlate.Toast, 0f, 0f, wide, 60f);
         news.Words(_news, 22f, 0f, words + 4f, 60f, 20f, CenterInk.White);
         if (_undo != null) ButtonAt(news, "撤销", wide - 92f, 8f, 76f, 44f, true, Undo, 18f);
+    }
+
+    // Beside the small panel it belongs to, or under the upper edge. It takes no clicks.
+    private void DrawWord(CenterNode root, CenterNode panel)
+    {
+        const float Mark = 50f, End = 22f, Apart = 12f;
+        float k = _world.IsMobile ? 1.15f : 1f, most = Math.Min(600f, (SafeWidth - 32f) / k - Mark - End);
+        float words = Math.Min(most, (float)Math.Ceiling(Wide(_news, 20f)) + 2f), lines = High(_news, 20f, words);
+        float wide = Mark + words + End, high = Math.Max(52f, lines + 24f), w = wide * k, h = high * k;
+        float x = _safeL + (SafeWidth - w) * .5f, y = _safeT + UnderRounds;
+        if (panel != null)
+        {
+            float under = panel.Y + panel.H * panel.Scale + Apart;
+            x = panel.X + (panel.W * panel.Scale - w) * .5f;
+            y = under + h <= _height - _safeB - 12f ? under : panel.Y - Apart - h;
+        }
+        x = Within(x, _safeL + 16f, Math.Max(_safeL + 16f, _width - _safeR - w - 16f));
+        if (panel == null) y = _newsY = _newsY >= 0f ? _newsY : _world.Below(x, y, w, h);
+        CenterNode word = root.Group(x, Math.Max(_safeT + 12f, y), wide, high, "word");
+        word.Scale = k;
+        word.Box(CenterPlate.Word, 0f, 0f, wide, high);
+        word.Box(CenterPlate.WordMark, 20f, high * .5f - 7f, 14f, 14f);
+        word.Add(new CenterNode(CenterShape.Text, Mark, 0f, words + 2f, high) { Text = _news, Size = 20f, Color = CenterInk.White, Wrap = lines > 30f, Centered = lines > 30f });
     }
 
     // ── Parts used everywhere ──

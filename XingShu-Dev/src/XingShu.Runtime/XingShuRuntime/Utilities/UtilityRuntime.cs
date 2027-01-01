@@ -112,6 +112,7 @@ public static class UtilityRuntime
 			if (targetHost != null)
 			{
 				InstallAllowedBuiltinModules(targetHost);
+				XingShuPluginEngine.RestReplacedPlugins();
 				if (LauncherModules.CanLoad("SkillChoiceShowcaseModule")
 					|| LauncherModules.CanLoad(nameof(MatchShopPanel))
 					|| LauncherModules.CanLoad(nameof(MatchChipPanel)))

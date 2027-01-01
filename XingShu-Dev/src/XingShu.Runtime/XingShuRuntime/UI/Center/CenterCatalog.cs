@@ -672,7 +672,7 @@ internal static class CenterCatalog
             First = new[]
             {
                 N("state"), G("look", "样式", "气泡和右侧发言放不下时，改在画面下方显示", "底部字幕", "对话条", "头顶气泡", "右侧发言"), R("solid", "字幕不透明度", 30, 100, 5),
-                S("both", "附上日文", "有些台词没有日文，只显示中文"), B("tune", "在画面上调", "打开调整条", "对着画面换样式、不透明度和日文。电脑上也可以按 F6"),
+                S("both", "附上日文", "有些台词没有日文，只显示中文"), B("tune", "在画面上调", "打开调整面板", "对着画面换样式、不透明度和日文。电脑上也可以按 F6"),
             },
             Thanks = "模块设计与实现致谢：南瓜马车。台词整理自英文 Astral Party Wiki（astralparty.miraheze.org），按 CC BY-SA 4.0 许可使用（creativecommons.org/licenses/by-sa/4.0）。没有官方中文的台词由作者翻译，整理和翻译后的台词按同一许可提供。",
         },

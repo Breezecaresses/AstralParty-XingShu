@@ -2294,6 +2294,11 @@ internal sealed partial class AssistBallGUI : MonoBehaviour
 
 	public void ShowToast(string message, float duration = 2.5f)
 	{
+		if (XingShuRuntime.UI.XingShuUICenter.BoardActive)
+		{
+			XingShuRuntime.UI.XingShuUICenter.TellAbove(message, duration);
+			return;
+		}
 		_toastMsg = message;
 		_toastUntil = Time.unscaledTime + duration;
 		if (_toastText != null)

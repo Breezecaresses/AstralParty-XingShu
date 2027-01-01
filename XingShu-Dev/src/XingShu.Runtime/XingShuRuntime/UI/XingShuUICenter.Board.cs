@@ -25,7 +25,7 @@ namespace XingShuRuntime.UI
         private RectTransform _boardPageRt;
         private GameObject _boardPageRoot;
         private IXingShuExternalPage _boardExternal;
-        private bool _boardPageShown, _boardQuick, _boardAnew, _boardModules, _wasTypedInto;
+        private bool _boardPageShown, _boardQuick, _boardTune, _tuneFromCentre, _boardAnew, _boardModules, _wasTypedInto;
         private float _boardIn;
         private Rect _boardCovers, _boardNews;
         private int _lastBoardCoreUpdaterRevision = -1;
@@ -141,6 +141,7 @@ namespace XingShuRuntime.UI
             if (!open) XingShuHotkeys.CancelCapture();
             else
             {
+                LeaveTune(false);
                 if (_board.PlacingNow) _board.SavePlacing();
                 XingShuCentralInputManager.EnsureEventSystemAvailable("XingShu.UICenter");
                 AssistBallGUI.Instance?.SetMenuOpen(false);
@@ -163,6 +164,7 @@ namespace XingShuRuntime.UI
             XingShuUICenter center = Instance;
             if (open)
             {
+                center.LeaveTune(false);
                 XingShuCentralInputManager.EnsureEventSystemAvailable("XingShu.UICenter");
                 center._board.PlaceQuick(ball.x, ball.y, ball.width, ball.height);
                 center._board.Stale = true;
@@ -171,6 +173,44 @@ namespace XingShuRuntime.UI
             center._boardQuick = center._board.QuickOpen = open;
             center._board.Stale = true;
             center.ShowBoard();
+        }
+
+        // The module stays in the game when it is turned off in the launcher meanwhile, but is not offered any more.
+        private bool CanTune => VoiceSubtitle.VoiceSubtitleRuntime.Instance != null && _board.Find(CenterWindow.TuneOf) != null;
+
+        /// <summary>The panel for the subtitles is open.</summary>
+        internal static bool TuneOpen => BoardActive && Instance._boardTune;
+
+        /// <summary>Opens the panel for the subtitles in the place of whatever is open. The centre comes back after it.</summary>
+        internal static void OpenTune()
+        {
+            // While parts are put in place, the play belongs to them.
+            if (!BoardActive || Instance._boardTune || Instance._board.PlacingNow || !Instance.CanTune) return;
+            XingShuUICenter center = Instance;
+            bool back = center._isOpen;
+            if (back) center.SetBoardOpen(false);
+            AssistBallGUI.Instance?.SetMenuOpen(false);
+            XingShuCentralInputManager.EnsureEventSystemAvailable("XingShu.UICenter");
+            center._tuneFromCentre = back;
+            center._boardTune = center._board.TuneOpen = true;
+            center._board.Stale = true;
+            center.ShowBoard();
+        }
+
+        internal static void CloseTune()
+        {
+            if (BoardActive) Instance.LeaveTune(true);
+        }
+
+        private void LeaveTune(bool back)
+        {
+            if (!_boardTune) return;
+            bool centre = back && _tuneFromCentre;
+            _boardTune = _tuneFromCentre = false;
+            _board.EndTune();
+            VoiceSubtitle.VoiceSubtitleRuntime.Instance?.StopPreview();
+            if (centre) SetBoardOpen(true);
+            else ShowBoard();
         }
 
         /// <summary>The window goes away while the parts are put in place, and comes back after it.</summary>
@@ -190,12 +230,20 @@ namespace XingShuRuntime.UI
             Instance.ShowBoard();
         }
 
+        /// <summary>What the ball or a key did: beside the small panel it was pressed in, or near the upper edge.</summary>
+        internal static void TellAbove(string news, float seconds)
+        {
+            if (!BoardActive || string.IsNullOrEmpty(news)) return;
+            Instance._board.Tell(news, seconds);
+            Instance.ShowBoard();
+        }
+
         internal void MarkBoardStale()
         {
             if (_board != null) _board.Stale = true;
         }
 
-        private bool BoardSeen => _board.Open || _board.QuickOpen || _board.PlacingNow || _board.NewsShown;
+        private bool BoardSeen => _board.Open || _board.TuneOpen || _board.QuickOpen || _board.PlacingNow || _board.NewsShown;
 
         private void ShowBoard()
         {
@@ -239,6 +287,8 @@ namespace XingShuRuntime.UI
                 AssistBallGUI.Instance?.SetMenuOpen(false);
                 _boardQuick = false;
             }
+            // The same for the panel of the subtitles. Their module can go away as well.
+            if (_boardTune && (!_board.TuneOpen || !CanTune)) LeaveTune(true);
             if (!BoardSeen)
             {
                 if (_canvas.enabled) ShowBoard();
@@ -275,7 +325,7 @@ namespace XingShuRuntime.UI
             bool typed = _wasTypedInto;
             _wasTypedInto = IsTypedInto();
             if (Input.GetKeyDown(KeyCode.Escape) && XingShuHotkeys.CapturingIndex < 0 && !_wasTypedInto && !typed
-                && (_board.PlacingNow || _board.PageOpen || _board.QuickOpen || _board.Picking
+                && (_board.PlacingNow || _board.PageOpen || _board.TuneOpen || _board.QuickOpen || _board.Picking
                     || (_board.Open && (_board.Query.Length > 0 || XingShuMobileUIHelper.IsMobile))))
             {
                 _board.Back();

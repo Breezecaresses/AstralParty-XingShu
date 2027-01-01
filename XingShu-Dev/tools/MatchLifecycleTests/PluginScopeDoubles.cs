@@ -96,6 +96,12 @@ namespace XingShuRuntime.Utilities
 
 namespace XingShuRuntime.Core
 {
+    internal static class LauncherModules
+    {
+        internal static string Loaded;
+        internal static bool CanLoad(string type) => Loaded == "both" || type == Loaded;
+    }
+
     internal static class XingShuConfigService
     {
         private static readonly Dictionary<string, object> Store = new Dictionary<string, object>();
@@ -171,5 +177,22 @@ namespace XingShuRuntime.Engine
         {
             if (ReferenceEquals(Banner, expected)) Banner = null;
         }
+    }
+}
+
+namespace XingShuRuntime.Core
+{
+    // Only those that are handed on from a plugin that became a module.
+    internal static class XingShuConfigKeys
+    {
+        internal const string FpsUnlockTarget = "XINGSHU_FPS_UNLOCK_TARGET";
+        internal const string VoiceSubtitleEnabled = "XINGSHU_VOICE_SUBTITLE_ENABLED";
+        internal const bool VoiceSubtitleEnabledDefault = true;
+        internal const string VoiceSubtitleLook = "XINGSHU_VOICE_SUBTITLE_LOOK";
+        internal const int VoiceSubtitleLookDefault = 1;
+        internal const string VoiceSubtitleOpacity = "XINGSHU_VOICE_SUBTITLE_OPACITY";
+        internal const float VoiceSubtitleOpacityDefault = 1.0f;
+        internal const string VoiceSubtitleBilingual = "XINGSHU_VOICE_SUBTITLE_BILINGUAL";
+        internal const bool VoiceSubtitleBilingualDefault = false;
     }
 }
