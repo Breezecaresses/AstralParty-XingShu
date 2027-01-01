@@ -70,7 +70,6 @@ namespace XingShuRuntime.UI
         private string _lastObservedHotkey;
         private int _lastShortcutRevision = -1;
         private bool _lastObservedSuspended = false;
-        private AccelerationSuspendReason _lastObservedReasons = AccelerationSuspendReason.None;
         private bool _lastObservedSmartPauseEnabled = false;
         private bool _suppressCallbacks = false;
 
@@ -817,7 +816,7 @@ namespace XingShuRuntime.UI
                 else
                 {
                     _speedSlider.minValue = XingShuConfigKeys.NativeSpeedValueMin;
-                    _speedSlider.maxValue = XingShuConfigKeys.NativeSpeedValueMax;
+                    _speedSlider.maxValue = SpeedRules.Handy;
                     float nativeSpeed = XingShuConfigService.GetFloat(
                         XingShuConfigKeys.NativeSpeedValue,
                         XingShuConfigKeys.NativeSpeedValueDefault,
@@ -1043,11 +1042,9 @@ namespace XingShuRuntime.UI
                 }
 
                 bool curSuspended = XingShuSpeedEngineCoordinator.IsSuspended;
-                AccelerationSuspendReason curReasons = XingShuSpeedEngineCoordinator.ActiveSuspendReasons;
-                if (curSuspended != _lastObservedSuspended || curReasons != _lastObservedReasons)
+                if (curSuspended != _lastObservedSuspended)
                 {
                     _lastObservedSuspended = curSuspended;
-                    _lastObservedReasons = curReasons;
                     UpdateStatusText(curEnabled);
                 }
 

@@ -1231,31 +1231,14 @@ internal sealed partial class AssistBallGUI : MonoBehaviour
 		vRt.sizeDelta = new Vector2(76f, 24f);
 	}
 
-	private static bool ReadSpeedEnabled()
-	{
-		return XingShuSpeedEngineCoordinator.CurrentEngine == XingShuSpeedEngineMode.NativeHook
-			? XingShuConfigService.GetBool(XingShuConfigKeys.NativeSpeedEnabled, XingShuConfigKeys.NativeSpeedEnabledDefault)
-			: GameSpeedControllerGUI.IsSpeedEnabled;
-	}
+	private static bool ReadSpeedEnabled() => SpeedControls.IsOn;
 
-	private static float ReadConfiguredSpeed()
-	{
-		return XingShuSpeedEngineCoordinator.CurrentEngine == XingShuSpeedEngineMode.NativeHook
-			? XingShuConfigService.GetFloat(XingShuConfigKeys.NativeSpeedValue, XingShuConfigKeys.NativeSpeedValueDefault, XingShuConfigKeys.NativeSpeedValueMin, XingShuConfigKeys.NativeSpeedValueMax)
-			: GameSpeedControllerGUI.CurrentTimeScale;
-	}
+	private static float ReadConfiguredSpeed() => SpeedControls.Chosen;
 
 	private void SetSpeedFromQuickToggle(bool enabled)
 	{
 		if (_suppressQuickToggle) return;
-		if (XingShuSpeedEngineCoordinator.CurrentEngine == XingShuSpeedEngineMode.NativeHook)
-		{
-			XingShuSpeedEngineCoordinator.SetNativeEnabled(enabled);
-		}
-		else
-		{
-			GameSpeedControllerGUI.SetEnabled(enabled);
-		}
+		SpeedControls.Set(enabled);
 		SyncNativeQuickMenuState();
 	}
 

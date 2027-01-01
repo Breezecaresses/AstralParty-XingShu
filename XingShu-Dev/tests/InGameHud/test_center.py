@@ -90,6 +90,13 @@ class CenterContracts(unittest.TestCase):
         made = set(re.findall(r"case (\d+):", BOARD.split("private bool BuildBoardPage(int tab)", 1)[1].split("default:", 1)[0]))
         self.assertEqual([], sorted(set(re.findall(r"OpenFullPage\((\d+)\)", BINDINGS)) - made))
 
+    def test_every_key_of_a_feature_is_in_the_list_of_keys(self):
+        body, listed = CATALOG.split("internal static readonly string[][] Shortcuts", 1)
+        known = re.search(r"enum XingShuShortcut\s*\{(.*?)\}", (ROOT / "Core/XingShuHotkeys.cs").read_text(encoding="utf-8-sig"), re.S)[1]
+        asked = set(re.findall(r'new\[\] \{ "[^"]+", "(\w+)" \}', body)) & set(re.findall(r"\w+", known))
+        self.assertLessEqual({"SpeedFaster", "SpeedSlower", "SpeedHold", "HandOrganizerToggle"}, asked)
+        self.assertEqual(asked - set(re.findall(r'new\[\] \{ "(\w+)", "', listed.split("};", 1)[0])), set())
+
     def test_a_condition_names_a_choice_of_the_same_feature(self):
         for name, feature in features().items():
             choices = {line for kind, line in feature["lines"] if kind == "G"}

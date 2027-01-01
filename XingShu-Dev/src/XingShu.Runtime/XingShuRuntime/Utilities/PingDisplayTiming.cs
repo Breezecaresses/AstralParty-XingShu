@@ -27,9 +27,12 @@ namespace XingShuRuntime.Utilities
 
         static PingDisplayTiming()
         {
-            PingClockTimingBridge.IsAccelerated = IsAccelerated;
+            PingClockTimingBridge.IsAccelerated = () => StaysAlways || IsAccelerated();
             PingClockTimingBridge.GetExtensionSeconds = () => ExtensionSeconds;
         }
+
+        // These two changes to the game are also there while the speed-up is not loaded, and then nothing could switch it off.
+        private static bool StaysAlways => GameSpeedControllerGUI.Instance != null && SpeedSettings.StayAlways;
 
         public static void EnsureInitialized()
         {
@@ -73,9 +76,7 @@ namespace XingShuRuntime.Utilities
             try
             {
                 if (Time.timeScale > 1.05f) return true;
-                if (GameSpeedControllerGUI.EffectiveTimeScale > 1.05f) return true;
-                if (XingShuSpeedEngineCoordinator.ManagedEffectiveSpeed > 1.05f) return true;
-                if (XingShuSpeedEngineCoordinator.NativeEffectiveSpeed > 1.05f) return true;
+                if (SpeedControls.Applied > 1.05f) return true;
             }
             catch { }
             return false;
@@ -83,21 +84,10 @@ namespace XingShuRuntime.Utilities
 
         public static bool IsAccelerationFeatureActive()
         {
-            if (IsAccelerated()) return true;
+            if (StaysAlways || IsAccelerated()) return true;
             try
             {
-                if (XingShuSpeedEngineCoordinator.CurrentEngine == XingShuSpeedEngineMode.NativeHook
-                    && XingShuSpeedEngineCoordinator.IsNativeAvailable
-                    && XingShuConfigService.GetBool(XingShuConfigKeys.NativeSpeedEnabled, XingShuConfigKeys.NativeSpeedEnabledDefault))
-                {
-                    return true;
-                }
-                if (XingShuSpeedEngineCoordinator.CurrentEngine == XingShuSpeedEngineMode.ManagedXingShu
-                    && GameSpeedControllerGUI.IsSpeedEnabled
-                    && GameSpeedControllerGUI.CurrentTimeScale > 1.05f)
-                {
-                    return true;
-                }
+                if (SpeedControls.IsOn && SpeedControls.Chosen > 1.05f) return true;
             }
             catch { }
             return false;
@@ -178,21 +168,20 @@ namespace XingShuRuntime.Utilities
             try
             {
                 speed = Math.Max(speed, Time.timeScale);
-                speed = Math.Max(speed, GameSpeedControllerGUI.EffectiveTimeScale);
-                speed = Math.Max(speed, XingShuSpeedEngineCoordinator.ManagedEffectiveSpeed);
-                speed = Math.Max(speed, XingShuSpeedEngineCoordinator.NativeEffectiveSpeed);
+                speed = Math.Max(speed, SpeedControls.Applied);
             }
             catch { }
-            if (float.IsNaN(speed) || float.IsInfinity(speed)) return 1f;
-            return Math.Max(1f, Math.Min(10f, speed));
+            return SpeedRules.Stretching(speed);
         }
 
         public static float ResolveEffectDuration(float baseDuration, string effectPoolKey)
         {
             if (baseDuration <= 0f || string.IsNullOrEmpty(effectPoolKey)) return baseDuration;
-            if (!IsMarkEffectName(effectPoolKey) || !IsAccelerated()) return baseDuration;
+            if (GameSpeedControllerGUI.Instance == null || !IsMarkEffectName(effectPoolKey)) return baseDuration;
             float speed = CurrentSpeedMultiplier();
-            return (baseDuration + Math.Max(0f, ExtensionSeconds)) * speed;
+            float seconds = StaysAlways || IsAccelerated() ? (baseDuration + Math.Max(0f, ExtensionSeconds)) * speed : baseDuration;
+            SpeedStretch.NoteMark(seconds, speed);
+            return seconds;
         }
 
         internal static bool IsMarkEffectName(string effectName)

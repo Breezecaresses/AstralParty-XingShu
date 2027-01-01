@@ -1296,11 +1296,12 @@ internal sealed class SharedPart
         Of("ModImgTextureLoader DynamicCardVideoManager", "static-portraits", true),
         Of("XingShuAutoPraiseView", "auto-praise", true),
         Of("XingShuHandPanelPeek", "hand-monitor", true),
-        Of("PingDisplayTiming XingShuAccelerationSuspensionPolicy", "game-speed", true),
+        Of("PingDisplayTiming", "game-speed", true),
+        Of("SpeedFollow SpeedEventCard SpeedVideos SpeedClocks SpeedNetwork SpeedStretch SpeedControls SpeedEffects", "game-speed", false),
     };
 
     // Methods that only look where the game shows something of its own, to keep a panel off it. What is gone is in nobody's way.
-    private static readonly HashSet<string> Surroundings = new HashSet<string>(("LandingThreatRuntime::NoteBlocked EventMonsterSpawnRuntime::Opened EventMonsterSpawnRuntime::PresentBar EventMonsterSpawnRuntime::Occupied LandingThreatRuntime::Occupied " +
+    private static readonly HashSet<string> Surroundings = new HashSet<string>(("LandingThreatRuntime::NoteBlocked EventMonsterSpawnRuntime::Opened EventMonsterSpawnRuntime::PresentBar EventMonsterSpawnRuntime::Occupied EventMonsterSpawnRuntime::BarOccupied EventMonsterSpawnRuntime::OpenedByGame LandingThreatRuntime::Occupied " +
         "PlayerCombatStatusHud::CollectHeadCovers ScreenReader::Windows ScreenReader::KeepQuiet InsightView::ListTop RightEdge::Tiles").Split(' '));
 
     internal static bool OnlyLooksAround(MethodDefinition method) { return Surroundings.Contains(method.DeclaringType.Name + "::" + method.Name); }

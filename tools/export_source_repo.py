@@ -9,6 +9,7 @@ from project_paths import project_document
 ROOT = Path(__file__).resolve().parents[1]
 FOLDERS = [
     'tools/community_sdk',
+    'tools/system_clock',
     'XingShu-Dev/src/XingShu.Runtime', 'XingShu-Dev/assets/vanilla-ui-r3',
     'XingShu-Dev/assets/native-praise',
     'XingShu-Dev/tools/MatchLifecycleTests', 'XingShu-Dev/tests',
@@ -23,7 +24,7 @@ FOLDERS = [
 FILES = [
     'AstralParty-Hub/scripts/communitySdkArchive.mjs', 'AstralParty-Hub/scripts/communitySdkArchive.d.mts',
     'AstralParty-Hub/scripts/build-web.mjs', 'AstralParty-Hub/src-tauri/nsis/hooks.nsh',
-    'tools/xingshu_sdk.py', 'tools/test_community_sdk.py', 'docs/community-sdk.md',
+    'tools/test_system_clock.py', 'tools/xingshu_sdk.py', 'tools/test_community_sdk.py', 'docs/community-sdk.md',
     'tools/test_sdk_deploy.py', 'tools/test_sdk_console.py', 'tools/test_sdk_replay.py', 'tools/test_sdk_devtools.py',
     'tools/test_sdk_environment.py', 'tools/test_sdk_visual_code.py', 'tools/test_sdk_visual_editor.py',
     'tools/test_sdk_visual_project.py', 'tools/test_sdk_hud.py', 'tools/test_sdk_preflight.py', 'tools/test_sdk_scenes.py',

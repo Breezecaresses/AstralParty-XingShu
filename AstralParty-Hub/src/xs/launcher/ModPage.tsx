@@ -6,6 +6,7 @@ import { fetchWorkshopModDetail, formatModBytes, readCachedWorkshopMods, worksho
 import { areModVersionsEquivalent, isHostedVariant, pickWorkshopVersion } from '../../shared/workshopUpdate';
 import { normalizeModuleSlug } from '../../pages/launcher/launcherModMeta';
 import { Halves, Sentences } from './controls';
+import { GameSpeedSection } from './GameSpeedSection';
 import { ModGlyph } from './Glyph';
 import { HandMonitorLinkNote } from './HandMonitorLinkNote';
 import { useLaunch } from './launchController';
@@ -201,6 +202,11 @@ function ModPageBody({ modId }: { modId: string }) {
     if (hash === '#versions' && whole && item?.needsVersionChoice) showVersions();
   }, [hash, whole, item?.needsVersionChoice]);
 
+  const speedMod = normalizeModuleSlug(modId) === 'game-speed' ? mods.items.find((entry) => normalizeModuleSlug(entry.id) === 'game-speed') : undefined;
+  const speedSettings = (speedMod?.officialMod?.installed || speedMod?.enabled) && launch.installationId && (
+    <GameSpeedSection key={launch.installationId} installationId={launch.installationId} enabled={speedMod.enabled} zh={zh} />
+  );
+
   if (!detail) {
     return (
       <div className="xs-page">
@@ -221,6 +227,7 @@ function ModPageBody({ modId }: { modId: string }) {
               </div>
             )}
           </header>
+          {!loading && speedSettings}
         </div>
       </div>
     );
@@ -382,6 +389,8 @@ function ModPageBody({ modId }: { modId: string }) {
             <Halves text={(official && item?.brief) || detail.description || (whole && !about ? (zh ? '作者未填写说明。' : 'The author left no description.') : '')} />
           </p>
         </div>
+
+        {speedSettings}
 
         {!whole &&
           (error ? (

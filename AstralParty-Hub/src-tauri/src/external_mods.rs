@@ -26,7 +26,7 @@ use std::{
 };
 
 const LEGACY_SPEED: &str = "759cba427e79826aae0b180c4b44ecf2917793aa7b2a620c83226aee10fe1ebd";
-const COORDINATED_SPEED: &str = "36e7df0fce281c95dccd237760fdc982fba3d56d25883d55ded86b87a0588e20";
+pub(crate) const COORDINATED_SPEED: &str = "36e7df0fce281c95dccd237760fdc982fba3d56d25883d55ded86b87a0588e20";
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -470,7 +470,7 @@ fn classify_dll(name: &str, digest: &str) -> (&'static str, &'static str, &'stat
         (
             "compatible",
             "coordinated_speed",
-            "已识别可与星枢协调的原生加速文件；文件已存在不代表当前对局已启用。",
+            "星枢加速用的系统组件；文件已存在不代表当前对局已启用。",
         )
     } else if name.to_lowercase().contains("xingshu") || name.to_lowercase().contains("apx") {
         (
@@ -606,7 +606,8 @@ fn scan_dlls(root: &Path) -> HubResult<Vec<Finding>> {
             *name_counts.entry(n.to_string_lossy().to_lowercase()).or_insert(0) += 1;
         }
     }
-    let dual_proxy = root.join("winhttp.dll").is_file() && root.join("version.dll").is_file();
+    let own_clock = crate::system_clock::is_ours(&root.join(crate::system_clock::FILE));
+    let dual_proxy = root.join("winhttp.dll").is_file() && root.join("version.dll").is_file() && !own_clock;
     let mut findings = Vec::new();
     for path in paths {
         let safe = PathGuard::ensure_within_root(root, &path)?;
@@ -620,7 +621,9 @@ fn scan_dlls(root: &Path) -> HubResult<Vec<Finding>> {
         let digest = hash(&safe)?;
         let name = path.file_name().unwrap().to_string_lossy().to_string();
         let name_lower = name.to_lowercase();
-        let (mut level, mut reason_code, base_desc) = classify_dll(&name, &digest);
+        // Its content differs with every build, so it is known by what it says about itself.
+        let ours = name_lower == crate::system_clock::FILE && crate::system_clock::is_ours(&safe);
+        let (mut level, mut reason_code, base_desc) = classify_dll(&name, if ours { COORDINATED_SPEED } else { &digest });
         let mut description = base_desc.to_string();
         if name_counts.get(&name_lower).copied().unwrap_or(0) > 1 {
             level = "conflict";
@@ -1273,6 +1276,15 @@ mod tests {
         f.target = "../escape.bundle".into();
         assert!(target(t.path(), &f).is_err());
         assert!(confined(t.path(), "../escape").is_err());
+    }
+    #[test]
+    fn the_shared_game_speed_settings_are_not_reported_as_a_foreign_file() {
+        let t = tempfile::tempdir().unwrap();
+        fs::create_dir_all(t.path().join("xingshu/plugins")).unwrap();
+        fs::write(t.path().join("xingshu/game-speed.ini"), b"from=launcher\n").unwrap();
+        fs::write(t.path().join("xingshu/plugins/unknown.dll"), b"dll").unwrap();
+        let found = scan_dlls(t.path()).unwrap();
+        assert_eq!(found.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["unknown.dll"]);
     }
     #[test]
     fn shared_resources_cannot_be_owned_by_two_mods() {

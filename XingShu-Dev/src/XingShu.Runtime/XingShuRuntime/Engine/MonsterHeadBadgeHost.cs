@@ -8,6 +8,7 @@ using Tools;
 using UI;
 using UnityEngine;
 using XingShuRuntime.CameraPort;
+using XingShuRuntime.UI;
 using XingShuRuntime.Utilities;
 
 namespace XingShuRuntime.Engine
@@ -542,6 +543,9 @@ namespace XingShuRuntime.Engine
             if (button != null) _placement.Reserve(Bounds(button));
             var statistics = GRoot.inst?.GetChild(StatsBoardView.CoverName);
             if (OnScreen(statistics)) _placement.Reserve(Bounds(statistics));
+            // It has no size while it only tells something for a moment.
+            var speed = GRoot.inst?.GetChild(SpeedPadView.CoverName);
+            if (OnScreen(speed) && speed.width > 0f) _placement.Reserve(Bounds(speed));
             GComponent choices = TeamPickView.Cover;
             for (int i = 0; choices != null && i < choices.numChildren; i++)
                 if (OnScreen(choices.GetChildAt(i))) _placement.Reserve(Bounds(choices.GetChildAt(i)));

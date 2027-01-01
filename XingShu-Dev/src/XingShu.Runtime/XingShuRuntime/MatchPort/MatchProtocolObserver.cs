@@ -820,6 +820,7 @@ namespace XingShuRuntime.MatchPort
             ObserveMonsterGate(model);
             OwnShops.Observe(model);
             try { AutoFrontRuntime.Observe(model); } catch { }
+            try { SpeedControls.Observe(model); } catch { }
 
             int round = ResolveCurrentRound(model.RoomRound);
             double now = ThinkingClock.RealSeconds();

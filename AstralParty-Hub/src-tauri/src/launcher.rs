@@ -1619,6 +1619,13 @@ pub async fn launcher_restore(
 
     match &res {
         Ok(state) => {
+            // 没有插件它什么都不做，但还原以后不该留下。拿不走也不算还原失败。
+            if let Err(e) = extension_center::game_root(&game).and_then(|root| {
+                if crate::system_clock::take_away(&root)? { crate::game_speed::leave_system(&root)?; }
+                Ok(())
+            }) {
+                tracing::warn!(code = %e.code, "The system component of the speed-up stays: {}", e.message);
+            }
             emit_component_progress(&app, &channel, "done", 1, 1, 100, restored_text(state));
             notify_module_panel_changed(&app);
         }

@@ -2048,6 +2048,9 @@ namespace XingShuRuntime.Utilities
             return s > 0.01f ? s : 1.0f;
         }
 
+        // Our own system component leaves the videos of CRI alone, see SpeedControls.VideosAlready.
+        private static float ReadCriClockScale() => XingShuNativeSpeedAdapter.OnlyTheGame ? 1f : ReadNativeClockScale();
+
         private void ApplyVideoPlaybackSettings()
         {
             _companionAudio.SetAudioParams(_muted, _volume, _speed);
@@ -2060,7 +2063,7 @@ namespace XingShuRuntime.Utilities
             float compensatedVideoSpeed = CustomLobbyBgPolicy.ComputeCompensatedPlaybackSpeed(
                 _speed, nativeScale, unityScale, _videoUsesUnscaledClock);
             float compensatedCriSpeed = CustomLobbyBgPolicy.ComputeCompensatedPlaybackSpeed(
-                _speed, nativeScale, unityScale, true);
+                _speed, ReadCriClockScale(), unityScale, true);
 
             if (_videoPlayer != null && !_pausedForAway)
             {
@@ -2216,7 +2219,7 @@ namespace XingShuRuntime.Utilities
 
             try
             {
-                float criSpeed = CustomLobbyBgPolicy.ComputeCompensatedPlaybackSpeed(_speed, ReadNativeClockScale(), Time.timeScale, true);
+                float criSpeed = CustomLobbyBgPolicy.ComputeCompensatedPlaybackSpeed(_speed, ReadCriClockScale(), Time.timeScale, true);
                 if (_pendingCriKind == LobbyBgMediaKind.CriUsm)
                 {
                     if (!InvokeCriSetFile(player, path))

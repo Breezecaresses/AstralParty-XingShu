@@ -45,8 +45,6 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
     private bool _ownsBlend;
     private PlayableDirector _lastBoostedDirector;
 
-    private static int _clockFrame = -1;
-    private static float _clockSpeed = 1f;
     private float _lastClock = 1f;
     private bool _wasInBattleScene;
     private bool _touched;
@@ -198,6 +196,8 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
 
     public static float ResolveRoleSpeed(float original)
     {
+        SpeedsPassHere = true;
+        original /= SpeedControls.ReplayShare;
         _nativeRoleSpeed = SkipAnimationPolicy.SanitizeSpeed(original);
         if (!HookAvailable(SkipItem.Speeds)) return original;
         try
@@ -209,6 +209,7 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
 
     public static float ResolveDiceSpeed(float original)
     {
+        original /= SpeedControls.ReplayShare;
         if (!HookAvailable(SkipItem.Speeds)) return original;
         try
         {
@@ -222,6 +223,7 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
 
     public static float ResolveEffectSpeed(float original)
     {
+        original /= SpeedControls.ReplayShare;
         if (!HookAvailable(SkipItem.Speeds)) return original;
         try
         {
@@ -232,13 +234,15 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
 
     public static float ResolvePerformSpeed(float original)
     {
+        original /= SpeedControls.ReplayShare;
         if (!HookAvailable(SkipItem.Speeds)) return original;
         try
         {
             bool entering = MonsterEntering();
             float resolved = SkipAnimationPolicy.ResolvePerformSpeed(original, in _config, in FrameContext(), entering);
             bool kept = entering && !_config.Skips(SkipPart.MonsterShow);
-            if (kept || resolved > original) Watch.NotePerformRead(entering, kept);
+            // The game divides its own waits by this speed. With the speed-up it may be the original one.
+            if (kept || resolved > original || FrameContext().Clock > 1f) Watch.NotePerformRead(entering, kept);
             return resolved;
         }
         catch (Exception ex) { Guards.Trip(SkipItem.Speeds, ex); return original; }
@@ -252,7 +256,7 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
 
     public static int ResolveDelayMs(int originalMs)
     {
-        if (originalMs <= SkipAnimationPolicy.MinSkipDelayMs || !HookAvailable(SkipItem.Waits)) return originalMs;
+        if (originalMs <= SkipAnimationPolicy.MinSkipDelayMs || !WaitsMatter()) return originalMs;
         try { return ShortenWait(originalMs, isSpan: false); }
         catch (Exception ex) { Guards.Trip(SkipItem.Waits, ex); return originalMs; }
     }
@@ -260,11 +264,11 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
     public static TimeSpan ResolveDelayTimeSpan(TimeSpan original)
     {
         int originalMs = SkipAnimationPolicy.ToMs(original);
-        if (originalMs <= SkipAnimationPolicy.MinSkipDelayMs || !HookAvailable(SkipItem.Waits)) return original;
+        if (originalMs <= SkipAnimationPolicy.MinSkipDelayMs || !WaitsMatter()) return original;
         try
         {
             int resolved = ShortenWait(originalMs, isSpan: true);
-            return resolved < originalMs ? TimeSpan.FromMilliseconds(resolved) : original;
+            return resolved != originalMs ? TimeSpan.FromMilliseconds(resolved) : original;
         }
         catch (Exception ex) { Guards.Trip(SkipItem.Waits, ex); return original; }
     }
@@ -272,9 +276,18 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
     private static int ShortenWait(int originalMs, bool isSpan)
     {
         SkipAnimationContext ctx = CaptureContext();
-        if (!SkipAnimationPolicy.IsActive(in _config, in ctx) && !SkipAnimationPolicy.IsOpening(in _config, in ctx)) return originalMs;
+        // A replay shortens this one by its own speed, which is part of the clock now.
+        float share = SpeedControls.ReplayShare;
+        if (share > 1f && originalMs == Math.Max(1, (int)(1000f / share))) originalMs = 1000;
+        if (!SkipAnimationPolicy.IsActive(in _config, in ctx) && !SkipAnimationPolicy.IsOpening(in _config, in ctx)
+            && !SkipAnimationPolicy.KeepsReadable(in ctx)) return originalMs;
         SkipWait wait = Watch.Classify(originalMs, isSpan, in ctx, SimpleSingletonProvider<UIManager>.inst);
         int resolved = SkipAnimationPolicy.ResolveDelayMs(originalMs, wait, in _config, in ctx);
+        if (SkipAnimationPolicy.LastsInRealTime(wait.Kind, in ctx))
+        {
+            if (SpeedStretch.Works) SpeedStretch.NoteWait(resolved, ctx.Clock);
+            else resolved = Math.Min(originalMs, resolved);
+        }
         Watch.NoteResolved(originalMs, resolved);
         if (resolved < originalMs) _shortenedDelays++;
         return resolved;
@@ -450,26 +463,23 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
     }
 
     /// <summary>The game's own "speed changed" signal: every effect and character reads its speed again.</summary>
-    private static void TellSpeedChanged()
+    internal static void TellSpeedChanged()
     {
         try { SimpleSingletonProvider<GameLogicManager>.inst?.replay?.Session?.Signal?.speedChanged?.Dispatch(); }
         catch (Exception ex) { Debug.LogWarning("[XingShu SkipAnimation] 通知变速时出错: " + ex.Message); }
     }
 
-    /// <summary>Either of the two ways to speed the game up; only one of them runs at a time.</summary>
-    internal static float ClockSpeed
-    {
-        get
-        {
-            // One of them has to look into a file, so once a frame is enough.
-            if (_clockFrame != Time.frameCount)
-            {
-                _clockFrame = Time.frameCount;
-                _clockSpeed = Math.Max(GameSpeedControllerGUI.EffectiveTimeScale, Features.XingShuSpeedEngineCoordinator.NativeEffectiveSpeed);
-            }
-            return _clockSpeed;
-        }
-    }
+    /// <summary>How fast the speed-up runs the whole game, whichever way it does that.</summary>
+    internal static float ClockSpeed => SpeedControls.Applied;
+
+    /// <summary>The game asks here for the speed of its characters. Not so in every version of its program.</summary>
+    internal static bool SpeedsPassHere { get; private set; }
+
+    /// <summary>What a video would be played at to skip it; 1 when it is not one of those.</summary>
+    internal static float VideoRate(object player) => Watch.VideoRate(player);
+
+    /// <summary>The speed the game itself gives its characters.</summary>
+    internal static float GameRoleSpeed => _nativeRoleSpeed;
 
     private void ApplyCameraBlend(in SkipAnimationContext ctx)
     {
@@ -625,6 +635,14 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
 
     private static bool HookAvailable(SkipItem item) => ModuleAvailableFast() && Guards.Ok(item);
 
+    /// <summary>Also with nothing to skip: a faster game must not take away what is there to be read.</summary>
+    private static bool WaitsMatter()
+    {
+        if (!Guards.Ok(SkipItem.Waits)) return false;
+        EnsureConfigLoaded();
+        return ModuleAvailableFast() || ClockSpeed > 1f;
+    }
+
     /// <summary>Speeds are asked for many times a frame; the match does not change within one.</summary>
     private static ref readonly SkipAnimationContext FrameContext()
     {
@@ -677,13 +695,14 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
     private static SkipAnimationContext CaptureContext()
     {
         bool moduleLoaded = LauncherModules.CanLoad(nameof(SkipAnimationRuntime));
-        if (!moduleLoaded) return default;
+        float clock = ClockSpeed;
+        if (!moduleLoaded && clock <= 1f) return default;
 
         SceneManager sm = SimpleSingletonProvider<SceneManager>.inst;
         bool inBattleScene = sm != null && sm.currentType != null && sm.currentType.Value == SceneType.Battle;
         if (!inBattleScene)
         {
-            return new SkipAnimationContext { ModuleLoaded = true, InBattleScene = false };
+            return new SkipAnimationContext { ModuleLoaded = moduleLoaded, InBattleScene = false };
         }
 
         GameLogicManager logic = SimpleSingletonProvider<GameLogicManager>.inst;
@@ -738,7 +757,7 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
 
         return new SkipAnimationContext
         {
-            ModuleLoaded = true,
+            ModuleLoaded = moduleLoaded,
             InBattleScene = true,
             BattleClientReady = ready,
             LoadingShowing = loading,
@@ -749,7 +768,8 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
             OpeningShow = !ready && battle != null && battle.battleInfo != null,
             SettlementShowing = ui != null && ui.currentPanel is BattleSettlementPanel,
             Guided = room != null && (room.MapType == 2 || room.MapType == 10),
-            ClockSpeed = _config.Enabled ? ClockSpeed : 1f,
+            ClockSpeed = clock,
+            SystemSpeed = SpeedControls.VideosAlready,
         };
     }
 }
