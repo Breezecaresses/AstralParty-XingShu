@@ -26,6 +26,7 @@ internal static class StatsBoardTests
         Clicks();
         Fades();
         Column();
+        ReportButton();
         Report();
         Console.WriteLine("PASS: " + _checks + " statistics board checks");
     }
@@ -301,6 +302,47 @@ internal static class StatsBoardTests
         Check(one.Same(two), "The same places in another list");
         two.CardTop[1]++;
         Check(!one.Same(two), "One card has moved");
+    }
+
+    // The buttons of the game in the upper corner, at the end of a match: with a mouse and on a phone.
+    private static void ReportButton()
+    {
+        PanelBox none = StatsReportButton.Place(1920f, default);
+        Check(none.Right < 1920f && none.Y > 0f && none.Y < 40f, "Without the buttons of the game it is in the corner");
+        foreach (float right in new[] { 1440f, 1920f, 2400f })
+            foreach (PanelBox column in new[] { new PanelBox(right - 78.6f, 29f, 80.6f, 255f), new PanelBox(right - 114f, 10f, 124f, 395f), new PanelBox(right - 114f, 10f, 124f, 275f) })
+            {
+                PanelBox at = StatsReportButton.Place(right, column);
+                Check(!at.Meets(column), "It is clear of the buttons of the game");
+                Check(at.Y > column.Bottom && at.Right <= right && at.Right > right - 30f && at.Bottom < 540f, "Right below them, at the edge");
+                Check(at.W == none.W && at.H == none.H, "It keeps its size");
+            }
+        // Where the ball is until somebody moves it, on a phone and in a small window, and what has been put there.
+        var taken = new List<PanelBox>();
+        foreach (float right in new[] { 1920f, 2400f })
+            foreach (float end in new[] { 199f, 283f, 285f, 405f })
+                foreach (PanelBox other in new[] { new PanelBox(right - 147f, 315f, 126f, 126f), new PanelBox(right - 147f, 274f, 126f, 126f), new PanelBox(right - 196f, 407f, 158f, 158f), new PanelBox(right - 140f, 223f, 94f, 94f), new PanelBox(right - 430f, 180f, 430f, 560f), new PanelBox(right - 300f, 250f, 280f, 60f) })
+                {
+                    var column = new PanelBox(right - 114f, 10f, 124f, end - 10f);
+                    PanelBox home = StatsReportButton.Place(right, column);
+                    var aside = new StepAside();
+                    taken.Clear();
+                    taken.Add(column);
+                    taken.Add(other);
+                    StatsReportButton.MakeRoom(aside, home, taken, right, 1f);
+                    var at = new PanelBox(home.X + aside.X, home.Y + aside.Y, home.W, home.H);
+                    Check(!at.Meets(other) && !at.Meets(column) && at.X >= right * .5f && at.Right <= right && at.Bottom <= 800f, "Clear of the ball and of a window, in the screen");
+                    Check(other.W > 200f || at.X == home.X, "It stays beside the players");
+                    Check(home.Meets(other) || aside.X == 0f && aside.Y == 0f, "It only moves if it has to");
+                    taken.RemoveAt(1);
+                    StatsReportButton.MakeRoom(aside, home, taken, right, 2f);
+                    StatsReportButton.MakeRoom(aside, home, taken, right, 4f);
+                    Check(aside.ToX == 0f && aside.ToY == 0f, "It goes back when that is gone");
+                }
+        var button = new StatsReportButton(Ruler);
+        button.Lay(Scene(Usual(), true), Unit);
+        PanelBox area = button.Areas.Single().Box;
+        Check(area.H * Unit >= 52f && area.Y * Unit > -14f, "A finger finds it, and nothing of the column");
     }
 
     private static void Report()

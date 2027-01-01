@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Threading;
@@ -8,6 +9,7 @@ using Tools;
 using UI;
 using UnityEngine;
 using XingShu.Runtime;
+using XingShuRuntime.Engine;
 using XingShuRuntime.MatchPort;
 
 namespace XingShuRuntime.Utilities;
@@ -19,18 +21,24 @@ internal sealed class StatsReportView : StatsTouch
     // Above the end of a match, below the tips.
     private const int ButtonOrder = 330, SheetOrder = 340;
     private const int ResultPage = 2, Outside = 1;
+    private const string SpeedStrip = "XINGSHU_SpeedPad";
     private const float Edge = 24f, Dim = .68f, FadeSeconds = .14f, SavedSeconds = 2.5f;
 
     private readonly StatsReportButton _button = new StatsReportButton(StatsRuler.Measure);
     private readonly StatsReport _report = new StatsReport(StatsRuler.Measure);
+    private readonly List<PanelBox> _over = new List<PanelBox>(), _taken = new List<PanelBox>();
+    private readonly List<PlateBox> _windows = new List<PlateBox>();
+    private readonly StepAside _aside = new StepAside();
     private GComponent _corner, _table;
+    // Where the button belongs, and where it is or is about to be.
+    private PanelBox _home, _place;
     private GGraph _dim, _behind;
     private StatsPainter _buttonPainter, _sheetPainter;
     private StatsBoardData _data;
     private StatsScene _buttonLaid, _sheetLaid;
     private string _note, _written, _failed;
     private float _pixel, _unit = 1f, _shown, _savedUntil;
-    private bool _open, _figures, _nameless, _saving, _laidOut;
+    private bool _open, _figures, _nameless, _saving, _laidOut, _covered;
 
     // The sheet lies over everything of the game.
     internal bool Open => _open;
@@ -53,7 +61,8 @@ internal sealed class StatsReportView : StatsTouch
             _laidOut = false;
         }
         bool there = !SettlementScreenshot.Capturing;
-        Point(there);
+        Locate();
+        Point(there && (_open || !_covered));
         Lay();
         // One after the other: there is only one drawing in a frame.
         _buttonPainter.AskAgain();
@@ -73,6 +82,7 @@ internal sealed class StatsReportView : StatsTouch
         if (_corner == null) return;
         _open = false;
         _shown = 0f;
+        _aside.Leave();
         Point(false);
         PanelParts.Show(_corner, false);
         PanelParts.Show(_table, false);
@@ -136,13 +146,48 @@ internal sealed class StatsReportView : StatsTouch
         _laidOut = true;
     }
 
-    private void Arrange(bool there)
+    private void Locate()
     {
         GRoot root = GRoot.inst;
         // Clear of a notch, like the windows of the game.
         float right = Mathf.Min(root.width, (root.width + Mathf.Ceil(Screen.safeArea.width / GRoot.contentScaleFactor)) * .5f);
-        _corner.SetXY(PanelGrid.Snap(right - Edge, _pixel), PanelGrid.Snap(Edge, _pixel));
-        PanelParts.Show(_corner, there && _buttonPainter.Ready);
+        RightEdge.Buttons(out PanelBox column);
+        _home = StatsReportButton.Place(right, column);
+        MakeRoom(column);
+        // What the players choose something to say from opens over it, and so does what they have said.
+        _over.Clear();
+        RightEdge.Lists(_over);
+        RightEdge.Messages(_over);
+        _covered = false;
+        foreach (PanelBox box in _over) _covered |= box.Meets(_place);
+    }
+
+    // The ball and the windows of ours that stand on their own lie over it and take the pointer. They stay for
+    // as long as somebody wants them, so the button has to go somewhere else.
+    private void MakeRoom(PanelBox column)
+    {
+        GRoot root = GRoot.inst;
+        _taken.Clear();
+        if (column.W > 0f) _taken.Add(column);
+        Rect ball = AssistBallGUI.BallShare;
+        if (ball.width > 0f) _taken.Add(new PanelBox(ball.x * root.width, ball.y * root.height, ball.width * root.width, ball.height * root.height));
+        _windows.Clear();
+        XingShuOverlayInput.AddOpenWindows(_windows, 0f);
+        float unit = 1f / GRoot.contentScaleFactor;
+        foreach (PlateBox box in _windows) _taken.Add(new PanelBox(box.X * unit, box.Y * unit, box.W * unit, box.H * unit));
+        // Without a size it is gone in a moment.
+        GObject speed = root.GetChild(SpeedStrip);
+        if (speed != null && speed.visible && speed.width > 0f) _taken.Add(new PanelBox(speed.x, speed.y, speed.width, speed.height));
+        StatsReportButton.MakeRoom(_aside, _home, _taken, root.width, Time.unscaledTime);
+        _aside.Move(Time.unscaledDeltaTime);
+        _place = new PanelBox(_home.X + _aside.ToX, _home.Y + _aside.ToY, _home.W, _home.H);
+    }
+
+    private void Arrange(bool there)
+    {
+        GRoot root = GRoot.inst;
+        _corner.SetXY(PanelGrid.Snap(_home.Right + _aside.X, _pixel), PanelGrid.Snap(_home.Y + _aside.Y, _pixel));
+        PanelParts.Show(_corner, there && _buttonPainter.Ready && !_covered);
 
         // The dark comes at once. The sheet has to wait if somebody is faster than the drawing.
         PanelParts.Show(_table, there);

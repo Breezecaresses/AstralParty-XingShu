@@ -32,6 +32,25 @@ class MonsterBadgeContracts(unittest.TestCase):
         self.assertIn("Arrange();", BADGE[start:BADGE.index("Hover();", start)])
         self.assertNotIn("if (!covered) Arrange()", BADGE)
 
+    def test_nothing_of_the_board_stays_on_the_pages_after_a_match(self):
+        covered = BADGE.split("internal static bool BadgesCovered()", 1)[1].split("return false;", 1)[0]
+        self.assertIn("if (StatsBoardSource.Over) return true;", covered)
+        over = read("Utilities/StatsBoardSource.cs").split("internal static bool Over", 1)[1].split("// The match in a few words", 1)[0]
+        for panel in ("BattleSettlementPanel", "SinglePlayerSettlementPanel"):
+            self.assertIn("panel is " + panel, over)
+        self.assertEqual(over.count(".IsOpen()"), 2)
+
+    def test_the_report_button_goes_by_the_buttons_of_the_game(self):
+        report = read("Utilities/StatsReportView.cs")
+        self.assertIn("RightEdge.Buttons(out PanelBox column);", report)
+        self.assertIn("_home = StatsReportButton.Place(right, column);", report)
+        room = report.split("private void MakeRoom(", 1)[1].split("private void Arrange(", 1)[0]
+        for part in ("AssistBallGUI.BallShare", "XingShuOverlayInput.AddOpenWindows(_windows, 0f);", "root.GetChild(SpeedStrip)", "StatsReportButton.MakeRoom(_aside, _home, _taken,"):
+            self.assertIn(part, room)
+        for part in ("RightEdge.Lists(_over);", "RightEdge.Messages(_over);", "Point(there && (_open || !_covered));"):
+            self.assertIn(part, report)
+        self.assertLess(report.index("        Locate();"), report.index("Point(there && "))
+
     def test_counter_and_reward_are_separate_native_images(self):
         self.assertIn('CounterUrl = "ui://xuaw6o8jbfwlq2s"', VIEW)
         self.assertIn('CoinUrl = "ui://xuaw6o8jmmmw3x"', VIEW)

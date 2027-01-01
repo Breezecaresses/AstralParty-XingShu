@@ -140,6 +140,17 @@ internal static class StatsBoardSource
         }
     }
 
+    // The match is over, and the pages after it lie on the board, from the first picture of them on.
+    internal static bool Over
+    {
+        get
+        {
+            if (!SimpleSingletonProvider<UIManager>.hasInstance) return false;
+            IBasePanel panel = SimpleSingletonProvider<UIManager>.inst.currentPanel;
+            return panel is BattleSettlementPanel pages && pages.IsOpen() || panel is SinglePlayerSettlementPanel alone && alone.IsOpen();
+        }
+    }
+
     // The match in a few words, below the title of the report.
     // finished: in seconds, as the server has it. A replay is watched long after that.
     internal static string Note(long finished)

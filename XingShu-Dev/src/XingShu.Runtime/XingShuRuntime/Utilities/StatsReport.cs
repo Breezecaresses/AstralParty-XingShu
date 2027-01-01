@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 
 namespace XingShuRuntime.Utilities;
@@ -167,6 +168,32 @@ internal sealed class StatsReport : StatsBoardLook
 internal sealed class StatsReportButton : StatsBoardLook
 {
     private const float Wide = 158f, Tall = 50f;
+    // Of the screen, and of the buttons of the game.
+    private const float Edge = 24f, Side = 6f, Apart = 14f;
+
+    // right: where the game ends. column: the buttons it has in that corner, without a size if there are none.
+    internal static PanelBox Place(float right, PanelBox column)
+    {
+        bool below = column.W > 0f && column.H > 0f;
+        float end = below ? Math.Min(right, column.Right) - Side : right - Edge;
+        return new PanelBox(end - Wide * Unit, below ? column.Bottom + Apart : Edge, Wide * Unit, Tall * Unit);
+    }
+
+    // Below what is in the way there is nothing but the background. To the left are the players, so it only goes
+    // there if it does not fit below.
+    internal static void MakeRoom(StepAside aside, PanelBox home, IReadOnlyList<PanelBox> taken, float width, float now)
+    {
+        bool first = !aside.There;
+        aside.Choose(home, taken, home.X, width, false, now);
+        var at = new PanelBox(home.X + aside.ToX, home.Y + aside.ToY, home.W, home.H);
+        for (int i = 0; i < taken.Count; i++)
+        {
+            if (!at.Meets(taken[i])) continue;
+            if (first) aside.Leave();
+            aside.Choose(home, taken, width * .5f, width, false, now);
+            return;
+        }
+    }
 
     internal StatsReportButton(Ruler ruler) : base(ruler)
     {

@@ -12,7 +12,7 @@ $null = New-Item -ItemType Directory -Force -Path $taskOutput
 # which fills the fields, is not part of it). None of them needs the game.
 $taskHead = 'Utilities/PlayerHeadLayout', 'Utilities/PlayerHeadShape', 'Engine/MonsterBadgeModel'
 $taskTests = [ordered]@{
-    'InGameHud/StatsBoardTests' = 'Utilities/StatsBoardData', 'Utilities/StatsBoardSheet', 'Utilities/StatsBoardLook', 'Utilities/StatsReport', 'Utilities/SideColumnLayout', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
+    'InGameHud/StatsBoardTests' = 'Utilities/StepAside', 'Utilities/StatsBoardData', 'Utilities/StatsBoardSheet', 'Utilities/StatsBoardLook', 'Utilities/StatsReport', 'Utilities/SideColumnLayout', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
     'InGameHud/TeamPickTests' = 'Utilities/StepAside', 'Utilities/TeamPickLook', 'Utilities/TeamPickSettings', 'Utilities/StatsBoardData', 'Utilities/StatsBoardSheet', 'Utilities/StatsBoardLook', 'Utilities/SideColumnLayout', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
     'InGameHud/MissionPanelTests' = 'Utilities/MissionPanelRules', 'Utilities/MissionPanelLook', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
     'InGameHud/BonnieStagesTests' = 'Utilities/BonnieTrail', 'Utilities/BonnieLook', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
