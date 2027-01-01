@@ -298,11 +298,10 @@ internal sealed partial class AssistBallGUI
 
 	private BallAlbum Album => _album ??= new BallAlbum(XingShuConfigService.GetString(XingShuConfigKeys.AssistGreetingSeen, ""));
 
-	// The small things begin whenever they like, the others on the day they are for.
 	private void SeenOnce(BallShow show)
 	{
 		_noted = show;
-		if (!Album.Note(show, show.Small ? DayNumber(DateTime.Now) : _showDay)) return;
+		if (!Album.Note(show, BallMoment.Of(DateTime.Now))) return;
 		XingShuConfigService.SetString(XingShuConfigKeys.AssistGreetingSeen, Album.ToString());
 		XingShuConfigService.Save();
 	}

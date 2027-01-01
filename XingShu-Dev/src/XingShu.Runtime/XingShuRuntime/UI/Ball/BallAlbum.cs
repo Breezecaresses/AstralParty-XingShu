@@ -5,12 +5,12 @@ using System.Text;
 
 namespace XingShuRuntime.UI.Ball;
 
-/// <summary>Which of the shows the player has seen, and on which day (20270101) for the first time.</summary>
+/// <summary>Which of the shows the player has seen, and when for the first time, as BallMoment has it.</summary>
 internal sealed class BallAlbum
 {
     private const int Most = 200;
 
-    private readonly Dictionary<string, int> _days = new Dictionary<string, int>(StringComparer.Ordinal);
+    private readonly Dictionary<string, long> _first = new Dictionary<string, long>(StringComparer.Ordinal);
 
     /// <summary>text: what ToString gave. What cannot be read is left out.</summary>
     internal BallAlbum(string text)
@@ -18,35 +18,36 @@ internal sealed class BallAlbum
         foreach (string one in (text ?? "").Split(';'))
         {
             int cut = one.IndexOf('=');
-            if (cut <= 0 || cut > 40 || _days.Count >= Most) continue;
-            if (int.TryParse(one.Substring(cut + 1), NumberStyles.None, CultureInfo.InvariantCulture, out int day) && day >= 20260101 && day <= 99991231) _days[one.Substring(0, cut)] = day;
+            if (cut <= 0 || cut > 40 || _first.Count >= Most) continue;
+            long when = BallMoment.Read(one.Substring(cut + 1));
+            if (when != 0) _first[one.Substring(0, cut)] = when;
         }
     }
 
-    /// <summary>The first day, or 0.</summary>
-    internal int First(string id) => id != null && _days.TryGetValue(id, out int day) ? day : 0;
+    /// <summary>The first time, or 0.</summary>
+    internal long First(string id) => id != null && _first.TryGetValue(id, out long when) ? when : 0;
 
     /// <summary>It was seen. True if that is new. A rare one begins like the ordinary one, so that was seen as well.</summary>
-    internal bool Note(BallShow show, int day)
+    internal bool Note(BallShow show, long when)
     {
         string id = IdOf(show), plain = PlainOf(id);
-        return Add(id, day) | Add(plain, day);
+        return Add(id, when) | Add(plain, when);
     }
 
-    private bool Add(string id, int day)
+    private bool Add(string id, long when)
     {
-        if (id == null || _days.ContainsKey(id)) return false;
-        _days[id] = day;
+        if (id == null || _first.ContainsKey(id)) return false;
+        _first[id] = when;
         return true;
     }
 
     public override string ToString()
     {
         var text = new StringBuilder();
-        var names = new List<string>(_days.Keys);
+        var names = new List<string>(_first.Keys);
         names.Sort(StringComparer.Ordinal);
         foreach (string id in names)
-            text.Append(text.Length == 0 ? "" : ";").Append(id).Append('=').Append(_days[id].ToString(CultureInfo.InvariantCulture));
+            text.Append(text.Length == 0 ? "" : ";").Append(id).Append('=').Append(BallMoment.Text(_first[id]));
         return text.ToString();
     }
 

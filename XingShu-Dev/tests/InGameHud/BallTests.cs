@@ -564,14 +564,18 @@ internal static class BallTests
         Check(!eyes.Began(), "nor as the same one");
         Check(BallShow.Fade(0) == 1f && BallShow.Fade(BallShow.FadeTime / 2) == .5f && BallShow.Fade(BallShow.FadeTime) == 0f && BallShow.Fade(-1) == 0f, "it fades away");
 
-        // What was seen is kept with its first day, a rare one together with the one it comes from.
+        // What was seen is kept with the time it was first seen, a rare one together with the one it comes from.
         var album = new BallAlbum(null);
         Check(album.ToString() == "" && album.First("phoenix") == 0, "nothing was seen yet");
-        Check(album.Note(phoenix, 20270101) && album.First("phoenix") == 20270101 && album.First("sparkler") == 20270101, "both");
-        Check(!album.Note(sparkler, 20270102) && album.First("sparkler") == 20270101, "the first day stays");
-        Check(album.Note(new BallBirthday(0, 127), 20270101) && album.First("birthday-127") == 20270101 && album.First("birthday-118") == 0, "each birthday by itself");
-        Check(new BallAlbum(album.ToString()).ToString() == album.ToString() && album.ToString() == "birthday-127=20270101;phoenix=20270101;sparkler=20270101", "read again");
-        Check(new BallAlbum(";=;a;b=;c=x;d=5;e=-20270101;f=20270101;=20270101").ToString() == "f=20270101", "only what makes sense");
+        Check(album.Note(phoenix, 202701012115) && album.First("phoenix") == 202701012115 && album.First("sparkler") == 202701012115, "both");
+        Check(!album.Note(sparkler, 202701020000) && album.First("sparkler") == 202701012115, "the first time stays");
+        Check(album.Note(new BallBirthday(0, 127), 202701010005) && album.First("birthday-127") == 202701010005 && album.First("birthday-118") == 0, "each birthday by itself");
+        Check(new BallAlbum(album.ToString()).ToString() == album.ToString() && album.ToString() == "birthday-127=202701010005;phoenix=202701012115;sparkler=202701012115", "read again");
+        Check(BallMoment.Of(new DateTime(2027, 1, 1, 21, 5, 59)) == 202701012105, "to the minute");
+        var older = new BallAlbum("dud=20270101;lion=202701012359");
+        Check(older.First("dud") > older.First("lion") && older.First("dud") < 202701020000, "only the day is known");
+        Check(older.ToString() == "dud=20270101;lion=202701012359", "and no time is made up for it");
+        Check(new BallAlbum(";=;a;b=;c=x;d=5;e=-20270101;g=202701011;h=9999123124001;f=20270101;=20270101").ToString() == "f=20270101", "only what makes sense");
         for (int kind = 0; kind < BallTreat.Kinds; kind++)
             Check(BallAlbum.IdOf(BallTreat.Get(0, kind, 0)) == BallAlbum.Treats[kind] && BallAlbum.IdOf(BallTreat.GetRare(0, kind)) == BallAlbum.Rares[kind] && BallAlbum.PlainOf(BallAlbum.Rares[kind]) == BallAlbum.Treats[kind], "the names of " + kind);
         Check(BallAlbum.PlainOf("sparkler") == null && BallAlbum.IdOf(null) == null, "no others");
