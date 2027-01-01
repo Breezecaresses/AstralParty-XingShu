@@ -47,9 +47,13 @@ internal struct BadgeValues
     // How much of the ring is still ahead, which is all of it after a cast in this round.
     internal int Remaining, Rounds;
     internal bool Odds, Coins, Counter;
+    // As the how manieth it acts, or 0, and whether it does so now or has done so.
+    internal int Turn;
+    internal bool Acts, Acted;
 
     internal static BadgeValues Of(MonsterBadgeModel model)
     {
+        if (model.Turn > 0) return new BadgeValues { Head = !string.IsNullOrEmpty(model.Avatar), Turn = model.Turn, Acts = model.Acts, Acted = model.Acted };
         var values = new BadgeValues { Odds = !string.IsNullOrEmpty(model.Knockback), Coins = model.Coins.HasValue, Counter = model.Counter };
         values.Head = !string.IsNullOrEmpty(model.Avatar);
         // The game writes 0 for one it has not counted.
@@ -80,17 +84,20 @@ internal struct BadgeValues
         return values;
     }
 
-    internal bool Any => Head || Dial != StripDial.None || Odds || Coins || Counter;
+    internal bool Any => Head || Dial != StripDial.None || Odds || Coins || Counter || Turn > 0;
 
     internal bool Same(BadgeValues other) => Head == other.Head && Number == other.Number &&
         Dial == other.Dial && Remaining == other.Remaining && Rounds == other.Rounds &&
-        Odds == other.Odds && Coins == other.Coins && Counter == other.Counter;
+        Odds == other.Odds && Coins == other.Coins && Counter == other.Counter &&
+        Turn == other.Turn && Acts == other.Acts && Acted == other.Acted;
 }
 
 // The widths of its texts.
 internal struct BadgeWidths
 {
     internal float Number, Unit, Word, Whole, Tail, Coins;
+    // Of the turn: before the number, the number, and after it.
+    internal float Before, Turn, After;
 }
 
 // The strip over the name. It begins with whose it is: where several plates are on top of each
@@ -110,6 +117,12 @@ internal sealed class BadgeStrip
     // The triangle, and how much of it is over the middle of the strip.
     internal const float CounterWide = 38f, CounterTall = 33f, CounterRise = 19f;
 
+    // The turn is on a slanted piece of yellow paper, right behind the head. Pink is the one that acts.
+    internal const int TurnSize = 34, TurnWordSize = 19;
+    internal const float TurnSlant = 7f, TurnEdge = 5f, TurnLine = 3f;
+    private const float TurnHalf = 16f, TurnPad = 7f, TurnNear = 2f;
+    internal const int Waits = 0xFFC83D, WaitsDots = 0xE8A21C, Acts = 0xD81F68, ActsDots = 0x9F114B, Acted = 0xC9C4D6, ActedDots = 0xACA5BF;
+
     // The rounds in the stopwatch.
     internal static int DialSize(int length) => length > 1 ? 15 : 19;
 
@@ -122,14 +135,16 @@ internal sealed class BadgeStrip
         return count * pixel < BadgePaper.Cells(pixel) + .001f && next * BadgePaper.FaceCells <= HeadFar ? next : count * pixel;
     }
 
-    internal bool HasHead, HasDial, HasPlate, HasOdds, HasCoins, HasCounter;
-    internal float Middle, IndexX, UnitX, DialX, WordX, WholeX, TailX, CoinsX, CounterX;
-    internal PanelBox Head, Plate, Coin, CounterIcon, Bounds;
+    internal bool HasHead, HasDial, HasPlate, HasOdds, HasCoins, HasCounter, HasTurn;
+    internal float Middle, IndexX, UnitX, DialX, WordX, WholeX, TailX, CoinsX, CounterX, BeforeX, TurnX, AfterX;
+    // Turn: from its lower left corner to the upper right one.
+    internal PanelBox Turn, Head, Plate, Coin, CounterIcon, Bounds;
     // What the pointer can rest on.
-    internal PanelBox HeadCell, DialCell, OddsCell, CoinsCell, CounterCell;
+    internal PanelBox HeadCell, DialCell, OddsCell, CoinsCell, CounterCell, TurnCell;
 
     internal void Place(BadgeValues values, BadgeWidths widths, float pixel)
     {
+        HasTurn = values.Turn > 0;
         HasHead = values.Head;
         HasDial = values.Dial != StripDial.None;
         HasOdds = values.Odds;
@@ -153,6 +168,12 @@ internal sealed class BadgeStrip
             }
             end = left;
             dial = left + 6f + DialR;
+        }
+        Turn = TurnCell = default;
+        if (HasTurn)
+        {
+            PlaceTurn(widths, pixel);
+            return;
         }
         DialX = dial;
         float from = HasHead ? Head.MiddleX : HasDial ? dial : left, x = HasDial ? dial + DialR + 6f : left + 12f;
@@ -197,6 +218,21 @@ internal sealed class BadgeStrip
         // As far as the round corners of the triangle go.
         PanelBox triangle = HasCounter ? new PanelBox(CounterX + 1.5f - rim, Middle - CounterRise - .5f, CounterWide - 3f + 2f * rim, CounterTall + 1.5f + rim) : default;
         Bounds = BadgePlate.Union(BadgePlate.Union(HasPlate ? Plate.Grow(rim) : default, BadgePlate.Union(HeadCell, DialCell)), BadgePlate.Union(CounterCell, triangle));
+    }
+
+    private void PlaceTurn(BadgeWidths widths, float pixel)
+    {
+        const float rim = Edge + Line;
+        float x = PanelGrid.Snap(HasHead ? Head.Right + TurnEdge + TurnNear : Left, pixel);
+        BeforeX = x + TurnPad;
+        TurnX = BeforeX + widths.Before + 3f;
+        AfterX = TurnX + widths.Turn + 3f;
+        Turn = new PanelBox(x, Axis - TurnHalf, AfterX + widths.After + TurnPad - x, 2f * TurnHalf).Snap(pixel);
+        Middle = Turn.MiddleY;
+        Plate = Coin = CounterIcon = DialCell = OddsCell = CoinsCell = CounterCell = default;
+        HeadCell = HasHead ? Head.Grow(rim) : default;
+        TurnCell = Turn.Grow(TurnEdge);
+        Bounds = BadgePlate.Union(HeadCell, TurnCell);
     }
 
     internal float Baseline(float size) => Middle + size * .379f;
@@ -451,6 +487,11 @@ internal static class BadgeDraw
     // it. What lies below something else would shine through then, so it is left out.
     internal static void Strip(PanelMesh mesh, BadgeStrip at, BadgeValues values, bool faded)
     {
+        if (at.HasTurn)
+        {
+            Turn(mesh, at.Turn, values, faded);
+            return;
+        }
         if (!faded)
         {
             Silhouette(mesh, at, BadgeStrip.Edge + BadgeStrip.Line, PanelInk.Contour);
@@ -465,6 +506,19 @@ internal static class BadgeDraw
         if (!at.HasCounter) return;
         Triangle(mesh, at, 0f, PanelInk.Ink);
         Triangle(mesh, at, -2.6f, PanelInk.Lit);
+    }
+
+    private static void Turn(PanelMesh mesh, PanelBox at, BadgeValues values, bool faded)
+    {
+        const float slant = BadgeStrip.TurnSlant;
+        float[] corners = { at.X + slant, at.Y, at.Right, at.Y, at.Right - slant, at.Bottom, at.X, at.Bottom };
+        if (!faded)
+        {
+            mesh.Rounded(corners, BadgeStrip.TurnEdge, PanelInk.Edge);
+            mesh.Rounded(corners, BadgeStrip.TurnLine, PanelInk.Ink);
+        }
+        for (int i = faded ? 2 : 1; i > 0; i--) mesh.Rounded(corners, 0f, values.Acts ? BadgeStrip.Acts : values.Acted ? BadgeStrip.Acted : BadgeStrip.Waits);
+        Dots(mesh, at.X, at.Right - slant, at.Y, at.Bottom, slant, 2, values.Acts ? BadgeStrip.ActsDots : values.Acted ? BadgeStrip.ActedDots : BadgeStrip.WaitsDots);
     }
 
     private static void Silhouette(PanelMesh mesh, BadgeStrip at, float grow, int color)

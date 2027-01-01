@@ -147,6 +147,9 @@ internal struct MonsterBadgeModel
     internal MonsterWalk Walk;
     // How sure that is, in words, for whoever rests the pointer on it.
     internal string Outlook;
+    // As the how manieth of all monsters it acts, while somebody wants to see that, or 0. Nothing else is on the plate then.
+    internal int Turn;
+    internal bool Acts, Acted;
 
     internal bool HasRoute => Hint.Visible || !string.IsNullOrEmpty(Route);
     internal bool HasStatus => SkillBlocked || Remaining.HasValue || Counter || Coins.HasValue || !string.IsNullOrEmpty(Knockback);

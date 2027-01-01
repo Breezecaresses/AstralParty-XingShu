@@ -173,6 +173,8 @@ public sealed class XingShuOverlayInput : MonoBehaviour
 					{
 						// This one lies over the whole screen, and says by itself where it is.
 						if (item.rootContainer.hitArea is StatsTouch touch && !touch.Covers(vector)) continue;
+						// What is between the monsters of this one leaves the board its clicks.
+						if (item.rootContainer.hitArea is OrderQueueView queue && !queue.Covers(vector)) continue;
 						return true;
 					}
 				}

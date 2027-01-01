@@ -27,6 +27,7 @@ internal sealed class StatsBoardView : StatsTouch
     private readonly StatsPainter[] _painters = new StatsPainter[2];
     private readonly List<PanelBox> _messages = new List<PanelBox>();
     private readonly StepAside _room = new StepAside();
+    private const float Idle = .5f;
     private GComponent _layer, _cover;
     private GGraph _frame;
     private StatsBoardLook _look;
@@ -40,16 +41,19 @@ internal sealed class StatsBoardView : StatsTouch
     private Vector2 _origin, _shift, _away, _grabbed;
     private float _unit = 1f, _pixel, _opening, _frameWidth, _frameHeight, _nextLook;
     private int _mask = -1, _chosen = -1;
-    private bool _open, _shownOpen, _held, _wasMyTurn, _wasBlocked, _laidOut, _aside;
+    private bool _open, _shownOpen, _held, _wasMyTurn, _wasBlocked, _laidOut, _aside, _idle;
     private StatsFade _fade;
 
     internal bool Open => _open || _held;
 
     internal bool InSight => _layer != null && !_layer.isDisposed && _layer.visible;
 
-    protected override bool Movable => !StatsBoardSettings.Locked;
+    protected override bool Movable => !StatsBoardSettings.Locked && !_idle;
 
-    // In every frame in which the board of the game can be seen.
+    // The button stays with those of the game, also when a fight or a window lies over the board.
+    internal bool Stays => _look != null && _look.OnScreen && _style == StatsBoardSettings.Style && StatsBoardSettings.AtHome && SideColumn.Stays;
+
+    // In every frame in which the board of the game can be seen, or the button stays.
     internal void Tick(StatsBoardData data, int mask)
     {
         Build();
@@ -69,13 +73,26 @@ internal sealed class StatsBoardView : StatsTouch
         // A window of the game counts as well while our own settings lie over both.
         bool blocked = settings ? _wasBlocked : PlayerPanelRows.Covered;
         See(settings, blocked);
-        Point(!blocked && !PlayerPanelRows.Choosing && !_aside);
+        bool above = Stays && !Open && !_shownOpen;
+        Raise(!_look.OnScreen ? LowOrder : above ? SideColumn.NextOrder : ColumnOrder);
+        bool taken = above && SideColumn.TryPlace(SideColumn.FirstFree, out PanelBox place) && SideColumn.Pressed(SideColumn.FirstFree, place);
+        // The ribbons belong on the player panel, which cannot be seen now. The button says so, and a click on it is not
+        // for the window behind it.
+        _idle = above && (blocked || PlayerPanelRows.Choosing);
+        Point((_idle || !blocked && !PlayerPanelRows.Choosing) && !_aside && !taken);
         Lay();
         Paint();
         Arrange();
         Fade(back);
-        PanelParts.Show(_layer, true);
+        PanelParts.Show(_layer, !taken);
         PanelParts.Show(_cover, _cover.width > 0f);
+    }
+
+    private void Raise(int order)
+    {
+        if (_layer.sortingOrder == order) return;
+        _layer.sortingOrder = _cover.sortingOrder = order;
+        Order(order);
     }
 
     internal void Hide()
@@ -102,7 +119,7 @@ internal sealed class StatsBoardView : StatsTouch
         _data = null;
         _move.Leave();
         _room.Leave();
-        _open = _held = _wasMyTurn = _wasBlocked = _aside = false;
+        _open = _held = _wasMyTurn = _wasBlocked = _aside = _idle = false;
         _opening = 0f;
         _laid = default;
     }
@@ -143,9 +160,7 @@ internal sealed class StatsBoardView : StatsTouch
         _frame = new GGraph { touchable = false, visible = false };
         _layer.AddChild(_frame);
         _frameWidth = 0f;
-        int order = _look.OnScreen ? ColumnOrder : LowOrder;
-        _layer.sortingOrder = _cover.sortingOrder = order;
-        Order(order);
+        Raise(_look.OnScreen ? ColumnOrder : LowOrder);
         _move.Leave();
         _open = _held = _shownOpen = _laidOut = false;
         _opening = 0f;
@@ -349,7 +364,7 @@ internal sealed class StatsBoardView : StatsTouch
         _aside = !Open && !Dragging && !XingShuUICenter.SettingUp && StatsBoardSource.CluesOpen(out PanelBox clues)
             && clues.Grow(-ClueEdge).Meets(new PanelBox(_cover.x, _cover.y, _cover.width, _cover.height));
         _fade.Step(_aside, Time.unscaledDeltaTime, back);
-        float alpha = StatsBoardSettings.Alpha * _fade.Share;
+        float alpha = StatsBoardSettings.Alpha * _fade.Share * (_idle ? Idle : 1f);
         if (_layer.alpha != alpha) _layer.alpha = alpha;
     }
 
@@ -383,6 +398,7 @@ internal sealed class StatsBoardView : StatsTouch
 
     protected override void Click(StatsArea area)
     {
+        if (_idle) return;
         switch (area.Hit)
         {
             case StatsHit.Next:

@@ -945,6 +945,15 @@ internal static class XingShuConfigKeys
 	internal const float MonsterStatusScaleMax = 1.80f;
 	internal const float MonsterStatusScaleDesktopDefault = 1.00f;
 	internal const float MonsterStatusScaleMobileDefault = 1.30f;
+	// 同一格几只怪的挑战先后，以及怪物行动顺序（monster-status 的一部分）
+	internal const string MonsterOrderLines = "XINGSHU_MONSTER_ORDER_LINES";
+	internal const bool MonsterOrderLinesDefault = true;
+	internal const string MonsterOrderTurns = "XINGSHU_MONSTER_ORDER_TURNS";
+	internal const bool MonsterOrderTurnsDefault = true;
+	internal const string MonsterOrderScale = "XINGSHU_MONSTER_ORDER_SCALE";
+	internal const float MonsterOrderScaleMin = 0.70f;
+	internal const float MonsterOrderScaleMax = 1.60f;
+	internal const float MonsterOrderScaleDefault = 1.00f;
 
 	// 更详细的进战数据独立模块（combat-detail-hud：被挑战与进战时展示原生状态图标徽章/详细卡片与额外战斗Buff特效）
 	internal const string CombatDetailHudEnabled = "XINGSHU_COMBAT_DETAIL_ENABLED";

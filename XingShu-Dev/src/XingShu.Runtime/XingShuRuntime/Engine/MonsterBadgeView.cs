@@ -72,7 +72,7 @@ internal sealed class MonsterBadgeView
     private readonly Piece _stripPiece = new Piece(), _paperPiece = new Piece(), _tapePiece = new Piece();
     private readonly BadgeStrip _strip = new BadgeStrip();
     private readonly BadgePaper _paper = new BadgePaper();
-    private readonly Spot _headSpot, _dialSpot, _oddsSpot, _coinsSpot, _counterSpot, _targetSpot, _stepsSpot, _diceSpot;
+    private readonly Spot _headSpot, _dialSpot, _oddsSpot, _coinsSpot, _counterSpot, _turnSpot, _targetSpot, _stepsSpot, _diceSpot;
     private readonly Spot[] _spots;
     private readonly List<PanelCanvas> _rims = new List<PanelCanvas>(4), _heads = new List<PanelCanvas>(4);
     private readonly List<PanelLabel> _dice = new List<PanelLabel>(0);
@@ -107,7 +107,7 @@ internal sealed class MonsterBadgeView
         _locked = info.GetChild("txt_LockHp"); // Not present on all channels.
         _spots = new[]
         {
-            _headSpot = new Spot(SayHead), _dialSpot = new Spot(SayDial), _oddsSpot = new Spot(SayOdds), _coinsSpot = new Spot(SayCoins), _counterSpot = new Spot(SayCounter),
+            _headSpot = new Spot(SayHead), _dialSpot = new Spot(SayDial), _oddsSpot = new Spot(SayOdds), _coinsSpot = new Spot(SayCoins), _counterSpot = new Spot(SayCounter), _turnSpot = new Spot(SayTurn),
             _targetSpot = new Spot(SayTarget), _stepsSpot = new Spot(SaySteps), _diceSpot = new Spot(SayDice)
         };
     }
@@ -334,6 +334,12 @@ internal sealed class MonsterBadgeView
             widths.Whole = BadgeRuler.Digits(whole, BadgeStrip.WholeSize);
             widths.Tail = BadgeRuler.Digits(tail, BadgeStrip.TailSize);
         }
+        if (_values.Turn > 0)
+        {
+            widths.Before = BadgeRuler.Words("第", BadgeStrip.TurnWordSize);
+            widths.Turn = BadgeRuler.Digits(_values.Turn.ToString(), BadgeStrip.TurnSize);
+            widths.After = BadgeRuler.Words("个", BadgeStrip.TurnWordSize);
+        }
         if (_values.Coins) widths.Coins = BadgeRuler.Digits("+" + _model.Coins.Value, BadgeStrip.CoinsSize);
         _strip.Place(_values, widths, _pixel);
         _headSpot.Box = _strip.HeadCell;
@@ -341,6 +347,7 @@ internal sealed class MonsterBadgeView
         _oddsSpot.Box = _strip.OddsCell;
         _coinsSpot.Box = _strip.CoinsCell;
         _counterSpot.Box = _strip.CounterCell;
+        _turnSpot.Box = _strip.TurnCell;
     }
 
     // Its own head has a place on the strip from the start, and everything else does not wait for
@@ -528,13 +535,17 @@ internal sealed class MonsterBadgeView
         int work = _plate.Mesh.Vertices.Count;
         work += Head(_shade, _strip.Head.X, _strip.Head.Y, _faded ? null : avatar, cell, BadgeStrip.Edge + BadgeStrip.Line, BadgeHeads.ShadeOnly);
         work += Head(_head, _strip.Head.X, _strip.Head.Y, avatar, cell, BadgeStrip.Edge, _faded ? BadgeHeads.HeadOnly : PanelInk.Edge);
-        _index.Write(_values.Number ? _model.Number : "", BadgeStrip.IndexSize, PanelInk.Text);
-        _index.Place(_strip.IndexX, _strip.Baseline(BadgeStrip.IndexSize));
-        _indexWord.Write(_values.Number ? "号" : "", BadgeStrip.UnitSize, _faded ? PanelInk.Text : PanelInk.Soft);
-        _indexWord.Place(_strip.UnitX, _strip.WordBaseline);
+        if (_values.Turn > 0) WriteTurn();
+        else
+        {
+            _index.Write(_values.Number ? _model.Number : "", BadgeStrip.IndexSize, PanelInk.Text);
+            _index.Place(_strip.IndexX, _strip.Baseline(BadgeStrip.IndexSize));
+            _indexWord.Write(_values.Number ? "号" : "", BadgeStrip.UnitSize, _faded ? PanelInk.Text : PanelInk.Soft);
+            _indexWord.Place(_strip.UnitX, _strip.WordBaseline);
 
-        _word.Write(_values.Odds ? "击飞" : "", BadgeStrip.WordSize, _faded ? PanelInk.Text : PanelInk.Soft);
-        _word.Place(_strip.WordX, _strip.WordBaseline);
+            _word.Write(_values.Odds ? "击飞" : "", BadgeStrip.WordSize, _faded ? PanelInk.Text : PanelInk.Soft);
+            _word.Place(_strip.WordX, _strip.WordBaseline);
+        }
         WriteOdds();
         _whole.Place(_strip.WholeX, _strip.Baseline(BadgeStrip.WholeSize));
         _tail.Place(_strip.TailX, _strip.Baseline(BadgeStrip.WholeSize));
@@ -552,6 +563,18 @@ internal sealed class MonsterBadgeView
         float wide = _rounds.Write(left, size, PanelInk.Text);
         _rounds.Place(_strip.DialX - wide * .5f, _strip.Baseline(size));
         return work;
+    }
+
+    private void WriteTurn()
+    {
+        int ink = _values.Acts ? PanelInk.Edge : PanelInk.Ink;
+        float words = _strip.Middle + BadgeStrip.TurnWordSize * PanelLabel.HalfWord;
+        _word.Write("第", BadgeStrip.TurnWordSize, ink);
+        _word.Place(_strip.BeforeX, words);
+        _index.Write(_values.Turn.ToString(), BadgeStrip.TurnSize, ink);
+        _index.Place(_strip.TurnX, _strip.Baseline(BadgeStrip.TurnSize));
+        _indexWord.Write("个", BadgeStrip.TurnWordSize, ink);
+        _indexWord.Place(_strip.AfterX, words);
     }
 
     // Its color can change in every frame, and nothing else has to be drawn for that.
@@ -786,6 +809,9 @@ internal sealed class MonsterBadgeView
 
     private string SayCoins() => !_values.Coins ? null :
         PanelTip.Compose("击飞可得 " + _model.Coins.Value + " 星币", PanelInk.Lit, null, null, "预计值，以实际结算为准");
+
+    private string SayTurn() => _values.Turn <= 0 ? null :
+        PanelTip.Compose("第 " + _values.Turn + " 个行动", PanelInk.Lit, _values.Acts ? "正在行动" : _values.Acted ? "这一轮已经行动过" : null, null);
 
     private string SayCounter() => !_values.Counter ? null :
         PanelTip.Compose("可以反击", PanelInk.Lit, null, "受到攻击后，它可以向攻击者反击。");

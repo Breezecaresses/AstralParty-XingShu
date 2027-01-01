@@ -210,13 +210,15 @@ internal static class CenterCatalog
         },
         new CenterFeature
         {
-            Group = "walk", Id = "monster-status", Tab = 12, Title = "怪物|名牌", Old = "怪物状态 反击 冷却",
-            What = "怪物名字上方加一条名牌，写着它的情况。只在有怪物的对局里有。",
+            Group = "walk", Id = "monster-status", Tab = 12, Title = "怪物|名牌", Old = "怪物状态 反击 冷却 挑战顺序 行动顺序 先后 同一格 谁先动",
+            What = "怪物名字上方加一条名牌，写着它的情况。还能看到同一格先挑战谁、怪物按什么顺序行动。只在有怪物的对局里有。",
             First = new[]
             {
                 P("show", "名牌上写什么", null, "头像和编号", "技能还要几轮", "会不会反击", "打飞大约能拿多少星币"),
+                P("order", "先后顺序", "按画面右侧的“顺序”按钮显示，名牌会换成第几个行动，再按一次恢复。询问要不要挑战时，会自动列出同一格接下来的怪物", "同一格先挑战谁", "怪物行动顺序"),
                 R("size", "名牌大小", 70, 180, 5, "%", true, "怪物旁边的目标和击飞概率也一起变"),
             },
+            More = new[] { R("turns", "先后顺序的大小", 70, 160, 5) },
             Thanks = "灵感来源与致谢：原作者 一路走来（Glyceryl6），github.com/Glyceryl6/AstralParty-MonsterRoutePreview-Cesium.git",
         },
         new CenterFeature

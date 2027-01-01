@@ -26,7 +26,7 @@ class MonsterBoardControl(unittest.TestCase):
         # The place is taken for the whole match, so that whoever is below never moves up.
         refresh = TOGGLE.split("internal void Refresh(", 1)[1].split("private bool TryPlace(", 1)[0]
         self.assertIn("if (wanted) SideColumn.TakeFirst();", refresh)
-        self.assertLess(refresh.index("TakeFirst()"), refresh.index("covered ||"))
+        self.assertLess(refresh.index("TakeFirst()"), refresh.index("Allowed(logic, covered)"))
         # It comes out once in a match: a window over it is no reason to do so again.
         self.assertIn("else _move.Leave();", refresh)
         self.assertEqual(TOGGLE.count("_move.Leave()"), 2)
@@ -51,11 +51,32 @@ class MonsterBoardControl(unittest.TestCase):
         self.assertIn("room.MapType == 10 || !room.IsSingleGameModel()", COLUMN)
         self.assertIn("if (_early && !move.Started) return false;", COLUMN)
         self.assertEqual(COLUMN.count("column.TransformPoint("), 2)
+        # The one of the game has 9910. Ours stay in this order, right below it.
+        self.assertIn("FirstOrder = 9903, NextOrder = 9902, LastOrder = 9901;", COLUMN)
         for operation in ("AddChild(", ".SetXY(", ".SetSize(", ".visible =", ".onClick"):
             self.assertNotIn(operation, COLUMN)
         # Other modules use it on their own, without this button or anything it belongs to.
         for name in ("MonsterHudToggle", "MonsterHeadBadgeHost", "MonsterBadge"):
             self.assertNotIn(name, COLUMN)
+
+    def test_stays_as_long_as_those_of_the_game(self):
+        order = read("Utilities/OrderButton.cs")
+        stats = read("Utilities/StatsBoardView.cs")
+        self.assertIn("if (SideColumn.Stays) return true;", TOGGLE)
+        self.assertIn("covered && !SideColumn.Stays", order)
+        self.assertIn("_board.Stays || StatsBoardSource.BoardShown", read("Utilities/BattleStatsOverlay.cs"))
+        self.assertIn("SideColumn.Raise(_button, SideColumn.FirstOrder, LowOrder);", TOGGLE)
+        self.assertIn("SideColumn.Raise(_button, SideColumn.LastOrder, LowOrder);", order)
+        self.assertIn("if (SideColumn.Over() || covered && !SideColumn.Stays || !Place())", order)
+        self.assertIn("SideColumn.NextOrder", stats)
+        # It is only as high as the open table is not, and only as long as the game has its own up there.
+        self.assertIn("bool above = Stays && !Open && !_shownOpen;", stats)
+        stays = COLUMN.split("internal static bool Stays", 1)[1].split("internal static bool Over()", 1)[0]
+        for part in ("!XingShuUICenter.Covers", "!Over()", "&& seen"):
+            self.assertIn(part, stays)
+        # What can be pressed in a window of the game comes first.
+        for text in (TOGGLE, order, stats):
+            self.assertIn("SideColumn.Pressed(", text)
 
     def test_no_touch_through_or_drag_release_shortcut(self):
         self.assertIn("XingShuOverlayInput.Protect(_button)", TOGGLE)

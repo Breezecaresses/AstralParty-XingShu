@@ -994,58 +994,63 @@ namespace XingShuRuntime.Targeting
         private void NoteBlocked(GList window)
         {
             _blocked.Clear();
-            Block(GRoot.inst.GetChild("__xs_action_nav_bar__"));
-            Block(window);
-            Block(GRoot.inst.GetChild("XINGSHU_EventSpawnBannerRoot"));
-            BlockParts(TeamPickView.Cover);
+            Blocked(window, _blocked);
+        }
+
+        internal static void Blocked(GObject window, List<PanelBox> into)
+        {
+            Block(into, GRoot.inst.GetChild("__xs_action_nav_bar__"));
+            Block(into, window);
+            Block(into, GRoot.inst.GetChild("XINGSHU_EventSpawnBannerRoot"));
+            BlockParts(into, TeamPickView.Cover);
             // What is left of the window that asks for a monster while it is out of the way: a line of text and the eye.
             var asks = ShownNativeWindows.Find<BattleSelectMonsterWindow>(SimpleSingletonProvider<UIManager>.inst)?.contentPane as UIBattleSelectMonsterWindow;
-            Block(asks?.txt_HideTip);
-            Block(asks?.GetChild("n37"));
+            Block(into, asks?.txt_HideTip);
+            Block(into, asks?.GetChild("n37"));
             BattleLogic battle = SimpleSingletonProvider<GameLogicManager>.inst?.battle;
             UIBattleInfoPanel info = battle?.battleInfo?.UIObject;
             if (info != null && !info.isDisposed)
             {
-                Block(info.btn_ESC);
-                Block(info.btn_RoundCondition);
-                Block(info.btn_VictoryCondition);
-                Block(info.com_MapInfo?.com_Minimap);
-                Block(info.btn_WatchFollowSwitch);
-                Block(info.btn_ShowRelic);
-                Block(info.txt_ATK);
-                Block(info.txt_DEF);
-                BlockParts(info.list_Buff);
-                BlockParts(info.com_MapInfo?.btn_ShowMap);
-                BlockParts(info.com_GameModeComponent);
-                BlockParts(info.com_CampaignTask);
+                Block(into, info.btn_ESC);
+                Block(into, info.btn_RoundCondition);
+                Block(into, info.btn_VictoryCondition);
+                Block(into, info.com_MapInfo?.com_Minimap);
+                Block(into, info.btn_WatchFollowSwitch);
+                Block(into, info.btn_ShowRelic);
+                Block(into, info.txt_ATK);
+                Block(into, info.txt_DEF);
+                BlockParts(into, info.list_Buff);
+                BlockParts(into, info.com_MapInfo?.btn_ShowMap);
+                BlockParts(into, info.com_GameModeComponent);
+                BlockParts(into, info.com_CampaignTask);
                 // Older versions of the game do not have these two.
-                BlockParts((info.GetChild("com_btns") as GComponent)?.GetChild("list_btns") as GComponent);
-                BlockParts(info.GetChild("com_HeroTrial") as GComponent);
+                BlockParts(into, (info.GetChild("com_btns") as GComponent)?.GetChild("list_btns") as GComponent);
+                BlockParts(into, info.GetChild("com_HeroTrial") as GComponent);
             }
             UIHandCardPanel hand = battle?.handCard?.UIObject;
             if (hand == null || hand.isDisposed) return;
-            Block(hand.btn_Move);
-            Block(hand.com_Skill);
+            Block(into, hand.btn_Move);
+            Block(into, hand.com_Skill);
             // The panel around the hand, which is as large as the screen among the cards.
-            Block(hand.GetChild("XINGSHU_HandPanelTouch"));
+            Block(into, hand.GetChild("XINGSHU_HandPanelTouch"));
             GComponent cards = hand.container_Card;
             if (cards == null || cards.isDisposed) return;
             for (int i = 0; i < cards.numChildren; i++)
-                if (cards.GetChildAt(i) is UIHandCard_Button_Card card) Block(card);
+                if (cards.GetChildAt(i) is UIHandCard_Button_Card card) Block(into, card);
         }
 
-        private void BlockParts(GComponent parts)
+        private static void BlockParts(List<PanelBox> into, GComponent parts)
         {
             if (parts == null || parts.isDisposed || !MonsterHeadBadgeHost.OnScreen(parts)) return;
-            for (int i = 0; i < parts.numChildren; i++) Block(parts.GetChildAt(i));
+            for (int i = 0; i < parts.numChildren; i++) Block(into, parts.GetChildAt(i));
         }
 
-        private void Block(GObject part)
+        private static void Block(List<PanelBox> into, GObject part)
         {
             if (!MonsterHeadBadgeHost.OnScreen(part)) return;
             PanelBox box = Box(part);
             // What covers most of the screen is a ground for something else, and leaves no place to go to.
-            if (box.W < GRoot.inst.width * .6f || box.H < GRoot.inst.height * .6f) _blocked.Add(box);
+            if (box.W < GRoot.inst.width * .6f || box.H < GRoot.inst.height * .6f) into.Add(box);
         }
 
         private static PanelBox Box(GObject part)
@@ -1060,6 +1065,11 @@ namespace XingShuRuntime.Targeting
         private void NoteFigures(Camera camera)
         {
             _figures.Clear();
+            Figures(camera, _figures);
+        }
+
+        internal static void Figures(Camera camera, List<PanelBox> into)
+        {
             var players = SimpleSingletonProvider<GameLogicManager>.inst?.battle?.PlayerDatas;
             if (players == null || camera == null) return;
             for (int i = 0; i < players.Count; i++)
@@ -1077,7 +1087,7 @@ namespace XingShuRuntime.Targeting
                 Vector2 low = GRoot.inst.GlobalToLocal(new Vector2(feet.x, Screen.height - feet.y));
                 Vector2 high = GRoot.inst.GlobalToLocal(new Vector2(head.x, Screen.height - head.y));
                 float tall = low.y - high.y, wide = tall * .6f;
-                if (tall > 1f) _figures.Add(new PanelBox((low.x + high.x - wide) * .5f, high.y, wide, tall));
+                if (tall > 1f) into.Add(new PanelBox((low.x + high.x - wide) * .5f, high.y, wide, tall));
             }
         }
 

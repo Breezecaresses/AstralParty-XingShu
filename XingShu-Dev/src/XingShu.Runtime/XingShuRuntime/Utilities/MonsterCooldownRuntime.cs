@@ -131,6 +131,7 @@ public sealed class MonsterCooldownRuntime : MonoBehaviour
     {
         if (!LauncherModules.CanLoad(nameof(MonsterCooldownRuntime))) return;
         if (host != null && host.GetComponent<MonsterCooldownRuntime>() == null) host.AddComponent<MonsterCooldownRuntime>();
+        MonsterOrderRuntime.Install(host);
     }
 
     internal static int Read(long monster, int skill, out bool estimated)
@@ -286,6 +287,10 @@ public sealed class MonsterCooldownRuntime : MonoBehaviour
     {
         if (_enabled && _showHead) badge.Avatar = monster.GetCharacterHeadUrl();
     }
+
+    // Also with the hints put away.
+    internal static string HeadOf(BattlePlayerData monster) =>
+        _instance != null && _instance._enabled && _instance._showHead ? monster.GetCharacterHeadUrl() : null;
 
     private void ProvideMonsterStatsBadge(BattlePlayerData monster, ref MonsterBadgeModel badge)
     {

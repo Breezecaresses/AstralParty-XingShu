@@ -34,6 +34,9 @@ internal sealed class StepAside
         There = seen;
     }
 
+    // What it has chosen last will not do. It does not jump: it only looks for a place anew.
+    internal void Reject() => _toX = _toY = 0f;
+
     // home: where it belongs. taken: what it makes room for. least, width: how far it may go to the left,
     // and how wide the screen is. level: it stays at that height.
     internal void Choose(PanelBox home, IReadOnlyList<PanelBox> taken, float least, float width, bool level, float now)

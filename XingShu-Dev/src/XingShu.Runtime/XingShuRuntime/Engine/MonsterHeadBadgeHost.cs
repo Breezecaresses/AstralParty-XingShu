@@ -49,6 +49,7 @@ namespace XingShuRuntime.Engine
 
         private static readonly MonsterBadgePlacement _placement = new MonsterBadgePlacement();
         private static readonly List<PanelBox> _slips = new List<PanelBox>();
+        private static readonly List<PlateBox> _names = new List<PlateBox>();
         private static int _placementFrame = -1;
         private static readonly List<Rect> _rowParts = new List<Rect>(32);
         private readonly MonsterHudToggle _toggle = new MonsterHudToggle();
@@ -318,6 +319,7 @@ namespace XingShuRuntime.Engine
 
                 bool collapsed = _toggle.Collapsed;
                 _active.Clear();
+                _names.Clear();
                 BeginPlacement(battle);
                 for (int i = 0; i < players.Count; i++)
                 {
@@ -445,6 +447,10 @@ namespace XingShuRuntime.Engine
                 targetRow.Append(seg);
             }
 
+            // Somebody wants to know who acts when. Everything else makes room for that, except what plugins write.
+            int turn = MonsterOrderRuntime.TurnOf(pd, out OrderStep step);
+            if (turn > 0) data = new MonsterBadgeModel { Avatar = MonsterCooldownRuntime.HeadOf(pd), Turn = turn, Acts = step == OrderStep.Now, Acted = step == OrderStep.Done };
+
             _sb.Length = 0;
             if (_topRow.Length > 0) _sb.Append(_topRow);
             if (_botRow.Length > 0)
@@ -471,7 +477,10 @@ namespace XingShuRuntime.Engine
 
         // These checks only control the monster overlay. Never touch the native
         // controls or the layout and preferences of any other module.
-        internal static bool BadgesCovered()
+        internal static bool BadgesCovered() => BoardCovered(true);
+
+        // words: whether those of the game at the start of a turn count, which are over the middle of the board for a moment.
+        internal static bool BoardCovered(bool words)
         {
             if ((XingShuRuntime.UI.XingShuUICenter.Covers && !XingShuRuntime.UI.XingShuHandPanelPeek.IsPeeking) ||
                 (AssistBallGUI.Instance != null && AssistBallGUI.Instance.IsMenuOpen && !XingShuRuntime.UI.XingShuUICenter.BoardActive)) return true;
@@ -486,7 +495,7 @@ namespace XingShuRuntime.Engine
                 if (!(root.GetChildAt(i) is Window window) || window.isDisposed || !window.visible ||
                     !window.onStage || !window.isShowing || window.alpha <= 0f || window.contentPane == null ||
                     window.contentPane.isDisposed || !window.contentPane.visible) continue;
-                if (window is TipsWindow && window.contentPane is UITipsWindow tips &&
+                if (words && window is TipsWindow && window.contentPane is UITipsWindow tips &&
                     (tips.yourRoundStart?.visible == true || tips.com_RoundStart?.visible == true)) return true;
                 if (window is FightWindow && window.contentPane is UIFightWindow fight && fight.step?.selectedIndex == 0) continue;
                 if (window is CardWindow && window.contentPane is UICardWindow card && card.showContent?.selectedIndex != 1) continue;
@@ -548,11 +557,14 @@ namespace XingShuRuntime.Engine
             // It has no size while it only tells something for a moment.
             var speed = GRoot.inst?.GetChild(SpeedPadView.CoverName);
             if (OnScreen(speed) && speed.width > 0f) _placement.Reserve(Bounds(speed));
+            var order = GRoot.inst?.GetChild(OrderButton.Name);
+            if (OnScreen(order)) _placement.Reserve(Bounds(order));
             GComponent choices = TeamPickView.Cover;
             for (int i = 0; choices != null && i < choices.numChildren; i++)
                 if (OnScreen(choices.GetChildAt(i))) _placement.Reserve(Bounds(choices.GetChildAt(i)));
             _slips.Clear();
             MutatorAidRuntime.Occupied(_slips);
+            MonsterOrderRuntime.Occupied(_slips);
             foreach (PanelBox slip in _slips)
             {
                 Vector2 a = GRoot.inst.LocalToGlobal(new Vector2(slip.X, slip.Y)), b = GRoot.inst.LocalToGlobal(new Vector2(slip.Right, slip.Bottom));
@@ -569,6 +581,17 @@ namespace XingShuRuntime.Engine
             if (OnScreen(bar)) Add(Bounds(bar));
 
             void Add(PlateBox box)
+            {
+                Vector2 a = GRoot.inst.GlobalToLocal(new Vector2(box.X, box.Y)), b = GRoot.inst.GlobalToLocal(new Vector2(box.Right, box.Bottom));
+                boxes.Add(new PanelBox(a.x, a.y, b.x - a.x, b.y - a.y));
+            }
+        }
+
+        // What the game itself writes about the monsters, their names and what is left of them, where it has been in the last
+        // frame: the plates have made room already, as far as they can. In units of the interface.
+        internal static void NativePlates(List<PanelBox> boxes)
+        {
+            foreach (PlateBox box in _names)
             {
                 Vector2 a = GRoot.inst.GlobalToLocal(new Vector2(box.X, box.Y)), b = GRoot.inst.GlobalToLocal(new Vector2(box.Right, box.Bottom));
                 boxes.Add(new PanelBox(a.x, a.y, b.x - a.x, b.y - a.y));
@@ -786,6 +809,7 @@ namespace XingShuRuntime.Engine
             if (view != null)
             {
                 name = name.Shift(view.Stand.ByX, view.Stand.ByY);
+                _names.Add(band.W > 0f ? name.Union(band) : name);
                 if (view.HasStrip) _placement.Reserve(view.Stand.InPixels(view.Strip));
                 if (view.HasPaper) _placement.Reserve(view.Stand.InPixels(view.Paper));
                 if (view.HasTape) _placement.Reserve(view.Stand.InPixels(view.Tape));

@@ -236,7 +236,7 @@ internal sealed class InsightView
             _beside = false;
             _strip.Lay(_scene, room / scale);
             // Below the buttons it would get to the one that rolls the die. Beside them there is more room.
-            _beside = _host.AtHome() && _strip.Height * scale > room + 1f;
+            _beside = _host.AtHome() && _strip.Height * scale > _home.height - Bottom - HomeAt(scale, false).y + 1f;
             if (_beside) _strip.Lay(_scene, Mathf.Max(room, _home.height * .5f - Bottom + InsightStrip.Width) / scale);
         }
         if (_strip.Items.Count > 0)

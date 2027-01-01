@@ -1,8 +1,10 @@
+using System;
 using FairyGUI;
 using GameLogic;
 using Tools;
 using UI;
 using UnityEngine;
+using XingShuRuntime.UI;
 
 namespace XingShuRuntime.Utilities;
 
@@ -12,12 +14,20 @@ internal static class SideColumn
 {
     private const int LookAgain = 10;
 
+    // The window with the buttons of the game has 9910, and lies over whatever comes up in a turn: a card, an
+    // event, a shop, a fight. Ours are right below it. The first place is the highest, see TryPlace.
+    internal const int FirstOrder = 9903, NextOrder = 9902, LastOrder = 9901;
+
     private static ExpressionWindow _window;
-    private static int _look, _taken = -100, _next = -100;
+    private static int _look, _taken = -100, _next = -100, _last = -100;
     private static SideColumnPlace _seen;
     private static float _width, _height;
     private static SideColumnWait _wait;
-    private static bool _versus, _above, _early;
+    private static bool _versus, _above, _early, _stays;
+    private static int _stayed;
+    private static readonly PanelBox[] _asked = new PanelBox[3];
+    private static readonly float[] _askAgain = new float[3];
+    private static readonly bool[] _pressed = new bool[3];
 
     // The first place belongs to the button that puts the hints on the board away. It says so
     // in every frame of a match that has it, also while it is covered: nobody moves up then.
@@ -29,11 +39,58 @@ internal static class SideColumn
     // The button of the statistics takes that one in the same way, as long as it is there.
     internal static void TakeNext() => _next = Time.frameCount;
 
+    // The one that shows in which order the monsters act comes after these two, and says so as well.
+    internal static int LastFree => FirstFree + (Time.frameCount - _next <= 2 ? 1 : 0);
+    internal static void TakeLast() => _last = Time.frameCount;
+
     // Where the column ends, for what is no button but goes on below it.
-    internal static int End => FirstFree + (Time.frameCount - _next <= 2 ? 1 : 0);
+    internal static int End => LastFree + (Time.frameCount - _last <= 2 ? 1 : 0);
+
+    // Whether the buttons of the game are there, whatever lies over the board. Then ours stay as well. Our own
+    // settings lie over all of them, and the pages after a match are no part of it.
+    internal static bool Stays
+    {
+        get
+        {
+            if (_stayed == Time.frameCount) return _stays;
+            _stayed = Time.frameCount;
+            return _stays = !XingShuUICenter.Covers && !Over() && Has(out RoomInfo room) && Measure(GRoot.inst, room.IsPVP(), out _, out bool seen) && seen;
+        }
+    }
+
+    internal static bool Over()
+    {
+        IBasePanel panel = SimpleSingletonProvider<UIManager>.hasInstance ? SimpleSingletonProvider<UIManager>.inst.currentPanel : null;
+        return panel is BattleSettlementPanel pages && pages.IsOpen() || panel is SinglePlayerSettlementPanel alone && alone.IsOpen();
+    }
+
+    // Without those of the game to go by, a button lies where it would otherwise: below what comes up over the board.
+    internal static void Raise(GObject button, int order, int low)
+    {
+        if (!Stays) order = low;
+        if (button.sortingOrder != order) button.sortingOrder = order;
+    }
+
+    // The same matches in which the game opens it.
+    private static bool Has(out RoomInfo room)
+    {
+        room = GRoot.inst == null || GRoot.inst.isDisposed || !SimpleSingletonProvider<GameLogicManager>.hasInstance ? null
+            : SimpleSingletonProvider<GameLogicManager>.inst.room?.curRoomInfo;
+        return room != null && (room.MapType == 10 || !room.IsSingleGameModel());
+    }
+
+    // Whether a window of the game has something to press at that place: that one comes first.
+    internal static bool Pressed(int order, PanelBox box)
+    {
+        int at = Math.Min(Math.Max(order, 0), _asked.Length - 1);
+        if (Time.unscaledTime < _askAgain[at] && _asked[at].X == box.X && _asked[at].Y == box.Y && _asked[at].H == box.H) return _pressed[at];
+        _askAgain[at] = Time.unscaledTime + .1f;
+        _asked[at] = box;
+        return _pressed[at] = NativeButtons.At(box, FirstOrder);
+    }
 
     // The same, with the way it gets there. To come out from behind those above, it has to have
-    // a lower sortingOrder than they have: 521 for the first place, 520 for the next.
+    // a lower sortingOrder than they have.
     internal static bool TryPlace(int order, ref SideColumnMove move, out PanelBox box)
     {
         if (!TryPlace(order, out box)) return false;
@@ -51,8 +108,7 @@ internal static class SideColumn
     {
         box = default;
         GRoot root = GRoot.inst;
-        if (root == null || root.isDisposed || !SimpleSingletonProvider<GameLogicManager>.hasInstance) return false;
-        RoomInfo room = SimpleSingletonProvider<GameLogicManager>.inst.room?.curRoomInfo;
+        bool has = Has(out RoomInfo room);
         if (room == null) return false;
         bool versus = room.IsPVP();
         if (_width != root.width || _height != root.height || _versus != versus)
@@ -62,8 +118,6 @@ internal static class SideColumn
             _versus = versus;
             _seen = default;
         }
-        // The same matches in which the game opens it.
-        bool has = room.MapType == 10 || !room.IsSingleGameModel();
         SideColumnPlace now = default;
         bool there = has && Measure(root, versus, out now, out _above);
         _above &= there;
