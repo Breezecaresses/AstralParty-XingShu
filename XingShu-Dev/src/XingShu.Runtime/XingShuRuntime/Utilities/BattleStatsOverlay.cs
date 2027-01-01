@@ -1050,6 +1050,7 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 				"[Stats] Official settlement observed; achievements=" + message.NewAchieve.Count +
 				"; replayIdentity=" + !string.IsNullOrEmpty(message.ReplayId));
 			XingShu.Runtime.GameLibraryExporter.ObserveSettlement(message);
+			AssistBallGUI.MatchEnded(message);
 			var instance = Instance;
 			if (message == null || instance == null || !instance._enabled || instance._settled ||
 				!Context(out var room, out var battle, out var key, true)) return;

@@ -7,8 +7,13 @@ namespace XingShuRuntime.UI.Ball;
 /// <summary>The ball on the screen: its picture, the cloud over it and the place that takes the mouse.</summary>
 internal sealed class BallView
 {
-    private readonly RectTransform _ballAt, _puffAt, _touchAt;
-    private readonly RawImage _ball, _puff;
+    // The greeting is drawn anew this often, in milliseconds.
+    private const double GreetStep = 33;
+    // It never takes more than this share of the screen, however large the ball is.
+    private const float GreetWide = .5f, GreetHigh = .6f;
+
+    private readonly RectTransform _ballAt, _puffAt, _touchAt, _greetAt;
+    private readonly RawImage _ball, _puff, _greet;
     private readonly BallSheet _sheet = new BallSheet(), _smoke = new BallSheet();
     private readonly BallMotion _motion = new BallMotion();
 
@@ -19,6 +24,17 @@ internal sealed class BallView
     private bool _seen, _mirror;
     private float _wasX;
     private double _wasAt, _across;
+
+    private BallScene _scene;
+    private Texture2D _greetPicture;
+    private Color32[] _greetPixels;
+    private double _greetDrawn;
+    private BallShow _greetShown;
+    private bool _greetTurned, _greetOver;
+    private double _greetBroken = -1;
+
+    /// <summary>What goes on beside it, or null.</summary>
+    internal BallShow Greeting;
 
     // Nobody sits in it as long as the game has not loaded the picture.
     internal static readonly BallFigure Nobody = new BallFigure(0, Empty());
@@ -33,6 +49,8 @@ internal sealed class BallView
     /// <summary>touch is a part of canvas that takes the mouse. It is put where something of the ball is seen.</summary>
     internal BallView(RectTransform canvas, RectTransform touch)
     {
+        _greet = Picture(canvas, "Greeting", out _greetAt);
+        _greet.enabled = false;
         _ball = Picture(canvas, "Ball", out _ballAt);
         _puff = Picture(canvas, "Puff", out _puffAt);
         _puff.enabled = false;
@@ -65,7 +83,11 @@ internal sealed class BallView
     internal Rect Stands { get; private set; }
 
     /// <summary>It was not seen for a while and does not have to make up for what it missed.</summary>
-    internal void Miss() => _seen = false;
+    internal void Miss()
+    {
+        _seen = false;
+        if (_greet.enabled) _greet.enabled = false;
+    }
 
     internal void Tick(BallMotion.State state, int figure, Place place)
     {
@@ -87,6 +109,16 @@ internal sealed class BallView
         _wasX = left;
         _wasAt = now;
 
+        double greets = Greeting != null ? Greeting.At(now) : 0;
+        if (Greeting != null)
+        {
+            int seat = Greeting.Seat(greets);
+            if (seat != 0) figure = seat;
+            state.Press |= Greeting.Kicks(greets);
+            state.Hover |= Greeting.Hops(greets);
+            // It comes out from the edge for it.
+            state.Dock = false;
+        }
         BallFigure sits = BallFigures.Get(figure);
         state.Figure = sits != null ? figure : _seen ? _motion.Figure : 0;
         state.Across = _across;
@@ -121,6 +153,8 @@ internal sealed class BallView
         Put(_ballAt, _sheet, _sheet.Fit(_ball, part), _motion.Look, x, bottom, size, pose.Dock != 0 ? _mirror ? 1f : 0f : .5f, place.Scale);
         if (_drawnPuff != 0) Put(_puffAt, _smoke, _smoke.Fit(_puff, part), null, x, bottom, size, .5f, place.Scale);
 
+        Greet(now, greets, off < 0f, left, bottom, part, place.Scale);
+
         // Where it goes in and out, the mouse would lose it between the ball and the edge.
         float from = x, to = x + size;
         if (pose.Dock != 0 || place.Edge != 0 && !state.Drag)
@@ -136,7 +170,81 @@ internal sealed class BallView
         }
         from = Mathf.Clamp(from, 0f, width);
         to = Mathf.Clamp(to, from, width);
+        if (Greeting != null)
+        {
+            float reach = Greeting.Reach(greets) * CellOf(Greeting, part);
+            if (off < 0f) to = Mathf.Min(Screen.width, to + reach);
+            else from = Mathf.Max(0f, from - reach);
+        }
         Set(_touchAt, from, bottom, to - from, size, place.Scale);
+    }
+
+    private static int CellOf(BallShow show, int part) =>
+        Mathf.Clamp(Mathf.FloorToInt(Mathf.Min(Screen.width * GreetWide / show.Wide, Screen.height * GreetHigh / show.High)), 1, part);
+
+    // Behind the ball, and only looked at: what lies under it can still be clicked.
+    private void Greet(double now, double at, bool turned, float left, float bottom, int part, float scale)
+    {
+        if (Greeting == null)
+        {
+            if (!_greet.enabled) return;
+            // Broken off, its last picture fades away. It moves along with the ball and does nothing else.
+            if (_greetBroken < 0) _greetBroken = now;
+            float seen = _greetOver ? 0f : BallShow.Fade(now - _greetBroken);
+            if (seen <= 0f)
+            {
+                _greet.enabled = false;
+                return;
+            }
+            _greet.color = new Color(1f, 1f, 1f, seen);
+            PlaceGreeting(_greetShown, _greetTurned, left, bottom, part, scale);
+            return;
+        }
+        if (_greetBroken >= 0)
+        {
+            _greetBroken = -1;
+            _greet.color = Color.white;
+        }
+        _greetOver = at >= Greeting.Length - 2 * GreetStep;
+        int wide = Greeting.Wide, high = Greeting.High, cell = CellOf(Greeting, part);
+        float top = bottom + part * BallLook.Parts;
+        if (_scene == null || _scene.Wide != wide || _scene.High != high)
+        {
+            if (_greetPicture != null) Object.Destroy(_greetPicture);
+            _greet.enabled = false;
+            _scene = new BallScene(wide, high);
+            _greetPixels = new Color32[wide * high];
+            _greetPicture = new Texture2D(wide, high, TextureFormat.RGBA32, false)
+            {
+                name = "XINGSHU_BallGreeting",
+                filterMode = FilterMode.Point,
+                wrapMode = TextureWrapMode.Clamp,
+                hideFlags = HideFlags.HideAndDontSave,
+            };
+            _greet.texture = _greetPicture;
+        }
+        double step = System.Math.Floor(at / (Greeting.Small && !Greeting.Rare ? 2 * GreetStep : GreetStep));
+        if (!_greet.enabled || step != _greetDrawn || Greeting != _greetShown)
+        {
+            Greeting.Paint(_scene, at, turned, Mathf.FloorToInt((Screen.height - top) / cell));
+            BallSheet.Copy(_scene.Ink, _greetPixels, wide, high);
+            _greetPicture.SetPixels32(_greetPixels);
+            _greetPicture.Apply(false, false);
+            _greetDrawn = step;
+            _greetShown = Greeting;
+            _greetTurned = turned;
+            _greet.enabled = true;
+        }
+        PlaceGreeting(Greeting, turned, left, bottom, part, scale);
+    }
+
+    private void PlaceGreeting(BallShow show, bool turned, float left, float bottom, int part, float scale)
+    {
+        int cell = CellOf(show, part);
+        float top = bottom + part * BallLook.Parts;
+        // Turned, it keeps to the right edge of the ball, in case its cells are smaller than those of the ball.
+        float from = turned ? left + (part - cell) * BallLook.Parts : left;
+        Set(_greetAt, from + _scene.Left * cell, top - (_scene.Top + show.High) * cell, show.Wide * cell, show.High * cell, scale);
     }
 
     // side is where it keeps to when its cells do not add up to the size: 0 left, 1 right.
@@ -159,5 +267,8 @@ internal sealed class BallView
     {
         _sheet.Destroy();
         _smoke.Destroy();
+        if (_greetPicture != null) Object.Destroy(_greetPicture);
+        _greetPicture = null;
+        _scene = null;
     }
 }

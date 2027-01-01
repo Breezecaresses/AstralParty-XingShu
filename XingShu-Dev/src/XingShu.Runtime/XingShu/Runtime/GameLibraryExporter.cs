@@ -43,6 +43,8 @@ namespace XingShu.Runtime
         }
         private static PendingMatch _settlement;
         private static PlayerCareer _ownCareer;
+        // Whether that one is older than what AskOwnCareer has asked for.
+        private static bool _careerIsOld = true;
         private static AccountLogic _careerAccount;
         private static RPCAsyncResult _profileRpc;
         private static readonly FieldInfo CareerField = typeof(AccountLogic).GetField("playerCareer", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -93,7 +95,7 @@ namespace XingShu.Runtime
             if (account == null || !account.online || reply?.ShowData == null ||
                 reply.ShowData.PlayerId != account.GetPlayerID()) return;
             var career = new PlayerCareer(); career.UpdateData(reply);
-            _careerAccount = account; _ownCareer = career;
+            _careerAccount = account; _ownCareer = career; _careerIsOld = false;
             _force = true; _next = 0f;
             XingShuRuntimeHost.LogLifecycle("[GameLibrary] Own career reply captured; records=" + (career.Records?.Count ?? 0));
         }
@@ -111,6 +113,70 @@ namespace XingShu.Runtime
             if (_careerAccount == account && _ownCareer != null && _ownCareer.playerId == pid) return _ownCareer;
             var shared = CareerField == null ? null : CareerField.GetValue(account) as PlayerCareer;
             return shared != null && shared.playerId == pid ? shared : null;
+        }
+
+        /// <summary>
+        /// How often the player has won since the account began, in the count the server gives for the profile window of the
+        /// game. -1 until it has answered AskOwnCareer, as an older one may lack the last matches. The records are no help, as
+        /// the server sends only the latest, nor is Player.WinCount, which that window does not show.
+        /// </summary>
+        internal static int OwnWins
+        {
+            get
+            {
+                var account = SimpleSingletonProvider<GameLogicManager>.hasInstance ? SimpleSingletonProvider<GameLogicManager>.inst.account : null;
+                if (account == null || !account.online || _careerIsOld || _careerAccount != account) return -1;
+                var totals = _ownCareer.playerId == account.GetPlayerID() ? _ownCareer.statistics : null;
+                return totals != null && totals.WinFightCount >= 0 && totals.WinFightCount <= totals.FightCount ? totals.WinFightCount : -1;
+            }
+        }
+
+        /// <summary>The server was asked and has not answered yet.</summary>
+        internal static bool CareerIsComing { get { return _profileRpc != null && _profileRpc.keepWaiting; } }
+
+        /// <summary>
+        /// Has the server count again, also for those who play without the launcher. Answers whether it was asked: not while it
+        /// has yet to answer an earlier question, as that may have been too early for the last match.
+        /// </summary>
+        internal static bool AskOwnCareer()
+        {
+            _careerIsOld = true;
+            var account = SimpleSingletonProvider<GameLogicManager>.hasInstance ? SimpleSingletonProvider<GameLogicManager>.inst.account : null;
+            if (account == null || !account.online || !CanAskCareer) return false;
+            AskOwnCareer(account, account.GetPlayerID());
+            return true;
+        }
+
+        private static bool CanAskCareer
+        {
+            get
+            {
+                return MonoSingletonProvider<NetManager>.hasInstance && MonoSingletonProvider<NetManager>.inst.IsConnected &&
+                    (_profileRpc == null || !_profileRpc.keepWaiting);
+            }
+        }
+
+        // Use the game's own authenticated, read-only profile RPC; no UI-opening wrapper.
+        private static void AskOwnCareer(AccountLogic account, long pid)
+        {
+            CareerRefresh.Sent(Now);
+            var rpc = MonoSingletonProvider<NetManager>.inst.RPC.GetShowPlayerC2S.GetShowPlayerC2SCall(new party.protocol.GetShowPlayerC2S { PlayerId = pid });
+            _profileRpc = rpc;
+            XingShuRuntimeHost.LogLifecycle("[GameLibrary] Own career refresh sent");
+            if (rpc == null)
+            {
+                CareerRefresh.Retry(Now);
+                return;
+            }
+            int captured = 0;
+            Action<RPCAsyncResult> completed = result => {
+                if (Interlocked.Exchange(ref captured, 1) != 0) return;
+                _force = true; _next = 0f;
+                XingShuRuntimeHost.LogLifecycle("[GameLibrary] Own career refresh completed; error=" + result.errId);
+                if (result.errId != 0 || OwnCareer(account, pid) == null) CareerRefresh.Retry(Now);
+            };
+            rpc.OnFinished.AddOnce(completed);
+            if (!rpc.keepWaiting) { rpc.OnFinished.RemoveListener(completed); completed(rpc); }
         }
 
         public static void Tick()
@@ -154,28 +220,7 @@ namespace XingShu.Runtime
                         if (info.ItemType == ItemType.AltArt && arts.Count < 1024) arts.Add(item.ItemId);
                     }
                 }
-                // Use the game's own authenticated, read-only profile RPC; no UI-opening wrapper.
-                if (CareerRefresh.Due(Now) && MonoSingletonProvider<NetManager>.hasInstance && MonoSingletonProvider<NetManager>.inst.IsConnected &&
-                    (_profileRpc == null || !_profileRpc.keepWaiting))
-                {
-                    CareerRefresh.Sent(Now);
-                    var rpc = MonoSingletonProvider<NetManager>.inst.RPC.GetShowPlayerC2S.GetShowPlayerC2SCall(new party.protocol.GetShowPlayerC2S { PlayerId = pid });
-                    _profileRpc = rpc;
-                    XingShuRuntimeHost.LogLifecycle("[GameLibrary] Own career refresh sent");
-                    if (rpc == null) CareerRefresh.Retry(Now);
-                    else
-                    {
-                        int captured = 0;
-                        Action<RPCAsyncResult> completed = result => {
-                            if (Interlocked.Exchange(ref captured, 1) != 0) return;
-                            _force = true; _next = 0f;
-                            XingShuRuntimeHost.LogLifecycle("[GameLibrary] Own career refresh completed; error=" + result.errId);
-                            if (result.errId != 0 || OwnCareer(account, pid) == null) CareerRefresh.Retry(Now);
-                        };
-                        rpc.OnFinished.AddOnce(completed);
-                        if (!rpc.keepWaiting) { rpc.OnFinished.RemoveListener(completed); completed(rpc); }
-                    }
-                }
+                if (CareerRefresh.Due(Now) && CanAskCareer) AskOwnCareer(account, pid);
                 var career = OwnCareer(account, pid);
                 object records = null;
                 // A viewed remote player's career must never become this account's history.

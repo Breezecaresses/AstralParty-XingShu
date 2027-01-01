@@ -305,6 +305,18 @@ internal static class XingShuConfigKeys
 	// Which one that was when it was last known.
 	internal const string AssistFigureUsual = "XINGSHU_ASSIST_FIGURE_USUAL";
 
+	// What it does on holidays and birthdays, and the days this and a birthday were last shown (20270101).
+	internal const string AssistGreeting = "XINGSHU_ASSIST_GREETING";
+
+	internal const bool AssistGreetingDefault = true;
+
+	internal const string AssistGreetingDay = "XINGSHU_ASSIST_GREETING_DAY";
+
+	internal const string AssistBirthdayDay = "XINGSHU_ASSIST_BIRTHDAY_DAY";
+
+	// Which of them were seen, and when for the first time.
+	internal const string AssistGreetingSeen = "XINGSHU_ASSIST_GREETING_SEEN";
+
 	// Wave 3: 对局增强 · 击飞概率 (MonsterKillProbability)
 	internal const string MatchKillEnabled = "XINGSHU_MATCH_KILL_ENABLED_V1";
 

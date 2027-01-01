@@ -66,6 +66,16 @@ private static void BindLook(CenterStore s)
         },
         XingShuConfigKeys.AssistAutoHideDefault);
 
+    s.Switch("look/ball-greeting",
+        () => XingShuConfigService.GetBool(XingShuConfigKeys.AssistGreeting, XingShuConfigKeys.AssistGreetingDefault),
+        v =>
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.AssistGreeting, v);
+            XingShuConfigService.Save();
+            AssistBallGUI.RefreshLook();
+        },
+        XingShuConfigKeys.AssistGreetingDefault);
+
     // The old page could also make the ball larger as a whole, up to three times.
     s.Also("look", () =>
     {

@@ -2467,7 +2467,12 @@ internal sealed partial class AssistBallGUI : MonoBehaviour
 		{
 			bool wasClick = !_hasMoved && (e.position - _dragStartMousePos).sqrMagnitude <= TouchSlopPixels * TouchSlopPixels && RectTransformUtility.RectangleContainsScreenPoint(_ballTouchRt, e.position, e.pressEventCamera);
 			CancelPointer();
-			if (wasClick)
+			if (wasClick && ClickGreets())
+			{
+				// 吹蜡烛、领红包，或者过节时在大厅连点悬浮球再放一次：这一下不再开关面板
+				if (_menuOpen) SetMenuOpen(open: false);
+			}
+			else if (wasClick)
 			{
 				// 左键点击悬浮球：若功能中心已开则收起；原生模式下先切换快捷控制气泡
 				if (XingShuRuntime.UI.XingShuUICenter.IsOpen)

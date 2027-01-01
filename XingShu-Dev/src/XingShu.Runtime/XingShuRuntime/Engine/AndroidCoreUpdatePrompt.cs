@@ -190,8 +190,7 @@ namespace XingShuRuntime.Engine
 #endif
         }
 
-#if XINGSHU_ANDROID_PREVIEW
-        private static bool IsLobbyPanelActive()
+        internal static bool IsLobbyPanelActive()
         {
             try
             {
@@ -208,6 +207,7 @@ namespace XingShuRuntime.Engine
             return false;
         }
 
+#if XINGSHU_ANDROID_PREVIEW
         private static void EnsureInstance()
         {
             if (_instance != null) return;
