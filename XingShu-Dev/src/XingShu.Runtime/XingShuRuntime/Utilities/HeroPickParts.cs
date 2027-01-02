@@ -182,27 +182,8 @@ internal sealed class PickSprite
             return;
         }
         StatsText text = _want.Texts[_text];
-        string font = text.Digits ? PanelLabel.Digits : PanelLabel.Words;
-        if (_text == _labels.Count)
-        {
-            _labels.Add(new PanelLabel(_writing, font, false, PanelInk.Black));
-            budget.NewLabels++;
-        }
-        // The two fonts cannot take turns in one label.
-        else if (_labels[_text].Field.textFormat.font != font)
-        {
-            _labels[_text].Field.Dispose();
-            _labels[_text] = new PanelLabel(_writing, font, false, PanelInk.Black);
-            budget.NewLabels++;
-        }
-        PanelLabel label = _labels[_text];
         // Only what plugins write has any markup.
-        bool marked = text.Words != null && text.Words.IndexOf('[') >= 0;
-        if (label.Field.UBBEnabled != marked) label.Field.UBBEnabled = marked;
-        int size = Math.Max(1, (int)Math.Round(text.Size));
-        float width = label.Write(text.Words, size, text.Color, text.Rim), x = text.X;
-        if (text.Align != StatsAlign.Left) x -= text.Align == StatsAlign.Middle ? width * .5f : width;
-        label.Place(x, text.Middle + size * (text.Digits ? PanelLabel.HalfDigit : PanelLabel.HalfWord));
+        if (PersonSheet.Write(_labels, _text, _writing, text, text.Words != null && text.Words.IndexOf('[') >= 0)) budget.NewLabels++;
         if (_text < _written.Count) _written[_text] = text;
         else _written.Add(text);
         _text++;
@@ -256,11 +237,12 @@ internal static class PickTip
 
     private static bool Phone => XingShuMobileUIHelper.IsMobile;
 
-    private static readonly Func<string> Key = () => (_say = _ask()).Key;
+    private static readonly Func<string> Key = () => (_say = _ask()).Person is { Empty: true } ? null : _say.Key;
     private static readonly Func<GComponent, Vector2> Fill = Write;
     private static Func<PickSay> _ask;
     private static PickSay _say;
     private static GTextField _title, _body, _small;
+    private static PersonSheet _sheet;
 
     // In every frame in which the pointer rests on it. box: where the piece is on the screen.
     internal static void Rest(object spot, PanelBox box, Func<PickSay> ask)
@@ -279,6 +261,7 @@ internal static class PickTip
     {
         PanelTip.ReleaseOwner(Fill);
         _title = _body = _small = null;
+        _sheet = null;
     }
 
     private static Vector2 Write(GComponent inside)
@@ -288,7 +271,14 @@ internal static class PickTip
             _title = Label(inside, Phone ? 32 : 27);
             _body = Label(inside, Phone ? 27 : 22);
             _small = Label(inside, Phone ? 25 : 20);
+            _sheet = new PersonSheet(inside);
         }
+        if (_say.Person != null)
+        {
+            foreach (GTextField label in new[] { _title, _body, _small }) PanelParts.Show(label, false);
+            return PersonTip.Put(_sheet, _say.Person, Phone);
+        }
+        _sheet.Hide();
         float y = PadY, wide = 0f;
         Put(_title, _say.Title, _say.Ink, ref y, ref wide);
         Put(_body, _say.Body, PanelInk.Text, ref y, ref wide);

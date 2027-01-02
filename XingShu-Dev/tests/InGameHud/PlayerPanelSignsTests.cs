@@ -13,8 +13,7 @@ internal static class PlayerPanelSignsTests
             Places();
             Sizes();
             Pictures();
-            Notes();
-            Console.WriteLine("Player panel signs: " + _done + " checks passed");
+                Console.WriteLine("Player panel signs: " + _done + " checks passed");
             return 0;
         }
         catch (Exception error)
@@ -95,32 +94,6 @@ internal static class PlayerPanelSignsTests
         return Mesh(Mark(PanelStar.None, team), null).Vertices.Any(v => v.X < box.X && v.Y < box.Y + 8f);
     }
 
-    private static void Notes()
-    {
-        foreach (float pixel in new[] { .5f, .75f, 1f, 1.2f, 1.40625f })
-        foreach (float starHigh in new[] { 0f, 62f, 90f })
-        foreach (float teamHigh in new[] { 0f, 34f, 62f })
-        {
-            if (starHigh + teamHigh == 0f) continue;
-            PanelSignNote note = PanelSignNote.Lay(200f, starHigh, 240f, teamHigh, pixel);
-            string where = " (" + starHigh + ", " + teamHigh + ", pixel " + pixel + ")";
-            bool star = starHigh > 0f, team = teamHigh > 0f;
-            float around = note.Signs.Around;
-            PanelBox figure = note.Signs.Figure.Grow(around), mice = note.Signs.Team.Grow(around);
-            Check(note.Rule.W > 0f == (star && team), "a line only between two parts" + where);
-            if (star) Check(figure.X >= 11f && figure.Y >= 8f && figure.Right < note.WordsX && note.StarY >= 8.9f, "the figure stands beside its words" + where);
-            if (team) Check(mice.X >= 11f && mice.Y >= 8f && mice.Right < note.WordsX && mice.Bottom <= note.High - 8f && note.TeamY + teamHigh <= note.High - 8.9f, "the mice stand beside theirs" + where);
-            if (star && team) Check(Math.Max(figure.Bottom, note.StarY + starHigh) <= note.Rule.Y - 8f && Math.Min(mice.Y, note.TeamY) >= note.Rule.Bottom + 8f, "nothing touches the line" + where);
-            Check(Math.Abs(note.Wide - note.WordsX - (team ? 240f : 200f) - 12f) < .01f, "it is as wide as the longer text" + where);
-            Check(note.WordsX + PanelSignNote.Room(pixel) + 12f <= PanelSignNote.MostWide + 2f * pixel, "and never too wide" + where);
-            var mesh = new PanelMesh();
-            mesh.Clear(pixel);
-            PanelSignDraw.Note(mesh, note, Mark(star ? PanelStar.Live : PanelStar.None, team ? PanelTeam.Together : PanelTeam.None), null);
-            Check(mesh.Vertices.All(v => v.X >= 0f && v.X <= note.Wide && v.Y >= 0f && v.Y <= note.High), "all of it lies on the plate" + where);
-            Check(mesh.Vertices.Any(v => v.Color == PanelInk.Mark) == (star && team), "and the line is drawn" + where);
-        }
-    }
-
     private static void Pictures()
     {
         var figure = Enumerable.Repeat(-1, 256).ToArray();
@@ -154,7 +127,7 @@ internal static class PlayerPanelSignsTests
         foreach (bool sure in new[] { false, true })
             Check(Has(Mark(PanelStar.None, PanelTeam.Together, sure), null, 0xFFFFFF) == !sure, "no white line around a team");
         Check(Has(Mark(PanelStar.None, PanelTeam.Alone), null, 0xFFFFFF), "but around somebody alone");
-        Check(PickInk.GroupLine.Length == PickInk.Group.Length && PickInk.GroupLine.Distinct().Count() == 4, "every team has its own line");
+        Check(PickInk.GroupLine.Length == 4 && PickInk.GroupLine.Distinct().Count() == 4, "every team has its own line");
         // The one behind is at the left, next to the upper edge.
         Check(Left(PanelTeam.Together) && !Left(PanelTeam.Alone), "nobody stands behind somebody alone");
         Check(PanelSignDraw.Gray(-1) == -1 && PanelSignDraw.Gray(0x111111) == 0x111111, "what is empty or a contour stays");

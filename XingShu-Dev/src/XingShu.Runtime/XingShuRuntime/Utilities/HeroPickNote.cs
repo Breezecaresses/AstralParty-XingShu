@@ -20,32 +20,42 @@ internal static class PickCard
         internal bool Left;
     }
 
-    private const int TitleSize = 32, OtherTitle = 29, BodySize = 27, SmallSize = 25, Spacing = 7;
-    private const float PadX = 22f, PadY = 18f, Between = 6f, Apart = 15f, ButtonHigh = 66f, Away = 14f, Margin = 12f, Corner = 15f, Rim = 3f, Coming = .1f, Again = .25f;
+    private const int TitleSize = 32, BodySize = 27, Spacing = 7;
+    private const float PadX = 22f, PadY = 18f, Between = 6f, Away = 14f, Margin = 12f, Corner = 15f, Rim = 3f, Coming = .1f, Again = .25f;
 
     private static readonly List<GTextField> Labels = new List<GTextField>();
-    private static readonly List<float> Rules = new List<float>();
+    private static readonly List<Key> Keys = new List<Key>();
     private static readonly EventCallback1 Heard = Hear;
 
-    private static GComponent _box, _button;
-    private static PanelCanvas _plate, _key;
+    private static GComponent _box;
+    private static PanelCanvas _plate;
+    private static PersonSheet _sheet;
     private static Stage _stage;
     // Who it is about, and who has just been closed by the tap that is still going on.
     private static object _who, _closed;
     private static Func<PickNote> _ask;
     private static Func<Spot> _where;
-    private static Action _press;
+    private static Action<PersonDeed> _press;
     private static string _said;
     private static float _opened, _next, _w, _h, _most, _pixel;
     private static int _used;
+
+    // A button, and what it does by now.
+    private sealed class Key
+    {
+        internal GComponent Area;
+        internal PersonSheet Face;
+        // What it does, and what it did when the finger came down: it may have been written again since.
+        internal PersonDeed Deed, Pressed;
+    }
 
     internal static bool Shows(object who) => who != null && Equals(_who, who);
 
     internal static bool Open => _who != null;
 
     // A tap on something of somebody. ask: null as soon as there is nothing to say any more, and it
-    // closes. press: what its button does.
-    internal static void Tap(object who, Func<PickNote> ask, Func<Spot> where, Action press)
+    // closes. press: what its buttons do.
+    internal static void Tap(object who, Func<PickNote> ask, Func<Spot> where, Action<PersonDeed> press)
     {
         bool same = Equals(_closed, who) || Equals(_who, who);
         Close();
@@ -75,8 +85,9 @@ internal static class PickCard
         if (_stage != null) _stage.RemoveCapture("onTouchBegin", Heard);
         _stage = null;
         Labels.Clear();
+        Keys.Clear();
         PanelParts.Drop(ref _box);
-        _button = null;
+        _sheet = null;
     }
 
     private static void Listen()
@@ -116,7 +127,7 @@ internal static class PickCard
         {
             _next = now + Again;
             PickNote note = _ask();
-            if (note == null || note.Parts.Count == 0)
+            if (note == null || note.Empty)
             {
                 Close();
                 return;
@@ -139,110 +150,107 @@ internal static class PickCard
     {
         PanelParts.Drop(ref _box);
         Labels.Clear();
+        Keys.Clear();
         _box = new GComponent { name = "XINGSHU_PickCard", visible = false, sortingOrder = int.MaxValue - 90 };
         XingShuOverlayInput.Protect(_box);
         _box.onClick.Add((EventCallback0)Close);
         GRoot.inst.AddChild(_box);
         _plate = new PanelCanvas(_box);
-        _button = new GComponent { name = "XINGSHU_PickCardButton" };
-        XingShuOverlayInput.Protect(_button);
-        _key = new PanelCanvas(_button);
-        _button.onTouchBegin.Add((EventCallback0)(() => _button.alpha = .7f));
-        _button.onTouchEnd.Add((EventCallback0)(() => _button.alpha = 1f));
-        _button.onRollOut.Add((EventCallback0)(() => _button.alpha = 1f));
-        _button.onClick.Add((EventCallback0)Press);
-        _box.AddChild(_button);
+        _sheet = new PersonSheet(_box);
     }
 
-    private static void Press()
+    private static Key Another()
     {
-        Action press = _press;
-        Close();
-        press?.Invoke();
+        var key = new Key { Area = new GComponent { name = "XINGSHU_PickCardButton" } };
+        XingShuOverlayInput.Protect(key.Area);
+        key.Face = new PersonSheet(key.Area);
+        key.Area.onTouchBegin.Add((EventCallback0)(() =>
+        {
+            key.Pressed = key.Deed;
+            key.Area.alpha = .7f;
+        }));
+        key.Area.onTouchEnd.Add((EventCallback0)(() => key.Area.alpha = 1f));
+        key.Area.onRollOut.Add((EventCallback0)(() => key.Area.alpha = 1f));
+        key.Area.onClick.Add((EventCallback0)(() =>
+        {
+            if (key.Pressed != key.Deed) return;
+            Action<PersonDeed> press = _press;
+            Close();
+            press?.Invoke(key.Deed);
+        }));
+        _box.AddChild(key.Area);
+        return key;
     }
 
     private static void Write(PickNote note, Spot spot)
     {
         if (PanelParts.Lost(_box, GRoot.inst)) Build();
-        float most = spot.Most, room = Mathf.Min(spot.Lowest, GRoot.inst.height - Margin) - Margin;
-        Set(note, most);
-        if (_h > room && spot.Wider > most) Set(note, most = spot.Wider);
-        while (_h > room && note.Shorten()) Set(note, most);
-        // It may be written after FairyGUI has been through the stage.
-        PanelParts.Finish(_box);
-    }
-
-    private static void Set(PickNote note, float widest)
-    {
-        _used = 0;
-        Rules.Clear();
-        float most = widest - 2f * PadX, y = PadY, wide = 0f;
-        float place = 0f;
-        GTextField corner = null;
-        if (!string.IsNullOrEmpty(note.Place))
+        float room = Mathf.Min(spot.Lowest, GRoot.inst.height - Margin) - Margin;
+        PersonPlan plan = note.Person == null ? null : PersonCard.Card(note.Person, spot.Most, spot.Wider, room, _pixel);
+        if (plan != null) Set(plan);
+        else
         {
-            corner = Next(_box, SmallSize, PanelInk.Soft, note.Place, most);
-            place = corner.textWidth + 18f;
+            _sheet.Hide();
+            Set(note.Lines, spot.Most);
+            while (_h > room && note.Shorten()) Set(note.Lines, spot.Most);
         }
-        for (int i = 0; i < note.Parts.Count; i++)
-        {
-            PickSay part = note.Parts[i];
-            if (i > 0)
-            {
-                Rules.Add(y + Apart * .5f - Between * .5f);
-                y += Apart;
-            }
-            Put(i == 0 ? TitleSize : OtherTitle, part.Title, part.Ink, most - (i == 0 ? place : 0f), ref y, ref wide, i == 0 ? place : 0f);
-            Put(BodySize, part.Body, PanelInk.Text, most, ref y, ref wide);
-            Put(SmallSize, part.Small, PanelInk.Soft, most, ref y, ref wide);
-        }
-        y -= Between;
-        if (note.Button != null)
-        {
-            GTextField words = Next(_button, BodySize, PickInk.OnLit, note.Button, most - 24f);
-            wide = Math.Max(wide, words.textWidth + 40f);
-            y += Apart;
-            _w = PanelGrid.Snap(wide + 2f * PadX, _pixel);
-            float w = _w - 2f * PadX;
-            _button.SetXY(PadX, y);
-            _button.SetSize(w, ButtonHigh);
-            words.SetXY((w - words.textWidth) * .5f - 2f, (ButtonHigh - words.textHeight) * .5f);
-            var key = new PanelBox(0f, 0f, w, ButtonHigh);
-            _key.Mesh.Clear(_pixel);
-            _key.Mesh.RoundRect(key, 13f, PanelInk.Ink);
-            _key.Mesh.RoundRect(key.Grow(-Rim), 13f - Rim, PanelInk.Lit);
-            _key.Paint(key);
-            y += ButtonHigh;
-        }
-        else _w = PanelGrid.Snap(wide + 2f * PadX, _pixel);
-        PanelParts.Show(_button, note.Button != null);
-        for (int i = _used; i < Labels.Count; i++) PanelParts.Show(Labels[i], false);
-        _h = PanelGrid.Snap(y + PadY, _pixel);
-        if (corner != null) corner.SetXY(_w - PadX - corner.textWidth - 4f, PadY + (TitleSize - SmallSize) * .6f);
+        for (int i = plan?.Buttons.Count ?? 0; i < Keys.Count; i++) PanelParts.Show(Keys[i].Area, false);
+        for (int i = plan == null ? _used : 0; i < Labels.Count; i++) PanelParts.Show(Labels[i], false);
         _box.SetSize(_w, _h);
         var face = new PanelBox(0f, 0f, _w, _h);
         _plate.Mesh.Clear(_pixel);
         _plate.Mesh.RoundRect(face.Grow(Rim), Corner + Rim, PanelInk.Ink);
         _plate.Mesh.RoundRect(face, Corner, PanelInk.Face);
-        foreach (float at in Rules) _plate.Mesh.RoundRect(new PanelBox(PadX, at - 1f, _w - 2f * PadX, 2f), 1f, PanelInk.Mark);
         _plate.Paint(face.Grow(Rim + _pixel));
+        // It may be written after FairyGUI has been through the stage.
+        PanelParts.Finish(_box);
     }
 
-    // beside: how much of the line somebody else needs.
-    private static void Put(int size, string words, int color, float most, ref float y, ref float wide, float beside = 0f)
+    private static void Set(PersonPlan plan)
+    {
+        _w = plan.W;
+        _h = plan.H;
+        _sheet.Show(plan.Part, _pixel);
+        for (int i = 0; i < plan.Buttons.Count; i++)
+        {
+            if (i == Keys.Count) Keys.Add(Another());
+            Key key = Keys[i];
+            PersonButton button = plan.Buttons[i];
+            key.Deed = button.Deed;
+            key.Area.SetXY(button.Box.X, button.Box.Y);
+            key.Area.SetSize(button.Box.W, button.Box.H);
+            key.Area.alpha = 1f;
+            var part = new StatsPart();
+            PersonCard.Button(part, button.Deed, button.Box.W, button.Box.H);
+            key.Face.Show(part, _pixel);
+            PanelParts.Show(key.Area, true);
+        }
+    }
+
+    private static void Set(PickSay say, float widest)
+    {
+        _used = 0;
+        float most = widest - 2f * PadX, y = PadY, wide = 0f;
+        Put(TitleSize, say.Title, say.Ink, most, ref y, ref wide);
+        Put(BodySize, say.Body, PanelInk.Text, most, ref y, ref wide);
+        _w = PanelGrid.Snap(wide + 2f * PadX, _pixel);
+        _h = PanelGrid.Snap(y - Between + PadY, _pixel);
+    }
+
+    private static void Put(int size, string words, int color, float most, ref float y, ref float wide)
     {
         if (string.IsNullOrEmpty(words)) return;
-        GTextField label = Next(_box, size, color, words, most);
+        GTextField label = Next(size, color, words, most);
         label.SetXY(PadX, y);
         y += label.textHeight + Between;
-        wide = Math.Max(wide, label.textWidth + beside);
+        wide = Math.Max(wide, label.textWidth);
     }
 
-    private static GTextField Next(GComponent parent, int size, int color, string words, float most)
+    private static GTextField Next(int size, int color, string words, float most)
     {
         if (_used == Labels.Count) Labels.Add(new GTextField { touchable = false, autoSize = AutoSizeType.Height, align = AlignType.Left });
         GTextField label = Labels[_used++];
-        if (label.parent != parent) parent.AddChild(label);
+        if (label.parent != _box) _box.AddChild(label);
         TextFormat format = label.textFormat;
         format.font = PanelLabel.Words;
         format.size = size;

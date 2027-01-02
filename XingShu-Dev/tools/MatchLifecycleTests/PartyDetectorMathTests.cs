@@ -304,16 +304,16 @@ internal static class PartyDetectorMathTests
             new PartyDetectorMath.PlayerInput { Uid = 504, Nick = "", SeatIndex = 4, GuildId = 5 },
         };
         PartyDetectorMath.RoomSnapshot snap = PartyDetectorMath.AnalyzeLocal(9005, true, inputs);
-        Check(Describe(snap, 501) == "与 乙 组队\n依据：游戏数据显示，一起组队匹配进来的", "A party is stated as a fact: " + Describe(snap, 501));
-        Check(Describe(snap, 503) == "与 UID 504 在同一个星社，不一定组队", "A guild is no party, and a player without a name has a number: " + Describe(snap, 503));
+        Check(Describe(snap, 501) == "Queued 乙", "A party is stated as a fact: " + Describe(snap, 501));
+        Check(Describe(snap, 503) == "SameGuild UID 504", "A guild is no party: " + Describe(snap, 503));
         inputs[2].MatchTeamId = 7001;
         snap = PartyDetectorMath.AnalyzeLocal(9005, true, inputs);
-        Check(Describe(snap, 501) == "与 乙、丙 组队\n依据：游戏数据显示，一起组队匹配进来的", "Several partners are told apart: " + Describe(snap, 501));
+        Check(Describe(snap, 501) == "Queued 乙、丙", "Several partners are told apart: " + Describe(snap, 501));
         inputs[2].MatchTeamId = 0;
         inputs[1].MatchTeamId = 0;
         inputs[3].GuildId = 0;
         snap = PartyDetectorMath.AnalyzeLocal(9005, true, inputs);
-        Check(Describe(snap, 501) == "没有发现与其他玩家组队", "Somebody without company is told so");
+        Check(snap.PlayersByUid[501].GroupId.Length == 0 && snap.PlayersByUid[501].PartnerUids.Count == 0, "Somebody without company is with nobody");
 
         var cloud = new Dictionary<string, object>
         {
@@ -332,12 +332,16 @@ internal static class PartyDetectorMathTests
             }
         };
         snap = PartyDetectorMath.MergeCloudResponse(9005, true, inputs, cloud);
-        Check(Describe(snap, 501) == "可能与 丙 组队\n推测依据：近期同场 3 局", "A guess names its reason: " + Describe(snap, 501));
-        Check(Describe(snap, 503).StartsWith("可能与 甲 组队\n推测依据："), "Also without a reason of its own: " + Describe(snap, 503));
-        Check(PartyDetectorMath.Describe(null, null) == string.Empty, "Nothing to say about nobody");
+        Check(Describe(snap, 501) == "Likely 丙", "A guess is told apart: " + Describe(snap, 501));
+        Check(Describe(snap, 503) == "Likely 甲", "Also without a reason of its own: " + Describe(snap, 503));
     }
 
-    private static string Describe(PartyDetectorMath.RoomSnapshot snap, long uid) => PartyDetectorMath.Describe(snap, snap.PlayersByUid[uid]);
+    private static string Describe(PartyDetectorMath.RoomSnapshot snap, long uid)
+    {
+        PartyDetectorMath.PlayerResult player = snap.PlayersByUid[uid];
+        string names = string.Join("、", player.PartnerUids.ConvertAll(id => string.IsNullOrEmpty(snap.PlayersByUid[id].Nick) ? "UID " + id : snap.PlayersByUid[id].Nick));
+        return player.Evidence + " " + names;
+    }
 
     private static void TestAllSolo()
     {

@@ -10,28 +10,30 @@ namespace XingShuRuntime.Utilities;
 internal sealed class PanelEdgeSigns
 {
     // The one on the logo of XingShu.
-    private const int Mascot = 107;
+    internal static int[] Mascot() => BallFigures.Get(107)?.Ink;
 
-    private readonly Func<PanelRow, bool, string> _say;
+    private readonly Func<PanelRow, bool, PersonRow> _say;
     private GComponent _layer;
     // The figure and the team, each with its own words. On a phone they are too small for that:
     // there the first has all of it and tells about both.
     private readonly GComponent[] _areas = new GComponent[2];
     private PanelCanvas _cells;
-    private PanelMark _mark, _liveMark, _noteMark;
+    private PanelMark _mark;
     private float _edge, _screen, _pixel;
-    private bool _phone, _combined, _drawn, _figured, _noteFigured;
-    // On a phone: what the figure and the team say, and where that is written.
-    private readonly string[] _told = new string[2];
-    private readonly GRichTextField[] _words = new GRichTextField[2];
-    private readonly Func<GComponent, Vector2> _fill;
-    private PanelCanvas _pictures;
+    // combined: there is a finger, so one place to tap tells about both. With a mouse at a phone each has its own.
+    private bool _phone, _combined, _drawn, _figured;
+    // What the figure and the team say, and both of them for a finger.
+    private readonly PersonTip[] _tips = new PersonTip[2];
+    private PersonTip _all;
 
     // say: what there is to know about the figure, or about the team, for whoever points at it.
-    internal PanelEdgeSigns(Func<PanelRow, bool, string> say)
+    internal PanelEdgeSigns(Func<PanelRow, bool, PersonRow> say)
     {
         _say = say;
-        _fill = Fill;
+        // They are drawn with the same pieces as on the screens before a match.
+        HeroPickDraw.Measure = StatsRuler.Measure;
+        HeroPickDraw.Mascot = Mascot;
+        StatsDraw.Sign = PanelSignDraw.Stamp;
     }
 
     internal void Show(PanelRow row, PanelMark mark)
@@ -44,8 +46,7 @@ internal sealed class PanelEdgeSigns
         float edge = PlayerPanelRows.Edge(row), screen = PlayerPanelRows.ScreenEdge(row), pixel = PlayerPanelRows.Pixel;
         bool phone = XingShuMobileUIHelper.IsMobile;
         bool combined = phone && Stage.touchScreen;
-        _liveMark = mark;
-        int[] figure = mark.Star != PanelStar.None ? BallFigures.Get(Mascot)?.Ink : null;
+        int[] figure = mark.Star != PanelStar.None ? Mascot() : null;
         if (!_drawn || !_mark.Same(mark) || _edge != edge || _screen != screen || _pixel != pixel || _phone != phone || _combined != combined || _figured != (figure != null))
         {
             // What was there before is wrong by now, so it does not stay.
@@ -81,14 +82,19 @@ internal sealed class PanelEdgeSigns
     {
         _layer = PanelParts.Layer(row.Card, "XINGSHU_PanelSigns", PanelParts.TagOrder);
         _cells = new PanelCanvas(_layer);
-        for (int i = 0; i < _areas.Length; i++) _areas[i] = Area(row, i == 0);
+        _all = new PersonTip(() => Tell(row, true, true), true);
+        for (int i = 0; i < _areas.Length; i++)
+        {
+            bool star = i == 0;
+            _tips[i] = new PersonTip(() => Tell(row, star, !star), false);
+            _areas[i] = Area(row, _tips[i]);
+        }
     }
 
-    private GComponent Area(PanelRow row, bool star)
+    private GComponent Area(PanelRow row, PersonTip tip)
     {
         var area = new GComponent { name = "XINGSHU_PanelSignsArea", opaque = true };
-        Func<string> say = () => _say(row, star);
-        if (!Stage.touchScreen) PanelTip.Attach(area, say, PanelTip.Side.Right);
+        if (!Stage.touchScreen) PanelTip.Attach(area, tip.Key, PanelTip.Side.Right, tip.Fill);
         area.onClick.Add((EventCallback1)(context =>
         {
             // A finger has nothing to point with. For a mouse it is a part of the card.
@@ -96,8 +102,8 @@ internal sealed class PanelEdgeSigns
             if (Stage.touchScreen)
             {
                 context.StopPropagation();
-                if (_combined) PanelTip.Pin(area, () => Tell(row), PanelTip.Side.Right, _fill);
-                else PanelTip.Pin(area, say, PanelTip.Side.Right);
+                PersonTip said = _combined ? _all : tip;
+                PanelTip.Pin(area, said.Key, PanelTip.Side.Right, said.Fill);
             }
             else row.Card?.btn_Label?.onClick.Call();
         }));
@@ -127,46 +133,13 @@ internal sealed class PanelEdgeSigns
         row.Cover(_layer, seen);
     }
 
-    // Only tells when it has to be laid out again.
-    private string Tell(PanelRow row)
+    private PersonSay Tell(PanelRow row, bool star, bool team)
     {
-        for (int i = 0; i < _told.Length; i++) _told[i] = _say(row, i == 0);
-        if (string.IsNullOrEmpty(_told[0]) && string.IsNullOrEmpty(_told[1])) return null;
-        _noteMark = _liveMark;
-        _noteFigured = _noteMark.Star != PanelStar.None && BallFigures.Get(Mascot)?.Ink != null;
-        return _told[0] + "/" + _told[1] + "/" + _noteMark.Star + _noteMark.Team + _noteMark.Color + _noteMark.Sure + _noteFigured;
-    }
-
-    private Vector2 Fill(GComponent into)
-    {
-        float pixel = PlayerPanelRows.Pixel;
-        bool rebuild = _pictures == null || !PanelParts.Alive(_words[0]) || _words[0].parent != into
-            || !PanelParts.Alive(_words[1]) || _words[1].parent != into;
-        if (rebuild)
-        {
-            into.RemoveChildren();
-            _pictures = new PanelCanvas(into);
-            for (int i = 0; i < _words.Length; i++) into.AddChild(_words[i] = PanelTip.Words());
-        }
-        for (int i = 0; i < _words.Length; i++)
-        {
-            bool there = !string.IsNullOrEmpty(_told[i]);
-            PanelParts.Show(_words[i], there);
-            _words[i].SetSize(PanelSignNote.Room(pixel), 10f);
-            _words[i].text = there ? _told[i] : "";
-        }
-        GRichTextField star = _words[0], team = _words[1];
-        PanelSignNote note = PanelSignNote.Lay(star.textWidth, string.IsNullOrEmpty(_told[0]) ? 0f : star.textHeight,
-            team.textWidth, string.IsNullOrEmpty(_told[1]) ? 0f : team.textHeight, pixel);
-        star.SetXY(note.WordsX, note.StarY);
-        team.SetXY(note.WordsX, note.TeamY);
-        PanelMark mark = _noteMark;
-        if (string.IsNullOrEmpty(_told[0])) mark.Star = PanelStar.None;
-        if (string.IsNullOrEmpty(_told[1])) mark.Team = PanelTeam.None;
-        _pictures.Mesh.Clear(pixel);
-        PanelSignDraw.Note(_pictures.Mesh, note, mark, mark.Star != PanelStar.None ? BallFigures.Get(Mascot)?.Ink : null);
-        _pictures.Paint(new PanelBox(0f, 0f, note.Wide, note.High));
-        return new Vector2(note.Wide, note.High);
+        var say = new PersonSay();
+        PersonRow one = star ? _say(row, true) : null, other = team ? _say(row, false) : null;
+        if (one != null) say.Rows.Add(one);
+        if (other != null) say.Rows.Add(other);
+        return say;
     }
 
     internal void Clear()
@@ -176,17 +149,14 @@ internal sealed class PanelEdgeSigns
             PanelTip.Leave(_areas[i]);
             _areas[i] = null;
         }
-        PanelTip.ReleaseOwner(_fill);
+        foreach (PersonTip tip in _tips) PanelTip.ReleaseOwner(tip?.Fill);
+        PanelTip.ReleaseOwner(_all?.Fill);
         PanelParts.Drop(ref _layer);
         _cells = null;
-        _pictures = null;
-        Array.Clear(_words, 0, _words.Length);
-        Array.Clear(_told, 0, _told.Length);
+        _all = null;
+        Array.Clear(_tips, 0, _tips.Length);
         _drawn = false;
         _figured = false;
-        _noteFigured = false;
-        _liveMark = default;
-        _noteMark = default;
     }
 }
 
