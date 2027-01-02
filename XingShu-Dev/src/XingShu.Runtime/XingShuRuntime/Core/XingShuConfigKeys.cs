@@ -1256,4 +1256,12 @@ internal static class XingShuConfigKeys
 	// 角色专属模块（hero-tools）里的艾玛发牌隐藏：选牌弹窗右下角小眼睛收起查看棋盘
 	internal const string EmmaCardPeekEnabled = "XINGSHU_EMMA_CARD_PEEK_ENABLED";
 	internal const bool EmmaCardPeekEnabledDefault = true;
+
+	// 好友聊天独立模块（friend-chat：对局菜单里查看和回复好友消息）
+	internal const string FriendChatEnabled = "XINGSHU_FRIEND_CHAT_ENABLED";
+	internal const bool FriendChatEnabledDefault = true;
+	internal const string FriendChatNotice = "XINGSHU_FRIEND_CHAT_NOTICE";
+	internal const bool FriendChatNoticeDefault = true;
+	internal const string FriendChatDiscreet = "XINGSHU_FRIEND_CHAT_DISCREET"; // 直播时不显示名字和内容
+	internal const bool FriendChatDiscreetDefault = false;
 }

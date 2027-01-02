@@ -89,7 +89,7 @@ public sealed class MissionPanelRuntime : MonoBehaviour
             UISettingInBattleWindow pane = null;
             if (ShowInMenu && PlayerPanelRows.InMatch && !PlayerPanelRows.Tutorial && SimpleSingletonProvider<UIManager>.hasInstance)
                 pane = ShownNativeWindows.Find<SettingInBattleWindow>(SimpleSingletonProvider<UIManager>.inst)?.contentPane as UISettingInBattleWindow;
-            if (pane == null || pane.isDisposed) ClearMenu();
+            if (pane == null || pane.isDisposed || FriendChatRuntime.Covers) ClearMenu();
             else TickMenu(pane);
             _tab.Tick(ShowInRoom);
             _wait.Tick(ShowInRoom);

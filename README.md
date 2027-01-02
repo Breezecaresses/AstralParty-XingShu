@@ -59,7 +59,7 @@
 **AstralParty-XingShu (星枢)** is a multi-platform pure launcher, mod workshop, replay workstation, and modular in-game runtime suite built for *Astral Party* (吉星派对):
 
 1. **AstralParty-Hub (Desktop & Web)**: Built with Tauri 2 + Rust + React 19 + TypeScript. Launches vanilla clients out of the box and embeds a local post-update plugin adapter (`XingShuRuntimeAdapter`), universal local mod compatibility engine (`CAB-*` fingerprint matching, native RML `mod.json` patching, lossless `Texture2D -> modimg`, pre-validated archive extraction, and managed .NET assembly verification), cloud hosted spectator pool, all-PC multi-channel alt spectating, `.rep` replay analysis, and Workshop integration.
-2. **XingShu Official Plugin Mod (`r9.13` PC / `android-preview9.17` Android, C# / Unity)**: Independent hot-updatable in-game runtime featuring **SkinEngine** (fine skin framework) plus **48 independently toggleable official modules** and the unified **Tiles & Beside** settings center across both PC and Android.
+2. **XingShu Official Plugin Mod (`r9.13` PC / `android-preview9.17` Android, C# / Unity)**: Independent hot-updatable in-game runtime featuring **SkinEngine** (fine skin framework) plus **49 independently toggleable official modules** and the unified **Tiles & Beside** settings center across both PC and Android.
 3. **Android Pure Launcher (Standalone Repo `AstralParty-XingShu-Android`, Kotlin / Jetpack Compose)**: Material 3 companion app (`v0.4.5`) supporting native `skin_pack` & hardened `modimg` installation, Root / Local Wireless ADB / Shizuku, remote `android-core-manifest.json` hot-updates (paired with `preview9.17` zero-permission in-game self-hot-updating), tablet landscape layout, 47 official modules, and PE Mod Workshop.
 
 ---

@@ -624,6 +624,16 @@ internal static class CenterCatalog
         },
         new CenterFeature
         {
+            Group = "room", Id = "friend-chat", Tab = 52, Title = "好友|聊天", Old = "局内聊天 私聊 回消息 好友消息 聊天表情 草稿 继续写 未读",
+            What = "对局里也能和好友聊天。电脑按 Esc，手机点左上角的菜单，再点“好友聊天”。轮到你操作时会切回对局，没打完的字会留着。",
+            First = new[]
+            {
+                S("notice", "有新消息时提示", "左上角显示好友的头像和未读数，点一下直接打开。还有没打完的字时，写“继续写”"),
+                S("discreet", "直播时不显示名字和内容", "提示只写“有新消息”，不显示是谁、写了什么。游戏设置里开了隐藏他人昵称时，也会这样"),
+            },
+        },
+        new CenterFeature
+        {
             Group = "room", Id = "room-record-helper", Tab = 39, Title = "快速|建房", Old = "房间记录助手 一键建房 人机",
             What = "记住上次的房间设置，常用的房间点一下就开。",
             First = new[] { S("start", "人不满也直接开局", "只在你当房主的自定义房有效，空位不放电脑。选常用房间时，会改成那间存的设置"), B("rooms", "常用房间", "管理") },

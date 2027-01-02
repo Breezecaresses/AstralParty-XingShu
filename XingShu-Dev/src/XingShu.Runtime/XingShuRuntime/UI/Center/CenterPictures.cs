@@ -66,6 +66,7 @@ internal static class CenterPictures
         ["mission-panel"] = Moment(240, 110, 480, MissionPanel, true),
         ["auto-thanks"] = Match(0, 60, 300, AutoThanks),
         ["quick-phrases"] = Match(0, 60, 300, QuickPhrases),
+        ["friend-chat"] = Moment(240, 110, 480, FriendChat, true),
         ["game-speed"] = Match(720, 330, 240, GameSpeed),
         ["skip-animation"] = Moment(240, 120, 480, SkipAnimation, true),
         ["thinking-time"] = Match(700, 380, 260, ThinkingTime),
@@ -943,6 +944,29 @@ internal static class CenterPictures
         s.Shape(tail, 0f, White);
         s.Rect(161f, y + 2.5f, 6f, 13f, 0f, White);
         s.Words("集火它！", 226f, y + 14f, 21f, Pink);
+    }
+
+    private static void FriendChat(CenterSketch s)
+    {
+        s.Box(266f, 136f, 428f, 200f, Plate, 16f, 4f);
+        for (int i = 0; i < 3; i++)
+        {
+            float y = 148f + i * 60f;
+            s.Box(278f, y, 124f, 54f, i == 0 ? 0x2F6BFF : CenterInk.Cell, 10f, i == 0 ? 3f : 0f, White);
+            s.Head(Heads[i], 285f, y + 7f, 40f);
+            s.Rect(334f, y + 14f, 54f, 9f, 3f, i == 0 ? White : CenterInk.Idle);
+            s.Rect(334f, y + 31f, 38f, 8f, 3f, i == 0 ? 0xB9CCFF : 0x6D648C);
+        }
+        s.Head(Heads[0], 416f, 150f, 38f);
+        s.Box(464f, 150f, 130f, 38f, White, 10f);
+        s.Words("来一局吗？", 529f, 176f, 19f, Ink);
+        s.Box(560f, 206f, 122f, 38f, Yellow, 10f);
+        s.Words("打完就来", 621f, 232f, 19f, OnYellow);
+        s.Box(414f, 282f, 196f, 40f, White, 10f);
+        s.Words("这把快赢", 424f, 309f, 19f, Ink, Left);
+        s.Rect(506f, 290f, 3f, 24f, 0f, Pink);
+        s.Box(620f, 282f, 62f, 40f, Pink, 10f);
+        s.Words("发送", 651f, 309f, 19f, White);
     }
 
     private static void GameSpeed(CenterSketch s)

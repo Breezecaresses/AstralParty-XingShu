@@ -68,6 +68,7 @@ MODULE_GROUP_BY_ID = {
     "fps-unlock": "操作与画面",
     "auto-thanks": "快捷与娱乐",
     "quick-phrases": "快捷与娱乐",
+    "friend-chat": "快捷与娱乐",
     "auto-praise": "快捷与娱乐",
     "color-nickname": "快捷与娱乐",
     "lazy-helper": "快捷与娱乐",
