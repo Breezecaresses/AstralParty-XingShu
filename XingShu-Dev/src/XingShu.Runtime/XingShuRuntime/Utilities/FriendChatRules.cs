@@ -305,16 +305,16 @@ internal sealed class FriendChatDesk
 // is a shortcut there. So for a moment all keys are kept from it, until they have been let go of.
 internal sealed class FriendChatHush
 {
-    internal const float Least = .35f, Most = 1.5f;
-    private float _from = -1f;
+    internal const double Least = .35d, Most = 1.5d;
+    private double _from = -1d;
 
-    internal void Begin(float now) => _from = now;
+    internal void Begin(double now) => _from = now;
 
-    internal bool On(float now, bool pressed)
+    internal bool On(double now, bool pressed)
     {
-        if (_from < 0f) return false;
-        float passed = now - _from;
-        if (passed >= Most || passed >= Least && !pressed || passed < 0f) _from = -1f;
-        return _from >= 0f;
+        if (_from < 0d) return false;
+        double passed = now - _from;
+        if (passed >= Most || passed >= Least && !pressed || passed < 0d) _from = -1d;
+        return _from >= 0d;
     }
 }

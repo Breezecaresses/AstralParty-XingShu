@@ -84,8 +84,16 @@ internal sealed class HiroCourseRuntime : MonoBehaviour
         _instance = this;
     }
 
+    private void OnDisable()
+    {
+        if (_course == null) return;
+        _course = null;
+        FightHudRuntime.ClearCourse();
+    }
+
     private void OnDestroy()
     {
+        OnDisable();
         if (_instance == this) _instance = null;
     }
 
@@ -109,13 +117,17 @@ internal sealed class HiroCourseRuntime : MonoBehaviour
         BattlePlayerData her = IsEnabled && PlayerPanelRows.InMatch && !PlayerPanelRows.Tutorial ? Her() : null;
         if (her == null)
         {
-            // What is not left again is gone after a moment.
-            _course = null;
+            if (_course != null)
+            {
+                _course = null;
+                FightHudRuntime.ClearCourse();
+            }
             return;
         }
         // The forecast may be a module that is not there. It has to hear of every event from now on.
         EventMonsterSpawnRuntime.Follow(gameObject);
         List<SpawnWave> waves = EventMonsterSpawnRuntime.Ahead(FightCourse.Ahead, out int now, out int limit);
+        if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return;
         GameLogicManager logic = SimpleSingletonProvider<GameLogicManager>.inst;
         FightCourse course = waves != null && Fights(logic, her.player.Id)
             ? FightCourse.Of(now, limit, waves, Figure, Picture(CharacterHandle.GetCharacterMap(Hero, CharacterType.Hero)), Stays(logic.room.curRoomInfo, her), Has(her, Anew))
@@ -129,6 +141,7 @@ internal sealed class HiroCourseRuntime : MonoBehaviour
     // Whoever plays here, or is being watched, if that is Hiro in a co-op match.
     private static BattlePlayerData Her()
     {
+        if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return null;
         GameLogicManager logic = SimpleSingletonProvider<GameLogicManager>.inst;
         RoomInfo room = logic?.room?.curRoomInfo;
         if (logic?.battle?.PlayerDatas == null || room?.info == null || room.State != Room.Types.State.Running || !room.IsPVE()) return null;

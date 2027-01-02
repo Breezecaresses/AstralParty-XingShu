@@ -45,6 +45,15 @@ for (const sizes of [[1], [38], [39], [40], [41], [47], [48], [8, 8, 8, 8, 8], [
   }
 }
 
+// 5. 防御性保护：异常尺寸（每页 <= 2 格或非正数）不能死循环，也不丢条目。
+for (const [columns, most, least] of [[0, 5, 5], [1, 2, 1], [2, 1, 1], [-1, 5, 1], [NaN, 5, 1]] as const) {
+  const items = group('甲', 5);
+  assert.deepEqual(intoPages([items], columns, most, least), [items], `${columns}/${most}/${least}`);
+}
+// 较小的 least 落入 <= 2 格时跳过，不影响正常分页。
+assert.deepEqual(intoPages([group('甲', 5)], 2, 3, 1).map((page) => page.length), [5]);
+assert.deepEqual(intoPages([group('甲', 10)], 2, 3, 1).map((page) => page.length), [5, 4, 1]);
+
 // -- 更新日志 ------------------------------------------------------------------
 const words = (parts: Array<{ text: string }>) => parts.map((part) => part.text).join('');
 

@@ -59,9 +59,12 @@ class HiroCourseContracts(unittest.TestCase):
     def test_only_for_her_and_only_in_a_coop_match(self):
         self.assertIn("internal const int Hero = 307;", RUNTIME)
         her = RUNTIME.split("private static BattlePlayerData Her()", 1)[1].split("\n    }\n", 1)[0]
-        for part in ("Room.Types.State.Running", "IsPVE()", "GetSelfPlayerData()", "HeroId == Hero"):
+        for part in ("SimpleSingletonProvider<GameLogicManager>.hasInstance", "Room.Types.State.Running", "IsPVE()", "GetSelfPlayerData()", "HeroId == Hero"):
             self.assertIn(part, her)
         self.assertIn("!PlayerPanelRows.Tutorial", RUNTIME)
+        # Disabling mid-fight clears the course right away rather than waiting for decay.
+        self.assertIn("FightHudRuntime.ClearCourse();", RUNTIME)
+        self.assertIn("private void OnDisable()", RUNTIME)
         # Without a layer it is not ready, though it may still be in the list.
         self.assertIn("one.Value.Progress >= 1", RUNTIME)
         # It reads, and sends nothing.
@@ -69,9 +72,11 @@ class HiroCourseContracts(unittest.TestCase):
 
     def test_the_result_is_not_given_away(self):
         gather = FIGHT.split("private FightFacts Gather(", 1)[1].split("\n    }\n", 1)[0]
-        self.assertIn("!_chosen && (Known.Course == null || Left.Course == null || Left.Course.Now == Known.Course.Now)", gather)
+        self.assertIn("Left.Course == null ? !Known.Course.Next.End : Left.Course.Now == Known.Course.Now", gather)
+        self.assertIn("if (_stage == FightStage.Challenge || !_chosen && sameStep) Known.Course = Left.Course;", gather)
         self.assertIn("Known.Course = Known.Course.In(Left.Course.Style);", gather)
         self.assertIn("Left.Course = Known.Course = Facts.Course = null;", FIGHT)
+        self.assertIn("internal static void ClearCourse()", FIGHT)
 
     def test_it_works_without_the_forecast(self):
         self.assertIn("EventMonsterSpawnRuntime.Follow(gameObject);", RUNTIME)
@@ -79,6 +84,12 @@ class HiroCourseContracts(unittest.TestCase):
         # Then the forecast itself shows nothing.
         self.assertEqual(2, switches.count("= Loaded && "))
         self.assertIn("LauncherModules.CanLoad(nameof(EventMonsterSpawnRuntime))", SPAWN)
+        # Headless Follow() avoids mounting MonsterHeadBadgeHost and resets lookahead state on session end.
+        self.assertIn("if (Loaded) MonsterHeadBadgeHost.Install(gameObject);", SPAWN)
+        self.assertIn("if (!Loaded && _farther <= 0)", SPAWN)
+        clear = SPAWN.split("private void ClearSession(", 1)[1].split("\n        }\n", 1)[0]
+        self.assertIn("_farther = 0;", clear)
+        self.assertIn("_limit = 0;", clear)
 
 
 if __name__ == "__main__":

@@ -843,6 +843,30 @@ internal static class FightHudLayoutTests
                                 // Below it, it stays where it has been put.
                                 if (down == 300f) Check(Math.Abs(from - room.Wide * .5f - aside) < .01f, where + ": it is not where it was put");
                             }
+        // Without any board piece, Board style still centers the course across the full top edge (even with states icons or a watch bar).
+        foreach (Screen screen in All)
+            foreach (float top in new[] { 0f, screen.Phone ? 58f : 48f })
+                foreach (bool withStates in new[] { false, true })
+                {
+                    FightRoom room = Room(screen, FightStage.AttackDie, FightSeat.Watcher);
+                    room.Top = top;
+                    var facts = new FightFacts { Course = ways[3] };
+                    if (withStates)
+                    {
+                        facts.AttackerStates = Icons(3);
+                        facts.DefenderStates = Icons(3);
+                    }
+                    List<FightPiece> placed = Placed(FightHudStyle.Board, facts, room, Usual());
+                    FightPiece course = One(placed, FightPart.Course);
+                    string where = screen.Name + ", board-without-board" + (withStates ? ", states" : "") + (top > 0f ? ", with a bar" : "");
+                    Check(course.Look == FightLook.Sentence && Math.Abs(course.X - room.Wide * .5f) < .01f, where + ": course should stay centered");
+                    Check(course.Count == ways[3].Steps.Count, where + ": course should keep all steps when centered");
+                    Grid.Begin();
+                    Native(room, screen.Phone);
+                    if (top > 0f) Grid.Box("the bar at the top", room.Wide * .5f - 300f, 0f, 600f, top - 2f);
+                    Look(placed, room, screen.Pixel, 7f, where);
+                    Grid.Check(where);
+                }
         foreach (Screen screen in All)
             foreach (FightStage stage in new[] { FightStage.Challenge, FightStage.Cards, FightStage.AttackDie, FightStage.Answer })
                 foreach (FightSeat seat in new[] { FightSeat.Watcher, FightSeat.Defender })

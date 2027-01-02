@@ -145,13 +145,13 @@ internal sealed class ChatScroll
             InputEvent input = context.inputEvent;
             if (input == null || input.button != 0) return;
             _finger = input.touchId;
-            Glide.Hold(Along(input.position), Time.unscaledTime);
+            Glide.Hold(Along(input.position), ThinkingClock.RealSeconds());
             context.CaptureTouch();
         }));
         Area.onTouchMove.Add((EventCallback1)(context =>
         {
             InputEvent input = context.inputEvent;
-            if (input != null && input.touchId == _finger) Glide.Drag(Along(input.position), Time.unscaledTime);
+            if (input != null && input.touchId == _finger) Glide.Drag(Along(input.position), ThinkingClock.RealSeconds());
         }));
         Area.onTouchEnd.Add((EventCallback1)(context =>
         {
@@ -159,14 +159,14 @@ internal sealed class ChatScroll
             if (_finger == NoFinger || input == null || input.touchId != _finger) return;
             _finger = NoFinger;
             bool still = Glide.Tap;
-            Glide.Let(Time.unscaledTime);
+            Glide.Let(ThinkingClock.RealSeconds());
             Vector2 at = Area.GlobalToLocal(input.position);
             if (still && Inside(at)) tap?.Invoke(Content(at));
         }));
         Area.onRemovedFromStage.Add((EventCallback0)(() =>
         {
             _finger = NoFinger;
-            if (Glide.Held) Glide.Let(float.MaxValue);
+            if (Glide.Held) Glide.Let(double.MaxValue);
         }));
         Area.AddEventListener("onMouseWheel", (EventCallback1)(context =>
         {
@@ -176,7 +176,7 @@ internal sealed class ChatScroll
 
     private float Along(Vector2 at)
     {
-        at = GRoot.inst.GlobalToLocal(at);
+        if (GRoot.inst != null) at = GRoot.inst.GlobalToLocal(at);
         return _across ? at.x : at.y;
     }
 
@@ -190,7 +190,7 @@ internal sealed class ChatScroll
         get
         {
             var nowhere = new Vector2(-9999f, -9999f);
-            if (Stage.touchScreen || !PanelParts.OnScreen(Area)) return nowhere;
+            if (Stage.touchScreen || Stage.inst == null || !PanelParts.OnScreen(Area)) return nowhere;
             Vector2 at = Area.GlobalToLocal(Stage.inst.touchPosition);
             return Inside(at) ? Content(at) : nowhere;
         }

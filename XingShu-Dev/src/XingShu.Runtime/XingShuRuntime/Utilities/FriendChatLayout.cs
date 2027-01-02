@@ -145,7 +145,8 @@ internal sealed class ChatGlide
     internal float Most { get; private set; }
     internal bool Held { get; private set; }
 
-    private float _speed, _dragged, _last, _lastAt;
+    private float _speed, _dragged, _last;
+    private double _lastAt;
 
     // Whether what was held has not been moved, so letting go of it is a click.
     internal bool Tap => _dragged <= Tapped;
@@ -176,7 +177,7 @@ internal sealed class ChatGlide
 
     internal void Wheel(float by) => To(At + by);
 
-    internal void Hold(float at, float now)
+    internal void Hold(float at, double now)
     {
         Held = true;
         _last = at;
@@ -184,10 +185,10 @@ internal sealed class ChatGlide
         _dragged = _speed = 0f;
     }
 
-    internal void Drag(float at, float now)
+    internal void Drag(float at, double now)
     {
         if (!Held) return;
-        float by = _last - at, passed = Math.Max(.001f, now - _lastAt);
+        float by = _last - at, passed = (float)Math.Max(.001d, now - _lastAt);
         _dragged += Math.Abs(by);
         At = Math.Min(Math.Max(0f, At + by), Most);
         _speed = _speed * .4f + by / passed * .6f;
@@ -195,11 +196,11 @@ internal sealed class ChatGlide
         _lastAt = now;
     }
 
-    internal void Let(float now)
+    internal void Let(double now)
     {
         Held = false;
         // It rested under the finger.
-        if (Tap || now - _lastAt > .1f) _speed = 0f;
+        if (Tap || now - _lastAt > .1d) _speed = 0f;
     }
 
     internal void Pass(float seconds)

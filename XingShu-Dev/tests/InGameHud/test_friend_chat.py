@@ -78,8 +78,21 @@ class FriendChatContracts(unittest.TestCase):
         self.assertEqual(2, runtime.count("onKeyDown.Retain()"))
         opening = method(runtime, "private async void Visit(")
         self.assertIn("Stage.inst.onKeyDown.Release();", opening.split("finally", 1)[1])
-        self.assertIn("GameSettings.KeyControl = GameSettings.GetKeyControlState();", runtime)
+        self.assertIn("GameSettings.KeyControl = _savedKeyControl;", runtime)
+        self.assertNotIn("GetKeyControlState()", runtime)
+        self.assertIn("Clear(true);", method(runtime, "private void OnDisable()"))
         self.assertIn("Clear();", method(runtime, "private void OnDestroy()"))
+
+    def test_real_clock_and_singleton_guards(self):
+        for rel in ("FriendChatRuntime.cs", "FriendChatSource.cs", "FriendChatNotice.cs", "FriendChatPage.cs", "FriendChatParts.cs"):
+            code = read("Utilities/" + rel)
+            self.assertNotIn("Time.unscaledTime", code, rel)
+            self.assertNotIn("Time.unscaledDeltaTime", code, rel)
+            self.assertIn("ThinkingClock.RealSeconds()", code, rel)
+        source = read("Utilities/FriendChatSource.cs")
+        self.assertIn("MonoSingletonProvider<NetManager>.hasInstance", source)
+        self.assertIn("SimpleSingletonProvider<UIManager>.hasInstance", source)
+        self.assertIn("FriendChatNotice::Look", shared("tools/RuntimeAdapterCompat.cs"))
 
     def test_the_cursor_only_goes_into_a_box_on_the_screen(self):
         # Asked for any sooner, the game believes that it is in there and takes no letter.
@@ -94,6 +107,7 @@ class FriendChatContracts(unittest.TestCase):
 
     def test_others_make_room_for_it(self):
         self.assertIn("FriendChatRuntime.Occupied(_slips);", read("Engine/MonsterHeadBadgeHost.cs"))
+        self.assertIn("FriendChatRuntime.Occupied(_chatCovers);", read("Utilities/PlayerCombatStatusHud.cs"))
         for name in ("EscRoster", "MissionPanelRuntime"):
             self.assertIn("FriendChatRuntime.Covers", read("Utilities/" + name + ".cs"), name)
         notice = read("Utilities/FriendChatNotice.cs")

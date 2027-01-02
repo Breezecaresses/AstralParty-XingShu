@@ -26,10 +26,20 @@ internal sealed class FriendChatKey
         // Somebody who watches has buttons of their own in the same place.
         bool watches = pane.playerType != null && pane.playerType.selectedIndex == 1;
         GObject lowest = null;
-        foreach (GObject part in watches
-            ? new GObject[] { pane.btn_AudienceMonsterLibrary, pane.btn_AudienceOpenSetting, pane.btn_AudienceLeaveRoom, pane.btn_AudienceQuitGame }
-            : new GObject[] { pane.btn_MonsterLibrary, pane.btn_OpenSetting, pane.btn_LeaveRoom, pane.btn_QuitGame })
-            if (PanelParts.Alive(part) && part.visible && (lowest == null || part.y > lowest.y)) lowest = part;
+        if (watches)
+        {
+            LowestOf(pane.btn_AudienceMonsterLibrary, ref lowest);
+            LowestOf(pane.btn_AudienceOpenSetting, ref lowest);
+            LowestOf(pane.btn_AudienceLeaveRoom, ref lowest);
+            LowestOf(pane.btn_AudienceQuitGame, ref lowest);
+        }
+        else
+        {
+            LowestOf(pane.btn_MonsterLibrary, ref lowest);
+            LowestOf(pane.btn_OpenSetting, ref lowest);
+            LowestOf(pane.btn_LeaveRoom, ref lowest);
+            LowestOf(pane.btn_QuitGame, ref lowest);
+        }
         if (lowest == null)
         {
             Hide();
@@ -51,6 +61,11 @@ internal sealed class FriendChatKey
         _face.SetXY(x, y);
         _button.Show(new PanelBox(x - Wide * .5f, y - High * .5f, Wide, High));
         PanelParts.Show(_root, true);
+    }
+
+    private static void LowestOf(GObject part, ref GObject lowest)
+    {
+        if (PanelParts.Alive(part) && part.visible && (lowest == null || part.y > lowest.y)) lowest = part;
     }
 
     private void Build(GComponent pane)

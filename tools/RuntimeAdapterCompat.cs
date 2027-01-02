@@ -1302,7 +1302,7 @@ internal sealed class SharedPart
 
     // Methods that only look where the game shows something of its own, to keep a panel off it. What is gone is in nobody's way.
     private static readonly HashSet<string> Surroundings = new HashSet<string>(("LandingThreatRuntime::Blocked EventMonsterSpawnRuntime::Opened EventMonsterSpawnRuntime::PresentBar EventMonsterSpawnRuntime::Occupied EventMonsterSpawnRuntime::BarOccupied EventMonsterSpawnRuntime::OpenedByGame LandingThreatRuntime::Occupied " +
-        "PlayerCombatStatusHud::CollectHeadCovers ScreenReader::Windows ScreenReader::KeepQuiet InsightView::ListTop RightEdge::Tiles RightEdge::Buttons MonsterOrderRuntime::LookAround MonsterOrderRuntime::Under").Split(' '));
+        "PlayerCombatStatusHud::CollectHeadCovers ScreenReader::Windows ScreenReader::KeepQuiet InsightView::ListTop RightEdge::Tiles RightEdge::Buttons MonsterOrderRuntime::LookAround MonsterOrderRuntime::Under FriendChatNotice::Look").Split(' '));
 
     internal static bool OnlyLooksAround(MethodDefinition method) { return Surroundings.Contains(method.DeclaringType.Name + "::" + method.Name); }
 

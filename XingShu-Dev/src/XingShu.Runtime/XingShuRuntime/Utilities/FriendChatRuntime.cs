@@ -34,8 +34,9 @@ public sealed class FriendChatRuntime : MonoBehaviour
     private SettingInBattleWindow _window;
     private BattleSignal _signal;
     // Open: the menu is there and not on its way out. Going: it is fading.
-    private float _goingAt, _keys;
-    private bool _open, _going, _stopped = true, _quiet, _still, _visiting;
+    private double _goingAt;
+    private float _keys;
+    private bool _open, _going, _stopped = true, _quiet, _still, _savedKeyControl, _visiting;
 
     public static bool IsEnabled
     {
@@ -101,7 +102,7 @@ public sealed class FriendChatRuntime : MonoBehaviour
             _window = SimpleSingletonProvider<UIManager>.hasInstance ? ShownNativeWindows.Find<SettingInBattleWindow>(SimpleSingletonProvider<UIManager>.inst) : null;
             var pane = _window?.contentPane as UISettingInBattleWindow;
             // It takes a third of a second to fade. Opened again before that, it never goes.
-            if (_going && Time.unscaledTime - _goingAt > 1f)
+            if (_going && ThinkingClock.RealSeconds() - _goingAt > 1d)
             {
                 _going = false;
                 Restore();
@@ -166,7 +167,9 @@ public sealed class FriendChatRuntime : MonoBehaviour
         PutAside(pane.btn_AudienceLeaveRoom);
         PutAside(pane.btn_AudienceQuitGame);
         GObject bar = pane.GetChild("n62");
-        float scale = UIContentScaler.scaleFactor, notch = Mathf.Max(0f, (GRoot.inst.width - Screen.safeArea.width / scale) * .5f);
+        float scale = Mathf.Max(.01f, UIContentScaler.scaleFactor);
+        float rootWidth = GRoot.inst != null ? GRoot.inst.width : pane.width;
+        float notch = Mathf.Max(0f, (rootWidth - Screen.safeArea.width / scale) * .5f);
         float right = bar != null && bar.visible ? bar.x : pane.width - notch, keys = 0f;
         if (Stage.keyboardInput && _page.Typing && TouchScreenKeyboard.visible)
         {
@@ -220,7 +223,7 @@ public sealed class FriendChatRuntime : MonoBehaviour
     private void Close(bool byHand)
     {
         _going = _open;
-        _goingAt = Time.unscaledTime;
+        _goingAt = ThinkingClock.RealSeconds();
         _open = false;
         _desk.Closed(byHand);
         _page?.Close();
@@ -247,7 +250,7 @@ public sealed class FriendChatRuntime : MonoBehaviour
             _desk.Writing = typing;
             Close(false);
             if (!typing || Stage.keyboardInput) return;
-            _hush.Begin(Time.unscaledTime);
+            _hush.Begin(ThinkingClock.RealSeconds());
             Keys();
         }
         catch (Exception ex) { _guard.Report(ex); }
@@ -257,10 +260,16 @@ public sealed class FriendChatRuntime : MonoBehaviour
     private void Keys()
     {
         bool pressed = Input.anyKey && !Input.GetMouseButton(0) && !Input.GetMouseButton(1) && !Input.GetMouseButton(2);
-        bool quiet = _hush.On(Time.unscaledTime, pressed);
+        bool quiet = _hush.On(ThinkingClock.RealSeconds(), pressed);
         // The game lets go of it by itself whenever it opens something.
-        if (quiet) Stage.inst.onKeyDown.Retain();
-        else if (_quiet) Stage.inst.onKeyDown.Release();
+        if (quiet)
+        {
+            if (Stage.inst != null) Stage.inst.onKeyDown.Retain();
+        }
+        else if (_quiet && !_visiting && Stage.inst != null)
+        {
+            Stage.inst.onKeyDown.Release();
+        }
         if (quiet != _quiet)
         {
             if (quiet) XingShuCentralInputManager.BeginTextEntry(Typist);
@@ -272,8 +281,15 @@ public sealed class FriendChatRuntime : MonoBehaviour
     // W, A, S and D move the view, whatever has the cursor.
     private void Still(bool still)
     {
-        if (still) GameSettings.KeyControl = false;
-        else if (_still) GameSettings.KeyControl = GameSettings.GetKeyControlState();
+        if (still)
+        {
+            if (!_still) _savedKeyControl = GameSettings.KeyControl;
+            GameSettings.KeyControl = false;
+        }
+        else if (_still)
+        {
+            GameSettings.KeyControl = _savedKeyControl;
+        }
         _still = still;
     }
 
@@ -289,10 +305,10 @@ public sealed class FriendChatRuntime : MonoBehaviour
     {
         if (!SimpleSingletonProvider<UIManager>.hasInstance) return;
         UIManager manager = SimpleSingletonProvider<UIManager>.inst;
-        if (_visiting || _window != null || manager.currentPanel is BattleSettlementPanel) return;
+        if (_visiting || _window != null || manager.settingInBattle == null || manager.currentPanel is BattleSettlementPanel) return;
         // It takes some frames. The game does not open a second one on top of it either.
         _visiting = true;
-        Stage.inst.onKeyDown.Retain();
+        if (Stage.inst != null) Stage.inst.onKeyDown.Retain();
         try
         {
             _desk.Lead(id, writing);
@@ -302,7 +318,7 @@ public sealed class FriendChatRuntime : MonoBehaviour
         finally
         {
             _visiting = false;
-            Stage.inst.onKeyDown.Release();
+            if (!_quiet && Stage.inst != null) Stage.inst.onKeyDown.Release();
         }
     }
 
@@ -322,7 +338,7 @@ public sealed class FriendChatRuntime : MonoBehaviour
         if (_quiet)
         {
             _quiet = false;
-            Stage.inst.onKeyDown.Release();
+            if (!_visiting && Stage.inst != null) Stage.inst.onKeyDown.Release();
             XingShuCentralInputManager.EndTextEntry(Typist);
         }
         Still(false);
@@ -337,6 +353,13 @@ public sealed class FriendChatRuntime : MonoBehaviour
         if (stay) return;
         _desk.Forget();
         _source.Forget();
+    }
+
+    private void OnDisable()
+    {
+        if (_instance != this) return;
+        try { Clear(true); }
+        catch (Exception ex) { _guard.Report(ex); }
     }
 
     private void OnDestroy()

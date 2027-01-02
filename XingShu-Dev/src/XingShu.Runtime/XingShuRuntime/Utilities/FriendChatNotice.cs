@@ -14,7 +14,7 @@ namespace XingShuRuntime.Utilities;
 internal sealed class FriendChatNotice
 {
     // How long the words of a message are to be read.
-    private const float Reading = 6f, Fading = .25f;
+    private const double Reading = 6d, Fading = .25d;
 
     private readonly Action<long, bool> _open;
     private readonly List<PanelBox> _taken = new List<PanelBox>();
@@ -29,7 +29,11 @@ internal sealed class FriendChatNotice
     private GComponent _peek;
     private PanelButton _button;
     private ChatSpot _peekSpot;
-    private string _drawn = "";
+    private bool _drawnValid, _drawnKnown;
+    private long _drawnWho;
+    private int _drawnUnread = -1;
+    private float _drawnScale, _drawnPixel;
+    private string _drawnWords = "", _drawnHead = "", _drawnLast = "", _drawnShown = "";
     private PanelBox _chipBox, _peekBox;
     private bool _peekShown, _draft;
     private long _who;
@@ -76,14 +80,31 @@ internal sealed class FriendChatNotice
         Look(home);
         chip = ChatNoteLayout.Place(chip, _taken, out float smaller);
 
-        bool tells = known && !draft && source.Came == who && Time.unscaledTime - source.CameAt < Reading;
+        double now = ThinkingClock.RealSeconds();
+        bool tells = known && !draft && source.Came == who && now - source.CameAt < Reading;
         string last = tells ? FriendChatSource.Last(source.Session(who), true) : "";
-        string key = who + "/" + unread + "/" + words + "/" + known + "/" + friend.Head + "/" + scale + "/" + pixel + "/" + last + "/" + friend.Shown;
-        if (key != _drawn)
+        string head = known ? friend.Head ?? "" : "";
+        string shown = friend.Shown ?? "";
+        bool changed = !_drawnValid || _drawnWho != who || _drawnUnread != unread || _drawnKnown != known
+            || _drawnScale != scale || _drawnPixel != pixel
+            || !string.Equals(_drawnWords, words, StringComparison.Ordinal)
+            || !string.Equals(_drawnHead, head, StringComparison.Ordinal)
+            || !string.Equals(_drawnLast, last, StringComparison.Ordinal)
+            || !string.Equals(_drawnShown, shown, StringComparison.Ordinal);
+        if (changed)
         {
-            _drawn = key;
-            Draw(chip.W / smaller, scale, draft, known ? friend.Head : "", words, size, unread, number * scale);
-            Write(friend.Shown, last, scale);
+            _drawnValid = true;
+            _drawnWho = who;
+            _drawnUnread = unread;
+            _drawnKnown = known;
+            _drawnScale = scale;
+            _drawnPixel = pixel;
+            _drawnWords = words;
+            _drawnHead = head;
+            _drawnLast = last;
+            _drawnShown = shown;
+            Draw(chip.W / smaller, scale, draft, head, words, size, unread, number * scale);
+            Write(shown, last, scale);
             PanelParts.Finish(_root);
         }
         Vector2 origin = PanelParts.Origin(home);
@@ -100,8 +121,8 @@ internal sealed class FriendChatNotice
             _peekSpot.Hide();
             return;
         }
-        float passed = Time.unscaledTime - source.CameAt;
-        _peek.alpha = Mathf.Clamp01(Mathf.Min(passed / Fading, (Reading - passed) / Fading));
+        double passed = now - source.CameAt;
+        _peek.alpha = Mathf.Clamp01((float)Math.Min(passed / Fading, (Reading - passed) / Fading));
         _peek.SetXY(PanelGrid.Snap(_peekBox.X - origin.x, pixel), PanelGrid.Snap(_peekBox.Y - origin.y, pixel));
         _peekSpot.Show(new PanelBox(_peekBox.X - origin.x, _peekBox.Y - origin.y, _peekBox.W, _peekBox.H));
     }
@@ -110,35 +131,40 @@ internal sealed class FriendChatNotice
     private static bool Home(UIBattleInfoPanel home, out PanelBox box)
     {
         box = default;
-        if (Math.Abs(home.scaleX) < .01f) return false;
+        if (Math.Abs(home.scaleX) < .01f || GRoot.inst == null) return false;
         float right = 0f, middle = 0f;
-        foreach (GObject part in new GObject[] { home.btn_RoundCondition, home.btn_VictoryCondition })
-        {
-            if (!PanelParts.OnScreen(part)) continue;
-            Rect at = part.TransformRect(new Rect(0f, 0f, part.width, part.height), GRoot.inst);
-            if (at.xMax <= right) continue;
-            right = at.xMax;
-            middle = at.center.y;
-        }
+        CheckCorner(home.btn_RoundCondition, ref right, ref middle);
+        CheckCorner(home.btn_VictoryCondition, ref right, ref middle);
         if (right <= 0f) return false;
         box = new PanelBox(0f, middle, right, 0f);
         return true;
+    }
+
+    private static void CheckCorner(GObject part, ref float right, ref float middle)
+    {
+        if (!PanelParts.OnScreen(part)) return;
+        Rect at = part.TransformRect(new Rect(0f, 0f, part.width, part.height), GRoot.inst);
+        if (at.xMax <= right) return;
+        right = at.xMax;
+        middle = at.center.y;
     }
 
     // What is there already, in units of the interface.
     private void Look(UIBattleInfoPanel home)
     {
         _taken.Clear();
+        GRoot root = GRoot.inst;
+        if (root == null) return;
         EventMonsterSpawnRuntime.BarOccupied(_taken);
         AddParts(home.com_GameModeComponent);
         AddParts(home.com_CampaignTask);
         Add(home.com_MapInfo?.btn_ShowMap);
         if (home.com_MapInfo?.showMap != null && home.com_MapInfo.showMap.selectedIndex == 1) Add(home.com_MapInfo.com_Minimap);
-        Add(GRoot.inst.GetChild("__xs_action_nav_bar__"));
+        Add(root.GetChild("__xs_action_nav_bar__"));
         VoiceSubtitle.VoiceSubtitleRuntime.Occupied(_taken);
         Add(PlayerPanelRows.OpenTasks);
         // The player puts this one anywhere.
-        Add(GRoot.inst.GetChild("XINGSHU_SpeedPad"));
+        Add(root.GetChild("XINGSHU_SpeedPad"));
         AddParts(TeamPickView.Cover);
         MutatorAidRuntime.Occupied(_taken);
         MonsterOrderRuntime.Occupied(_taken);
@@ -147,10 +173,9 @@ internal sealed class FriendChatNotice
         foreach (PanelRow row in PlayerPanelRows.All) if (row.Shown) row.Taken(_rows);
         foreach (Rect one in _rows)
         {
-            Vector2 a = GRoot.inst.GlobalToLocal(one.min), b = GRoot.inst.GlobalToLocal(one.max);
+            Vector2 a = root.GlobalToLocal(one.min), b = root.GlobalToLocal(one.max);
             _taken.Add(new PanelBox(a.x, a.y, b.x - a.x, b.y - a.y));
         }
-        GRoot root = GRoot.inst;
         if (!root.hasAnyPopup) return;
         // The list of the rounds or the description of the map, which open right there.
         for (int i = root.numChildren - 1; i >= 0; i--)
@@ -189,7 +214,7 @@ internal sealed class FriendChatNotice
         _words = new PanelLabel(_plateScale, PanelLabel.Words);
         _number = new PanelLabel(_plateScale, PanelLabel.Digits);
         _button = new PanelButton(_root, _face, () => _who, null, Click);
-        _drawn = "";
+        _drawnValid = false;
     }
 
     private void Click() => _open(_who, _draft);
@@ -286,7 +311,7 @@ internal sealed class FriendChatNotice
     internal void Clear()
     {
         _peekShown = false;
-        _drawn = "";
+        _drawnValid = false;
         PanelParts.Drop(ref _root);
     }
 }

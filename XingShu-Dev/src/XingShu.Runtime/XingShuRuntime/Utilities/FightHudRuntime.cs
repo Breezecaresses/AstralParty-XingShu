@@ -118,6 +118,12 @@ public sealed class FightHudRuntime : MonoBehaviour
         Want();
     }
 
+    internal static void ClearCourse()
+    {
+        Left.Course = Known.Course = Facts.Course = null;
+        CourseLeft.Drop();
+    }
+
     // The shelf, in units of the screen, for whoever wants to stay clear of it.
     internal static bool TryGetShelf(out PanelBox box)
     {
@@ -414,7 +420,9 @@ public sealed class FightHudRuntime : MonoBehaviour
             Known.DefenderStates = Left.DefenderStates;
         }
         // The progress is told at once as well, and it only goes up in a fight when somebody has fallen.
-        if (_stage == FightStage.Challenge || !_chosen && (Known.Course == null || Left.Course == null || Left.Course.Now == Known.Course.Now)) Known.Course = Left.Course;
+        // Keep the final step frozen too: at now == limit - 1, falling pushes progress to limit and makes Left.Course null.
+        bool sameStep = Known.Course == null || (Left.Course == null ? !Known.Course.Next.End : Left.Course.Now == Known.Course.Now);
+        if (_stage == FightStage.Challenge || !_chosen && sameStep) Known.Course = Left.Course;
         // Another style gives nothing away.
         else if (Known.Course != null && Left.Course != null && Left.Course.Style != Known.Course.Style) Known.Course = Known.Course.In(Left.Course.Style);
         // It is thrown in a step of its own. With the animations skipped the choice comes, and may be made, before it has stopped.

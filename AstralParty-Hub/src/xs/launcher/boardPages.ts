@@ -11,7 +11,8 @@
 export function intoPages<T>(groups: T[][], columns: number, most: number, least = 5): T[][] {
   const all = groups.flat();
   const pages = fill(all, columns * most);
-  for (let rows = least; rows < most; rows++) {
+  for (let rows = Math.max(1, Math.floor(least)); rows < most; rows++) {
+    if (!(columns * rows > 2)) continue;
     const fewer = fill(all, columns * rows);
     if (fewer.length === pages.length) return fewer;
   }
@@ -20,7 +21,9 @@ export function intoPages<T>(groups: T[][], columns: number, most: number, least
 
 /** 第一页留一格给“下一页”，后面每页留两格：“上一页”，和“下一页”或者“浏览工坊”。只有一页时留一格给“浏览工坊”。 */
 function fill<T>(all: T[], size: number): T[][] {
-  const pages = [all.slice(0, size - 1)];
-  for (let from = size - 1; from < all.length; from += size - 2) pages.push(all.slice(from, from + size - 2));
+  const limit = Math.floor(size);
+  if (!Number.isFinite(limit) || limit <= 2) return [all.slice()];
+  const pages = [all.slice(0, limit - 1)];
+  for (let from = limit - 1; from < all.length; from += limit - 2) pages.push(all.slice(from, from + limit - 2));
   return pages;
 }

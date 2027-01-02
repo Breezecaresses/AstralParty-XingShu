@@ -167,7 +167,7 @@ internal static class FightHudLayout
     // room: receives what is left of it for everything else.
     private static FightPiece Course(FightHudStyle style, FightFacts facts, ref FightRoom room)
     {
-        bool corner = style == FightHudStyle.Board && room.Stage != FightStage.Challenge;
+        bool corner = style == FightHudStyle.Board && room.Stage != FightStage.Challenge && HasBoard(facts);
         float top = corner ? Edge : Math.Max(Edge, room.Top), free = corner ? room.Wide * .5f - BoardLeast - room.Left : room.Wide - room.Left - room.Right;
         // Rather without the last of them than too small to be read. Where he goes when he falls is always there.
         int steps = facts.Course.Steps.Count;
@@ -436,7 +436,7 @@ internal static class FightHudLayout
         const float LineEnd = LineRight + 20f;
         float whole = room.Grow * moves.BoardSize, top = Math.Max(Edge, room.Top), foot = LineTop - 1f + moves.BoardY;
         // The cards stand out above it, and there has to be room for them too. Wherever it has been moved further down it can be larger.
-        float size = Math.Min(whole, (Math.Max(foot, LineTop - 1f) - top) / (BoardHalf + 3f + BoardTop));
+        float size = Math.Min(whole, Math.Max(0f, Math.Max(foot, LineTop - 1f) - top) / (BoardHalf + 3f + BoardTop));
         float half = (BoardHalf + 3f) * size, middle = room.Wide * .5f + moves.BoardX, asked = foot - half, y = Math.Max(top + BoardTop * size, asked), below = y + half;
         // What is in the corner may be in its way: it is not moved over that, only away from it.
         bool beside = room.Beside > 0f && y - BoardTop * size < room.BesideFoot + 4f;
@@ -447,13 +447,13 @@ internal static class FightHudLayout
         // Below it the game tells whose turn it is as long as cards are played, so there is no room for a second line.
         bool cards = room.Stage == FightStage.Cards;
         FightAdvice plan = facts.AdviceBefore(facts.OddsShown);
-        if (facts.Attack != null || facts.Defense != null || Middle(facts))
+        if (HasBoard(facts))
             pieces.Add(new FightPiece
             {
                 Part = FightPart.Board, X = middle, Y = y, Held = y - asked, Scale = size, One = facts.Attack, Two = facts.Defense, Three = facts.OddsShown, Four = plan, Look = FightLook.Board, Count = cards ? 1 : 0,
                 Room = Round(Math.Max(1f, room.Wide - (beside ? middle : room.Wide * .5f) - Math.Max(room.Corner, room.Left))), Left = beside ? Round(middle - room.Beside) : 0f, Paper = PanelGrid.Clamp(facts.AdviceSize, .8f, 1.2f)
             });
-        else below = y - half;
+        else below = Math.Max(top, y - half);
         for (int side = 0; side < 2; side++)
         {
             bool attacker = side == 0;
@@ -490,6 +490,8 @@ internal static class FightHudLayout
     }
 
     private static bool Middle(FightFacts facts) => facts.OddsShown != null || facts.Advice != null;
+
+    private static bool HasBoard(FightFacts facts) => facts.Attack != null || facts.Defense != null || Middle(facts);
 
     // ── Everything on one shelf above the hand cards and the buttons ──
 
