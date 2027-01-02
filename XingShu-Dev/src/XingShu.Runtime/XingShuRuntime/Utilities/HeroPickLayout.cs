@@ -36,6 +36,12 @@ internal struct PickTag
     internal int Face, Ink;
 }
 
+// What a credit is made of. It starts at Base, and everything else has been added to it: below 0 for what was taken away.
+internal sealed class PickParts
+{
+    internal int Base, Quits, Finished, Likes, Risk, Staff;
+}
+
 // All that is known about the player of one column.
 internal sealed class PickPlayer
 {
@@ -47,6 +53,10 @@ internal sealed class PickPlayer
     internal int Score, Matches, LeastScore, MostQuits;
     internal double QuitRate;
     internal string Level;
+    // Null if the server did not say.
+    internal PickParts Parts;
+    // Why the player has blocked this one, in their own words.
+    internal string Note;
     // Which of the three dots is lit while it is being asked for.
     internal int Beat;
 
@@ -80,7 +90,8 @@ internal sealed class PickPlayer
         There = Me = Rated = Asking = Failed = Observed = Blacklisted = Barred = Sure = false;
         Score = Matches = LeastScore = MostQuits = Beat = Group = 0;
         QuitRate = 0.0;
-        Level = Party = PartySay = ToolName = ToolShort = ToolSay = null;
+        Level = Note = Party = PartySay = ToolName = ToolShort = ToolSay = null;
+        Parts = null;
         Tool = PickTool.None;
         With.Clear();
         Tags.Clear();
@@ -528,12 +539,39 @@ internal static class PickWords
 
     internal static string Number(int number) => number.ToString(CultureInfo.InvariantCulture);
 
+    // What the host has set to go by itself. Whoever is not red stays, and so do friends and the own squad, unless the player
+    // has blocked them. Below: the score for it, 0 for that of the red ones. Null for whoever stays, or else the reason.
+    internal static string Removed(PickPlayer player, int below, bool near)
+    {
+        if (!player.Rated || player.Asking || player.Me) return null;
+        if (player.Blacklisted) return Blocked(player);
+        if (near) return null;
+        if (player.Barred) return "被限制进车队";
+        if (player.Score < (below > 0 ? Math.Min(below, player.LeastScore) : player.LeastScore)) return "信誉 " + Number(player.Score) + " 分";
+        return player.TooMany ? "拔线率 " + Percent(player.QuitRate) : null;
+    }
+
+    private static string Blocked(PickPlayer player) => "你拉黑过这名玩家" + (string.IsNullOrEmpty(player.Note) ? "" : "：" + player.Note);
+
+    internal static string Signed(int number) => number > 0 ? "+" + Number(number) : number < 0 ? "−" + Number(-number) : "0";
+
+    // What has cost somebody points, null for nothing.
+    private static string Costs(PickParts parts)
+    {
+        if (parts == null) return null;
+        var costs = new List<string>();
+        if (parts.Quits < 0) costs.Add("拔线 " + Signed(parts.Quits));
+        if (parts.Risk < 0) costs.Add("社区风险 " + Signed(parts.Risk));
+        if (parts.Staff < 0) costs.Add("管理员 " + Signed(parts.Staff));
+        return costs.Count == 0 ? null : "扣分：" + string.Join("，", costs.ToArray());
+    }
+
     // Everything that speaks against a player, a line for each.
     internal static List<string> Against(PickPlayer player)
     {
         var lines = new List<string>();
         if (player.Me || player.Asking) return lines;
-        if (player.Blacklisted) lines.Add("你拉黑过这名玩家");
+        if (player.Blacklisted) lines.Add(Blocked(player));
         if (player.Barred) lines.Add("这名玩家被限制进车队");
         if (player.TooLow) lines.Add("低于设定的 " + Number(player.LeastScore) + " 分");
         if (player.TooMany) lines.Add("拔线率 " + Percent(player.QuitRate) + "，超过设定的 " + Number(player.MostQuits) + "%");
@@ -548,6 +586,8 @@ internal static class PickWords
         bool many = player.TooMany && !player.Me;
         if (player.Observed) lines.Add("记录的对局还少，先放在观察期");
         lines.Add("记录了 " + Number(player.Matches) + " 局" + (many ? "" : "，拔线率 " + Percent(player.QuitRate)));
+        string costs = Costs(player.Parts);
+        if (costs != null) lines.Add(costs);
         return new PickSay
         {
             Title = "信誉 " + Number(player.Score) + " 分" + (string.IsNullOrEmpty(player.Level) ? "" : "，" + player.Level),

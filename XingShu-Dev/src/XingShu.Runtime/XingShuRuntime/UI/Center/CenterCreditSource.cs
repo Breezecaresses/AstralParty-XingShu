@@ -73,7 +73,8 @@ internal abstract class CenterCreditSource
     internal abstract void Look(int part, bool anew);
 
     internal abstract void Like(CenterPerson who, Action<string> done);
-    internal abstract void Block(CenterPerson who, bool block, Action<string> done);
+    // With the reason. Whoever is blocked already gets a new one.
+    internal abstract void Block(CenterPerson who, bool block, string note, Action<string> done);
     internal abstract void Report(CenterPerson who, string reason, string words, Action<string> done);
     internal abstract void Remove(CenterPerson who, Action<string> done);
     // The last match was with this one, so its replay goes along with what is reported.

@@ -25,6 +25,7 @@ internal static class HeroPickTests
             Moves();
             Visits();
             Words();
+        WhoIsRemoved();
             Sizes();
             Notes();
             Console.WriteLine("Hero pick: " + _done + " checks passed");
@@ -486,6 +487,29 @@ internal static class HeroPickTests
         Check(visit.Gone == 0f && visit.There, "comes back");
         visit.End();
         Check(!visit.There, "gone without a word");
+    }
+
+    private static void WhoIsRemoved()
+    {
+        PickPlayer fine = Player(), low = Player(55), poor = Player(41), often = Player(90, 70.0), barred = Player(), listed = Player(), asking = Player(10), me = Player(10), unknown = Player(10);
+        barred.Barred = listed.Blacklisted = asking.Asking = me.Me = true;
+        unknown.Rated = false;
+        Check(PickWords.Removed(fine, 0, false) == null, "nothing against them");
+        Check(PickWords.Removed(low, 0, false) == "信誉 55 分", "below the score for red");
+        Check(PickWords.Removed(low, 50, false) == null && PickWords.Removed(poor, 50, false) == "信誉 41 分", "a score of its own");
+        Check(PickWords.Removed(Player(70), 80, false) == null, "whoever is not red stays");
+        Check(PickWords.Removed(often, 50, false) == "拔线率 70%" && PickWords.Removed(barred, 50, false) == "被限制进车队", "other reasons do not depend on the score");
+        foreach (PickPlayer player in new[] { low, poor, often, barred }) Check(PickWords.Removed(player, 0, true) == null, "a friend stays");
+        Check(PickWords.Removed(listed, 50, true) == "你拉黑过这名玩家", "unless the player has blocked them");
+        listed.Note = "经常拔线";
+        Check(PickWords.Removed(listed, 50, true) == "你拉黑过这名玩家：经常拔线", "with the reason");
+        foreach (PickPlayer player in new[] { asking, me, unknown }) Check(PickWords.Removed(player, 0, false) == null, "not as long as nothing is known, and never oneself");
+
+        low.Parts = new PickParts { Base = 90, Quits = -40, Finished = 5 };
+        Check(PickWords.Credit(low).Body.EndsWith("扣分：拔线 −40", StringComparison.Ordinal), "what has cost points: " + PickWords.Credit(low).Body);
+        fine.Parts = new PickParts { Base = 90, Finished = 5 };
+        Check(!PickWords.Credit(fine).Body.Contains("扣分"), "nothing has");
+        Check(PickWords.Signed(5) == "+5" && PickWords.Signed(-5) == "−5" && PickWords.Signed(0) == "0", "signs");
     }
 
     private static void Words()

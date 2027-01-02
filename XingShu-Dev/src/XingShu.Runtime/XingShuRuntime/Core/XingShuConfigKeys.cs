@@ -832,6 +832,9 @@ internal static class XingShuConfigKeys
 	internal const bool CreditGuardBlockBlacklistedDefault = true;
 	internal const string CreditGuardAutoKick = "XINGSHU_CREDIT_AUTO_KICK";
 	internal const bool CreditGuardAutoKickDefault = false;
+	// 自动移出单独的分数线；0 表示和标红用同一条
+	internal const string CreditGuardKickBelow = "XINGSHU_CREDIT_KICK_SCORE";
+	internal const int CreditGuardKickBelowDefault = 0;
 	internal const string CreditGuardAutoReady = "XINGSHU_CREDIT_AUTO_READY";
 	internal const bool CreditGuardAutoReadyDefault = true;
 	internal const string CreditGuardExtendRoomWait = "XINGSHU_CREDIT_EXTEND_ROOM_WAIT";

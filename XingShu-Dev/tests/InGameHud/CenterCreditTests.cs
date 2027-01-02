@@ -36,6 +36,8 @@ internal static class CenterCreditTests
         Rooms();
         SquadAndFollowing();
         Blacklist();
+        WhatTheScoreIsMadeOf();
+        WhySomebodyIsBlocked();
         EverythingHasItsRoom();
         Console.WriteLine("PASS: " + _checks + " checks of the page about credit");
     }
@@ -120,6 +122,7 @@ internal static class CenterCreditTests
         outside.Now.Answer("今天的次数用完了");
         Check(Says(window, "今天的次数用完了") && !Says(window, "正在点赞"), "why it did not work is not said");
         Press(window, "拉黑");
+        Press(window, "确认拉黑");
         outside.Now.Answer(null);
         Same(outside.Now.Asked, "like 1;block 1;", "it cannot be done after that");
         Check(Says(window, "已拉黑 一号"), "it is not said that it worked");
@@ -168,6 +171,7 @@ internal static class CenterCreditTests
         Press(window, "二号");
         Check(!Says(window, "正在点赞"), "it stands below somebody else");
         Press(window, "拉黑");
+        Press(window, "确认拉黑");
         outside.Now.Answer("没有点成", first: true);
         Check(Says(window, "正在拉黑"), "the answer to the first one ended the second one");
         Check(Says(window, "没有点成"), "it is not said at all");
@@ -374,6 +378,72 @@ internal static class CenterCreditTests
         Check(!Says(window, "你拉黑了"), "it is that of nobody");
     }
 
+    private static void WhatTheScoreIsMadeOf()
+    {
+        var outside = new Outside();
+        CenterWindow window = Page(outside, who: "2");
+        Check(!Says(window, "起始") && !Says(window, "社区风险"), "the server did not say what it is made of");
+        outside.Now.All[1].Credit.Parts = new PickParts { Base = 90, Quits = -30, Finished = 5, Likes = 2, Staff = -26 };
+        string line = string.Join(" ", Seen(window).Single(node => node.Children.Any(child => child.Text == "起始")).Children.Select(child => child.Text));
+        Same(line, "起始 90 拔线 −30 打完对局 +5 点赞 +2 社区风险 0 管理员 −26", "what the score is made of");
+    }
+
+    private static void WhySomebodyIsBlocked()
+    {
+        var outside = new Outside();
+        CenterPerson one = outside.Now.All[0];
+        CenterWindow window = Page(outside, who: "1");
+        Press(window, "拉黑");
+        Check(Says(window, "为什么拉黑？") && Says(window, "可以不写") && outside.Now.Asked == "", "nobody is blocked before it is said");
+        window.Back();
+        Check(window.Picking && !Says(window, "为什么拉黑？") && CanPress(window, "点赞"), "one can still think better of it");
+        Press(window, "拉黑");
+        Press(window, "经常拔线");
+        Press(window, "确认拉黑");
+        Same(outside.Now.Asked, "block 1 经常拔线;", "the reason is lost");
+        outside.Now.Answer("没有连上星枢");
+        Check(Says(window, "为什么拉黑？") && Says(window, "没有连上星枢"), "one has to write it again when it did not work");
+        Press(window, "确认拉黑");
+        outside.Now.Answer(null);
+        one.Credit.Blacklisted = true;
+        one.Credit.Note = one.Note;
+        Check(!Says(window, "为什么拉黑？") && Says(window, "你拉黑过这名玩家：经常拔线"), "the reason is not shown");
+        outside.Now.Asked = "";
+        Press(window, "改原因");
+        Seen(window).Single(node => node.Key == "note").Typed("  " + new string('长', 60));
+        Press(window, "保存");
+        Same(outside.Now.Asked, "block 1 " + new string('长', 40) + ";", "another reason, as long as it may be");
+        outside.Now.Answer(null);
+        Check(Says(window, "已保存"), "it is not said that it was saved");
+        Press(window, "改原因");
+        Press(window, "二号");
+        Check(!Says(window, "为什么拉黑？"), "the form stands below somebody else");
+
+        outside.Now.Black = new List<CenterPerson> { outside.Person(7, 30) };
+        outside.Now.Black[0].Credit.Blacklisted = true;
+        outside.Now.Asked = "";
+        window = Page(outside, 3);
+        Press(window, "写原因");
+        Check(Says(window, "为什么拉黑 七号？"), "whom it is about");
+        Press(window, "疑似作弊");
+        Press(window, "保存");
+        outside.Now.Answer(null);
+        Check(Says(window, "疑似作弊") && CanPress(window, "改原因"), "the reason is not in the list");
+        Press(window, "解除拉黑");
+        // The list may be read anew meanwhile.
+        CenterPerson seven = outside.Now.Black[0];
+        seven.Note = "";
+        outside.Now.Answer(null);
+        Press(window, "撤销");
+        Same(outside.Now.Asked, "block 7 疑似作弊;free 7;block 7 疑似作弊;", "the reason is lost when it is undone");
+        outside.Now.Black[0].Note = "疑似作弊";
+        Press(window, "改原因");
+        outside.Now.Signed = CenterAccount.SignedOut;
+        Check(!CanPress(window, "写原因") && !CanPress(window, "改原因"), "that needs the account");
+        outside.Now.Signed = CenterAccount.Own;
+        Check(!Says(window, "为什么拉黑"), "the form is back with the next account");
+    }
+
     // Every text fits into its place, and every place into the window, whatever is written there.
     private static void EverythingHasItsRoom()
     {
@@ -383,7 +453,7 @@ internal static class CenterCreditTests
         foreach (bool asking in new[] { false, true })
         foreach (CenterAccount account in new[] { CenterAccount.Shared, CenterAccount.SignedOut, CenterAccount.Waiting })
         for (int part = 0; part < 4; part++)
-        for (int busy = 0; busy < 3; busy++)
+        for (int busy = 0; busy < 4; busy++)
         {
             var outside = new Outside { Mobile = mobile };
             FakeCredit now = outside.Now;
@@ -400,6 +470,8 @@ internal static class CenterCreditTests
                 who.Credit.Blacklisted = who.Credit.Barred = true;
                 who.Quits = 9999;
                 who.Likes = who.Blocks = 99999;
+                who.Note = who.Credit.Note = Long;
+                who.Credit.Parts = new PickParts { Base = 100, Quits = -100, Finished = 100, Likes = 100, Risk = -100, Staff = -100 };
             }
             now.All[1].Figure = 0;
             CenterTeam team = outside.Team("a", null), shut = outside.Team("b", Long + Long);
@@ -411,7 +483,8 @@ internal static class CenterCreditTests
             now.Black = Enumerable.Range(10, 21).Select(id => outside.Person(id, 30)).ToList();
             now.Black[0].Name = now.Black[0].Note = Long;
             CenterWindow window = Page(outside, part, "1");
-            if (account == CenterAccount.Shared && part == 0 && busy > 0) Press(window, busy == 1 ? "反馈" : "解除拉黑");
+            if (account == CenterAccount.Shared && part == 0 && busy > 0) Press(window, busy == 1 ? "反馈" : busy == 2 ? "解除拉黑" : asking ? "反馈" : "改原因");
+            if (account == CenterAccount.Shared && part == 3 && busy == 3) Press(window, "改原因");
             if (now.Waiting.Count > 0) now.Answer(Long + Long + Long);
             foreach (CenterNode node in Seen(window)) Fits(node, "part " + part + (host ? ", host" : "") + (asking ? ", asking" : "") + ", " + account);
         }
@@ -467,7 +540,7 @@ internal static class CenterCreditTests
         internal override void CancelSignIn() => Signed = CenterAccount.SignedOut;
         internal override void Look(int part, bool anew) => Looked++;
         internal override void Like(CenterPerson who, Action<string> done) => Ask("like " + who.Id, done);
-        internal override void Block(CenterPerson who, bool block, Action<string> done) => Ask((block ? "block " : "free ") + who.Id, done);
+        internal override void Block(CenterPerson who, bool block, string note, Action<string> done) => Ask((block ? "block " : "free ") + who.Id + (string.IsNullOrEmpty(note) ? "" : " " + note), done);
         internal override void Report(CenterPerson who, string reason, string words, Action<string> done) => Ask("report " + who.Id + " " + reason + " " + words, done);
         internal override void Remove(CenterPerson who, Action<string> done) => Ask("remove " + who.Id, done);
         internal override bool HasReplay(CenterPerson who) => Replay;
