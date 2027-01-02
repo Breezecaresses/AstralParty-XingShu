@@ -543,8 +543,8 @@ internal static class MissionPanelTests
 
     private static readonly Frame[] Frames =
     {
-        new Frame { Name = "match", Match = true, Size = MissionSize.Match, Widths = new[] { 380f, 420f, 470f, 532f } },
-        new Frame { Name = "match on a phone", Match = true, Phone = true, Size = MissionSize.MatchPhone, Widths = new[] { 664f } },
+        new Frame { Name = "match", Match = true, Size = MissionSize.Match, Widths = new[] { 520f, 580f, 640f } },
+        new Frame { Name = "match on a phone", Match = true, Phone = true, Size = MissionSize.MatchPhone, Widths = new[] { 520f, 578f, 650f, 760f } },
         new Frame { Name = "room", Size = MissionSize.Room, Widths = new[] { 826f } },
         new Frame { Name = "room on a phone", Phone = true, Size = MissionSize.RoomPhone, Widths = new[] { 930f } }
     };
@@ -640,7 +640,7 @@ internal static class MissionPanelTests
 
     // The lines lie on cards of their own. A grey one has the color of the whole plate.
     private static List<PanelBox> Rows(MissionSheet sheet) =>
-        Shapes(sheet.Under).Where(s => (s.Color == MissionPanelLook.Card || s.Color == MissionPanelLook.CardFaint) && s.Box.W < sheet.Bounds.W - 12f).Select(s => s.Box).ToList();
+        Shapes(sheet.Under).Where(s => s.Color == MissionPanelLook.RowCard || s.Color == MissionPanelLook.RowFaint || (s.Color == MissionPanelLook.Card || s.Color == MissionPanelLook.CardFaint) && s.Box.W < sheet.Bounds.W - 12f).Select(s => s.Box).ToList();
 
     private static void Inspect(MissionSheet sheet, float pixel, string where)
     {
@@ -818,7 +818,7 @@ internal static class MissionPanelTests
                 pages = sheet.Pages;
                 string where = frame.Name + " " + width + " at " + difficulty + ", " + cards + ", page " + page;
                 Inspect(sheet, 2f / 3f, where);
-                foreach (MissionText text in sheet.Texts) Check(width < frame.Size.Widest || !text.Words.EndsWith("…"), "\"" + text.Words + "\" is cut off: " + where);
+                foreach (MissionText text in sheet.Texts) Check(width < (frame.Match && frame.Phone ? 578f : frame.Size.Widest) || !text.Words.EndsWith("…"), "\"" + text.Words + "\" is cut off: " + where);
                 foreach (PanelBox row in Rows(sheet))
                     Check(sheet.Texts.Any(t => Meet(Around(t), row) && board.Lines.Any(l => l.Name == t.Words)), "Nobody can tell which one this is: " + where);
             }

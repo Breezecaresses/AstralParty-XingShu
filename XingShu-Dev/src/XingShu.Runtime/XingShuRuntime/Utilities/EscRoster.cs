@@ -14,7 +14,7 @@ namespace XingShuRuntime.Utilities;
 // it, and either of them can be switched off at any time, so each offers its part again and again.
 public sealed class EscRoster : MonoBehaviour
 {
-    private const float Coming = .4f, From = 60f;
+    private const int Most = 8;
 
     // One button: a colored plate with words on it, and a picture before them.
     private sealed class Key
@@ -46,15 +46,14 @@ public sealed class EscRoster : MonoBehaviour
             mesh.RoundRect(box.Grow(white), corner + white, PanelInk.Edge);
             mesh.RoundRect(box, corner, color);
             _plate.Paint(box.Grow(black + pixel));
-            float side = at.H * .92f, left = box.X;
+            float side = at.H * .8f, width = _words.Write(words, size, 0, 2.2f), left = -(width + (picture ? side + 8f : 0f)) * .5f;
             if (picture)
             {
-                _picture.Show(image, new PanelBox(box.X + 5f, -side * .5f, side, side));
-                left += side + 6f;
+                _picture.Show(image, new PanelBox(left, -side * .5f, side, side));
+                left += side + 8f;
             }
             else _picture.Hide();
-            float width = _words.Write(words, size, 0, 2.2f);
-            _words.Place(left + (box.Right - left - width) * .5f - (picture ? 3f : 0f), size * PanelLabel.HalfWord);
+            _words.Place(left, size * PanelLabel.HalfWord);
             PanelParts.Show(_face, true);
             _button.Show(at.Grow(black));
         }
@@ -69,7 +68,7 @@ public sealed class EscRoster : MonoBehaviour
     private sealed class Row
     {
         internal BattlePlayerData Player;
-        internal bool Self, Bot;
+        internal bool Self, Bot, Friend;
         internal PanelLike Like;
         internal int Ink;
         internal string Name = "", Head = "";
@@ -86,14 +85,13 @@ public sealed class EscRoster : MonoBehaviour
 
     private readonly List<Row> _rows = new List<Row>();
     private readonly List<BattlePlayerData> _players = new List<BattlePlayerData>();
-    private readonly float[] _native = new float[8], _middles = new float[8];
     private readonly PanelGuard _guard = new PanelGuard("menu of the match");
     private GComponent _root;
     private PanelCanvas _lines;
     private PanelLabel _title, _hint;
     private PanelWait _wait;
     private string _said = "";
-    private float _shownAt, _pixel;
+    private float _pixel;
 
     internal static void OfferProfile(Action<BattlePlayerData> open)
     {
@@ -130,7 +128,8 @@ public sealed class EscRoster : MonoBehaviour
             bool profile = ProfileOffered.Value > 0f, like = LikeOffered.Value > 0f;
             UISettingInBattleWindow pane = null;
             if ((profile || like) && PlayerPanelRows.InMatch && !PlayerPanelRows.Tutorial) pane = Menu()?.contentPane as UISettingInBattleWindow;
-            if (pane == null || pane.isDisposed || FriendChatRuntime.Covers) Clear();
+            if (!profile && !like) MatchMenuPage.NoPeople();
+            if (pane == null || pane.isDisposed) Clear();
             else Tick(pane, profile, like);
         }
         catch (Exception ex)
@@ -144,12 +143,7 @@ public sealed class EscRoster : MonoBehaviour
     {
         // Loads the pictures, and knows who has which color.
         PlayerPanelRows.Find();
-        int others = Collect(out bool self);
-        if (_players.Count == 0)
-        {
-            Clear();
-            return;
-        }
+        bool self = Collect();
         bool any = false, anyLike = false;
         for (int i = 0; i < _players.Count; i++)
         {
@@ -159,75 +153,57 @@ public sealed class EscRoster : MonoBehaviour
         }
         if (!any && !anyLike)
         {
+            MatchMenuPage.NoPeople();
+            Clear();
+            return;
+        }
+        // The place is kept under the chat as well.
+        if (!MatchMenuPage.AskPeople(pane, out PanelBox column) || FriendChatRuntime.Covers)
+        {
             Clear();
             return;
         }
         if (PanelParts.Lost(_root, pane))
         {
-            Clear();
+            Clear(false);
             Build(pane);
         }
         while (_rows.Count < _players.Count) AddRow();
         for (int i = 0; i < _players.Count; i++)
-            Read(_rows[i], _players[i], self && i == others, like);
-        GObject bar = pane.GetChild("n62");
-        float scale = UIContentScaler.scaleFactor, top = bar != null ? PanelParts.Origin(bar).y : 187f;
-        GList heads = pane.list_lockExpression;
-        int known = 0;
-        for (int i = 0; heads != null && i < heads.numChildren && known < others && known < _native.Length; i++)
-        {
-            GObject head = heads.GetChildAt(i);
-            // Only the head itself, not the word below it.
-            _native[known++] = head.LocalToGlobal(new Vector2(0f, EscRosterLayout.Pitch * .5f)).y / scale;
-        }
-        EscRosterLayout.Middles(top, _native, known, _middles, _players.Count, self);
-        top = EscRosterLayout.Top(_middles[0]);
+            Read(_rows[i], _players[i], self && i == 0, like);
         bool phone = XingShuMobileUIHelper.IsMobile;
         float pixel = PlayerPanelRows.Pixel;
-        string said = Say(profile, anyLike, phone, top);
+        string said = Say(profile, anyLike, phone, column);
         if (said != _said || pixel != _pixel || _wait.Over)
         {
             _said = said;
             _pixel = pixel;
-            Draw(EscSize.Of(phone, _bless), profile, anyLike, self, others, top);
+            Draw(EscSize.Of(phone), MenuPlan.Title(phone), profile, anyLike, column);
         }
-        float coming = Mathf.Clamp01((Time.unscaledTime - _shownAt) / Coming), eased = 1f - (1f - coming) * (1f - coming);
-        GRoot root = GRoot.inst;
-        float notch = Mathf.Max(0f, (root.width - Screen.safeArea.width / scale) * .5f);
-        _root.SetXY(PanelGrid.Snap(notch + EscRosterLayout.Margin - From * (1f - eased), pixel), PanelGrid.Snap(top, pixel));
-        _root.alpha = eased;
+        _root.SetXY(column.X, column.Y);
         PanelParts.Show(_root, true);
     }
 
-    // The others in the order the game has them at the right edge, and whoever plays here last.
-    // Returns how many others there are.
-    private int Collect(out bool self)
+    // Whoever plays here first, then the others in the order the game has them at the right edge. Says whether
+    // whoever plays here is among them.
+    private bool Collect()
     {
         _players.Clear();
-        self = false;
         GameLogicManager logic = SimpleSingletonProvider<GameLogicManager>.inst;
         List<BattlePlayerData> all = logic.battle?.PlayerDatas;
-        if (all == null || logic.account == null) return 0;
-        BattlePlayerData me = null;
-        bool human = false;
+        if (all == null || logic.account == null) return false;
+        bool self = false;
         foreach (BattlePlayerData data in all)
         {
             if (data?.player == null || data.characterType != CharacterType.Hero) continue;
             if (logic.account.IsSelf(data.player.Id))
             {
-                me = data;
-                continue;
+                self = true;
+                _players.Insert(0, data);
             }
-            if (_players.Count >= _middles.Length - 1) continue;
-            _players.Add(data);
-            human |= Human(data);
+            else if (_players.Count < Most) _players.Add(data);
         }
-        // There is nothing to say about bots alone.
-        if (!human) _players.Clear();
-        int others = _players.Count;
-        self = me != null;
-        if (self) _players.Add(me);
-        return others;
+        return self;
     }
 
     private static bool Human(BattlePlayerData data) => BattleProfilePolicy.CanInspectPlayer(data.player.Id, data.player.IsBot);
@@ -237,6 +213,7 @@ public sealed class EscRoster : MonoBehaviour
         row.Player = data;
         row.Self = self;
         row.Bot = !Human(data);
+        row.Friend = !self && !row.Bot && SimpleSingletonProvider<GameLogicManager>.inst.friend?.IsFriend(data.player.Id) == true;
         row.Like = like && _readLike != null ? _readLike(data) : PanelLike.None;
         row.Name = ColorNamePolicy.StripRichTags(data.player.GetNick() ?? "");
         row.Head = data.player.standingPainting?.ProfilePhoto ?? "";
@@ -246,15 +223,15 @@ public sealed class EscRoster : MonoBehaviour
     }
 
     // Changes with everything that is drawn.
-    private string Say(bool profile, bool like, bool phone, float top)
+    private string Say(bool profile, bool like, bool phone, PanelBox column)
     {
         var said = new System.Text.StringBuilder();
-        said.Append(profile).Append(like).Append(phone).Append(_bless).Append(Mathf.RoundToInt(top));
+        said.Append(profile).Append(like).Append(phone).Append(_bless).Append(column.W).Append('/').Append(column.H);
         for (int i = 0; i < _players.Count; i++)
         {
             Row row = _rows[i];
-            said.Append('|').Append(row.Player.player.Id).Append(row.Self).Append(row.Bot).Append((int)row.Like).Append(row.Ink)
-                .Append(Mathf.RoundToInt(_middles[i])).Append(row.Head).Append(row.Name);
+            said.Append('|').Append(row.Player.player.Id).Append(row.Self).Append(row.Bot).Append(row.Friend).Append((int)row.Like).Append(row.Ink)
+                .Append(row.Head).Append(row.Name);
         }
         return said.ToString();
     }
@@ -266,9 +243,8 @@ public sealed class EscRoster : MonoBehaviour
         XingShuOverlayInput.Protect(_root);
         pane.AddChild(_root);
         _lines = new PanelCanvas(_root);
-        _title = new PanelLabel(_root, PanelLabel.Words, false, PanelInk.Edge);
+        _title = new PanelLabel(_root, PanelLabel.Words);
         _hint = new PanelLabel(_root, PanelLabel.Words);
-        _shownAt = Time.unscaledTime;
     }
 
     private void AddRow()
@@ -276,7 +252,7 @@ public sealed class EscRoster : MonoBehaviour
         var row = new Row { Picture = new global::UI.TextureLoader { touchable = false, fill = FillType.Scale } };
         _root.AddChild(row.Picture);
         row.Words = new PanelLabel(_root, PanelLabel.Words, false, 0);
-        row.Note = new PanelLabel(_root, PanelLabel.Words, false, 0);
+        row.Note = new PanelLabel(_root, PanelLabel.Words);
         row.Profile = new Key(_root, () => Id(row), () => Open(row));
         row.Praise = new Key(_root, () => Id(row), () => _clickLike?.Invoke(row.Player));
         _rows.Add(row);
@@ -294,79 +270,62 @@ public sealed class EscRoster : MonoBehaviour
         _openProfile?.Invoke(player);
     }
 
-    private void Draw(EscSize size, bool profile, bool like, bool self, int others, float top)
+    private void Draw(EscSize size, int title, bool profile, bool like, PanelBox column)
     {
         _wait.Begin();
         int count = _players.Count;
-        float width = EscRosterLayout.Width(size, profile, like), last = _middles[count - 1] - top;
-        float high = PanelGrid.Snap(EscRosterLayout.Bottom(size, last, like), _pixel);
-        _root.SetSize(width, high);
-        float wide = _title.Write(EscRosterLayout.Title(profile, like), size.Title, PanelInk.Text, 0f);
-        _title.Place((width - wide) * .5f, EscRosterLayout.TitleBase);
+        _root.SetSize(column.W, column.H);
+        float wide = _title.Write(EscRosterLayout.Title, title, PanelInk.Text), middle = MenuPlan.HeadMiddle;
+        _title.Place(4f, middle + title * PanelLabel.HalfWord);
         if (like)
         {
-            wide = _hint.Write(EscRosterLayout.HintFor(self && _rows[others].Like == PanelLike.On), size.Hint, PanelInk.Soft);
-            _hint.Place((width - wide) * .5f, EscRosterLayout.HintBase(size, last));
+            int small = size.Note - 1;
+            bool own = count > 0 && _rows[0].Self && _rows[0].Like == PanelLike.On;
+            float most = column.W - 4f - wide - 30f, hint = _hint.Write(own ? EscRosterLayout.SelfHint : EscRosterLayout.Hint, small, PanelInk.Soft);
+            if (hint > most) hint = _hint.Write(EscRosterLayout.ShortHint, small, PanelInk.Soft);
+            _hint.Place(column.W - 4f - hint, middle + small * PanelLabel.HalfWord);
         }
         else _hint.Hide();
         _lines.Mesh.Clear(_pixel);
-        var plate = new PanelBox(0f, 0f, width, high);
-        PanelDraw.Sheet(_lines.Mesh, plate, EscRosterLayout.Corner, EscRosterLayout.Rim);
-        for (int i = 0; i < count; i++)
-            PanelDraw.SeatCard(_lines.Mesh, EscRosterLayout.CardAt(_middles[i] - top, width), EscRosterLayout.CardCorner,
-                EscRosterLayout.SeatWide, EscRosterLayout.DotStep, _rows[i].Ink);
-        if (self && others > 0)
-        {
-            float y = EscRosterLayout.LineY(_middles[others - 1] - top);
-            _lines.Mesh.RoundRect(new PanelBox(size.Pad, y - 1f, width - 2f * size.Pad, 2f), 1f, PanelInk.Mark);
-        }
-        _lines.Paint(plate.Grow(EscRosterLayout.Rim + _pixel));
         for (int i = 0; i < _rows.Count; i++)
         {
-            Row row = _rows[i];
-            if (i < count) DrawRow(row, size, _middles[i] - top, EscRosterLayout.Words(size, profile, like), profile);
-            else HideRow(row);
+            if (i < count) DrawRow(_rows[i], size, MenuPlan.CardAt(column.W, column.H, i, count), profile, like);
+            else HideRow(_rows[i]);
         }
+        _lines.Paint(new PanelBox(0f, 0f, column.W, column.H).Grow(_pixel));
+        PanelParts.Finish(_root);
     }
 
-    private void DrawRow(Row row, EscSize size, float middle, float most, bool profile)
+    private void DrawRow(Row row, EscSize size, PanelBox at, bool profile, bool like)
     {
+        // One can look at one's own profile as well.
+        bool praise = row.Like != PanelLike.None, opens = profile && !row.Bot;
+        string note = row.Self ? EscRosterLayout.Self : row.Bot ? EscRosterLayout.Bot : row.Friend ? EscRosterLayout.Friend : "";
+        float beside = note.Length > 0 ? row.Note.Write(note, size.Note, PanelInk.Soft) : 0f;
+        EscCard card = EscRosterLayout.Lay(size, at, opens, praise, beside);
+        PanelDraw.SeatCard(_lines.Mesh, at, EscRosterLayout.CardCorner, card.SeatWide, EscRosterLayout.DotStep, row.Ink, ChatInk.Deep);
         // The picture has room around the head in it.
-        PanelBox head = EscRosterLayout.Head(size, middle).Grow(size.Head * .31f);
+        PanelBox head = card.Head.Grow(card.Head.W * .31f);
         row.Picture.SetXY(head.X, head.Y);
         row.Picture.SetSize(head.W, head.H);
         if (row.Picture.url != row.Head) row.Picture.url = row.Head;
         PanelParts.Show(row.Picture, true);
-        float left = EscRosterLayout.WordsLeft(size) + 2f;
-        string name = row.Name;
-        for (int cut = name.Length; row.Words.Write(name, size.Name, row.Ink, 2.4f) > most && cut > 1;)
-        {
-            // Not between the two halves of one character.
-            cut -= char.IsLowSurrogate(row.Name[cut - 1]) ? 2 : 1;
-            name = row.Name.Substring(0, Math.Max(1, cut)) + "…";
-        }
-        row.Words.Place(left, EscRosterLayout.NameBase(size, middle));
-        PanelBox first = EscRosterLayout.ProfileKey(size, middle);
-        if (row.Bot)
-        {
-            row.Profile.Hide();
-            row.Praise.Hide();
-            row.Note.Write(EscRosterLayout.Bot, size.Key - 4, PanelInk.Soft, 2f);
-            row.Note.Place(left, first.MiddleY + (size.Key - 4) * PanelLabel.HalfWord);
-            return;
-        }
-        row.Note.Hide();
-        if (profile) row.Profile.Show(first, EscRosterLayout.ProfileFace, EscRosterLayout.Profile, size.Key, false, null, _pixel);
+        ChatInk.Fit(row.Words, row.Name, size.Name, row.Ink, card.NameMost, 2.4f);
+        // Without anything below it the name stands in the middle.
+        bool alone = note.Length == 0 && card.NoteLeft == card.WordsLeft;
+        row.Words.Place(card.WordsLeft, (alone ? at.MiddleY : card.NameMiddle) + size.Name * PanelLabel.HalfWord);
+        if (note.Length > 0) row.Note.Place(card.NoteLeft, card.NoteMiddle + size.Note * PanelLabel.HalfWord);
+        else row.Note.Hide();
+        if (opens) row.Profile.Show(card.Profile, EscRosterLayout.ProfileFace, EscRosterLayout.Profile, size.Key, false, null, _pixel);
         else row.Profile.Hide();
-        if (row.Like == PanelLike.None)
+        if (!praise)
         {
             row.Praise.Hide();
             return;
         }
         bool lit = row.Like != PanelLike.Off;
         NTexture picture = _wait.Need(_bless ? PlayerPanelArt.Bless(lit) : PlayerPanelArt.Thumb(lit));
-        row.Praise.Show(EscRosterLayout.LikeKey(size, middle, profile), EscRosterLayout.Face(row.Like), EscRosterLayout.Like(row.Like, row.Self, _bless),
-            size.Key, true, picture, _pixel);
+        row.Praise.Show(card.Like, EscRosterLayout.Face(row.Like), EscRosterLayout.Like(row.Like, row.Self, _bless), size.Key, true, picture, _pixel);
     }
 
     private static void HideRow(Row row)
@@ -378,12 +337,12 @@ public sealed class EscRoster : MonoBehaviour
         row.Praise.Hide();
     }
 
-    private void Clear()
+    private void Clear(bool all = true)
     {
         if (_root == null) return;
         PanelParts.Drop(ref _root);
         _rows.Clear();
-        _players.Clear();
+        if (all) _players.Clear();
         _said = "";
     }
 

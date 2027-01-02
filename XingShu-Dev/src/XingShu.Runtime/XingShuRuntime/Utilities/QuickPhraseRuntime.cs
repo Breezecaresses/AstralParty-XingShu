@@ -368,6 +368,24 @@ internal sealed class QuickPhraseRuntime : MonoBehaviour
         GameLogicManager logic = SimpleSingletonProvider<GameLogicManager>.inst;
         RoomInfo room = logic.room?.curRoomInfo;
         if (room == null || !Together(logic, room) || list.scrollPane == null || list.numItems != listed.Count) return;
+        // A list of its own: the one after a match belongs to the game.
+        var longer = new List<ChatInfoConfigure>(listed);
+        AddOthers(longer, room);
+        if (longer.Count == listed.Count) return;
+        Listed.SetValue(window, longer);
+        Lengthen(list, style, listed.Count, longer, phone, content.height);
+    }
+
+    // The same sentences for whoever else lists them, as long as the player wants to have them.
+    internal static void AddMore(List<ChatInfoConfigure> listed)
+    {
+        GameLogicManager logic = SimpleSingletonProvider<GameLogicManager>.inst;
+        RoomInfo room = logic.room?.curRoomInfo;
+        if (IsEnabled && AddsMore && LauncherModules.CanLoad(nameof(QuickPhraseRuntime)) && room != null && Together(logic, room)) AddOthers(listed, room);
+    }
+
+    private static void AddOthers(List<ChatInfoConfigure> longer, RoomInfo room)
+    {
         var known = new List<ChatInfoConfigure>();
         var all = new List<QuickPhrase>();
         foreach (ChatInfoConfigure one in StaticConfigure.Chat.Infos)
@@ -376,14 +394,8 @@ internal sealed class QuickPhraseRuntime : MonoBehaviour
             all.Add(Phrase(one, room.MapId));
         }
         var own = new List<QuickPhrase>();
-        foreach (ChatInfoConfigure one in listed) own.Add(Phrase(one, room.MapId));
-        List<int> missing = QuickPhrasePolicy.Missing(own, all);
-        if (missing.Count == 0) return;
-        // A list of its own: the one after a match belongs to the game.
-        var longer = new List<ChatInfoConfigure>(listed);
-        foreach (int i in missing) longer.Add(known[i]);
-        Listed.SetValue(window, longer);
-        Lengthen(list, style, listed.Count, longer, phone, content.height);
+        foreach (ChatInfoConfigure one in longer) own.Add(Phrase(one, room.MapId));
+        foreach (int i in QuickPhrasePolicy.Missing(own, all)) longer.Add(known[i]);
     }
 
     // listed: how many of them the game shows.

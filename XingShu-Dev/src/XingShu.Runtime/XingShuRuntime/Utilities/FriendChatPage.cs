@@ -45,12 +45,15 @@ internal sealed class FriendChatPage
     private readonly FriendChatSource _source;
     private readonly FriendChatDesk _desk;
     private readonly Action _menu, _leave;
-    private readonly PanelCanvas _plate, _sendPlate;
-    private readonly GComponent _sendFace;
-    private readonly PanelLabel _menuWords, _chatWords, _chatNumber, _turn, _turnHint, _recent, _all, _sendWords, _title, _nobody, _nobodyHint;
+    private readonly PanelCanvas _plate, _list, _sendPlate;
+    private readonly GComponent _friendly, _writing, _sendFace;
+    private readonly MatchChatView _match;
+    private readonly MatchChatSource _said;
+    private readonly PanelLabel _turn, _turnHint, _recent, _all, _sendWords, _title, _nobody, _nobodyHint;
     private readonly ChatPicture _nobodyHead;
     private readonly PanelCanvas _nobodyPlate;
-    private readonly ChatSpot _menuSpot, _recentSpot, _allSpot, _pinSpot;
+    private readonly ChatTabs _tabs;
+    private readonly ChatSpot _recentSpot, _allSpot, _pinSpot;
     private readonly PanelButton _send;
     private readonly ChatScroll _people, _talk, _grid, _strip;
     private readonly ChatPool<PersonRow> _rows;
@@ -61,14 +64,14 @@ internal sealed class FriendChatPage
     private readonly List<ChatFriend> _friends = new List<ChatFriend>();
     private readonly List<ChatLine> _lines = new List<ChatLine>();
     private readonly List<ChatPiece> _pieces = new List<ChatPiece>();
-    private readonly Dictionary<char, float> _letters = new Dictionary<char, float>();
-    private readonly PanelLabel _ruler;
+    private readonly ChatRuler _ruler;
     private readonly StringBuilder _say = new StringBuilder();
 
     private ChatSize _size;
     private ChatPlan _plan;
+    private MatchPlan _here;
     private double _openedAt, _lastScrollAt;
-    private float _pixel, _lettersPixel;
+    private float _pixel;
     private string _saidPlate = "", _saidPeople = "", _saidTalk = "", _saidPack = "", _myHead = "";
     private List<CommunicateExpressionPack> _drawPacks = EmptyPacks;
     private List<int> _drawExpressions = Nothing;
@@ -76,12 +79,13 @@ internal sealed class FriendChatPage
     private ChatFriend _with;
     private long _shown;
     private int _pack, _hoverRow = -1, _hoverCell = -1;
-    private bool _phone, _focus, _anew = true, _packChosen, _later;
+    private bool _phone, _focus, _anew = true, _packChosen, _later, _says, _types, _put;
 
     // menu: back to the buttons of the menu. leave: back to the match.
-    internal FriendChatPage(GComponent pane, FriendChatSource source, FriendChatDesk desk, Action menu, Action leave)
+    internal FriendChatPage(GComponent pane, FriendChatSource source, MatchChatSource match, FriendChatDesk desk, Action menu, Action leave)
     {
         _source = source;
+        _said = match;
         _desk = desk;
         _menu = menu;
         _leave = leave;
@@ -89,48 +93,53 @@ internal sealed class FriendChatPage
         // What lies between its parts does not close the menu either.
         XingShuOverlayInput.Protect(Root);
         // A click anywhere on it takes the cursor out of the box. One goes on writing afterwards.
-        Root.onTouchEnd.AddCapture((EventCallback1)(_ => _focus |= Keyboard));
+        Root.onTouchEnd.AddCapture((EventCallback1)(_ => _focus |= Keyboard && Boxed));
         // The box would take back what has been typed with Esc, and go on to the next one with Tab.
         Root.onKeyDown.AddCapture(Key);
         pane.AddChild(Root);
         _plate = new PanelCanvas(Root);
-        _menuWords = Words(Root);
-        _chatWords = Words(Root);
-        _chatNumber = Digits(Root);
+        _tabs = new ChatTabs(Root, tab =>
+        {
+            if (tab == ChatTab.Menu) _menu();
+            else Switch(tab == ChatTab.Match);
+        });
         _turn = new PanelLabel(Root, PanelLabel.Words);
         _turnHint = Words(Root);
-        _recent = Words(Root);
-        _all = Words(Root);
-        _title = Words(Root);
-        _nobodyPlate = new PanelCanvas(Root);
-        _nobodyHead = new ChatPicture(Root);
-        _nobody = Words(Root);
-        _nobodyHint = Words(Root);
-        _menuSpot = new ChatSpot(Root, () => _menu());
-        _recentSpot = new ChatSpot(Root, () => List(false));
-        _allSpot = new ChatSpot(Root, () => List(true));
-        _pinSpot = new ChatSpot(Root, Pin);
+        _ruler = new ChatRuler(Root);
+        _match = new MatchChatView(Root, match, _ruler, Whisper, Aim);
+        _friendly = PanelParts.Group(Root, true);
+        _list = new PanelCanvas(_friendly);
+        _recent = Words(_friendly);
+        _all = Words(_friendly);
+        _title = Words(_friendly);
+        _nobodyPlate = new PanelCanvas(_friendly);
+        _nobodyHead = new ChatPicture(_friendly);
+        _nobody = Words(_friendly);
+        _nobodyHint = Words(_friendly);
+        _recentSpot = new ChatSpot(_friendly, () => List(false));
+        _allSpot = new ChatSpot(_friendly, () => List(true));
+        _pinSpot = new ChatSpot(_friendly, Pin);
 
-        _people = new ChatScroll(Root, "XINGSHU_ChatPeople", false, 90f, Person);
+        _people = new ChatScroll(_friendly, "XINGSHU_ChatPeople", false, 90f, Person);
         _rows = new ChatPool<PersonRow>(MakeRow, row => PanelParts.Show(row.Face, false));
-        _talk = new ChatScroll(Root, "XINGSHU_ChatTalk", false, 110f, null);
+        _talk = new ChatScroll(_friendly, "XINGSHU_ChatTalk", false, 110f, null);
         _bubbles = new ChatPool<Bubble>(MakeBubble, bubble => PanelParts.Show(bubble.Face, false));
-        _grid = new ChatScroll(Root, "XINGSHU_ChatGrid", false, 118f, Express);
+        _grid = new ChatScroll(_friendly, "XINGSHU_ChatGrid", false, 118f, Express);
         _cells = new ChatPool<Cell>(() => MakeCell(_grid.Inner), cell => PanelParts.Show(cell.Face, false));
-        _strip = new ChatScroll(Root, "XINGSHU_ChatPacks", true, 138f, Turn);
+        _strip = new ChatScroll(_friendly, "XINGSHU_ChatPacks", true, 138f, Turn);
         _packs = new ChatPool<Cell>(() => MakeCell(_strip.Inner), cell => PanelParts.Show(cell.Face, false));
 
-        _find = Input("XINGSHU_ChatFind", "搜索名字或备注", 20);
+        _find = Input(_friendly, "XINGSHU_ChatFind", "搜索名字或备注", 20);
         _find.onChanged.Add((EventCallback0)Search);
-        _box = Input("XINGSHU_ChatBox", "", 0);
+        // The box is the same one for both pages.
+        _writing = PanelParts.Group(Root, true);
+        _box = Input(_writing, "XINGSHU_ChatBox", "", 0);
         _box.onChanged.Add((EventCallback0)Typed);
         _box.onSubmit.Add((EventCallback0)Send);
-        _sendFace = PanelParts.Group(Root);
+        _sendFace = PanelParts.Group(_writing);
         _sendPlate = new PanelCanvas(_sendFace);
         _sendWords = Words(_sendFace);
-        _send = new PanelButton(Root, _sendFace, () => _desk.With, null, Send);
-        _ruler = new PanelLabel(Root, PanelLabel.Words);
-        _ruler.Field.visible = false;
+        _send = new PanelButton(_writing, _sendFace, () => _desk.Match ? FriendChatDesk.Here : _desk.With, null, Send);
     }
 
     // There is one all the time, and not one that comes onto the screen with the cursor.
@@ -149,7 +158,7 @@ internal sealed class FriendChatPage
 
     private static PanelLabel Digits(GComponent parent) => new PanelLabel(parent, PanelLabel.Digits);
 
-    private GTextInput Input(string name, string hint, int most)
+    private static GTextInput Input(GComponent parent, string name, string hint, int most)
     {
         var input = new GTextInput { name = name, autoSize = AutoSizeType.None, verticalAlign = VertAlignType.Middle, maxLength = most };
         TextFormat format = input.textFormat;
@@ -157,9 +166,12 @@ internal sealed class FriendChatPage
         format.color = PanelParts.Color(PanelInk.Ink);
         input.textFormat = format;
         Hint(input, hint);
-        Root.AddChild(input);
+        parent.AddChild(input);
         return input;
     }
+
+    // The keyboard of a phone has no key that sends.
+    private void Hint() => Hint(_box, _desk.Match && _said.To != 0L ? "私聊，只有对方能看到" : _phone ? "输入消息" : "输入消息，回车发送");
 
     private static void Hint(GTextInput input, string hint) => input.promptText = "[color=#8A829E]" + hint + "[/color]";
 
@@ -168,16 +180,64 @@ internal sealed class FriendChatPage
     {
         _phone = phone;
         _openedAt = _lastScrollAt = ThinkingClock.RealSeconds();
-        _shown = 0L;
+        _shown = -1L;
         _anew = true;
         // The keyboard of a phone covers half of the screen, so only whoever was writing gets it at once.
-        _focus = Keyboard || writing;
-        // The keyboard of a phone has no key that sends.
-        Hint(_box, phone ? "输入消息" : "输入消息，回车发送");
+        _put = true;
+        Look();
+        _focus = (Keyboard || writing) && Boxed;
+        Hint();
         _source.LoadWords();
         _source.RefreshFriends();
         _find.text = _desk.Wanted;
         _people.Glide.To(0f);
+        _match.Open();
+    }
+
+    // To the page of this match, or to the friends.
+    private void Switch(bool match)
+    {
+        if (_desk.Match == match) return;
+        _desk.Match = match;
+        _later = false;
+        _put = true;
+        Look();
+        Hint();
+        _focus = Keyboard && Boxed;
+        _anew = true;
+        if (match)
+        {
+            Rest(_find);
+            if (!Boxed) Rest(_box);
+            _match.Open();
+            return;
+        }
+        // Whoever it is, their messages come onto the screen just now.
+        _shown = -1L;
+        _source.RefreshFriends();
+    }
+
+    // From the page of this match to the conversation with a friend.
+    private void Whisper(long id)
+    {
+        _desk.Choose(id);
+        _desk.All = false;
+        Switch(false);
+    }
+
+    // What is typed on the page of this match is only for this player from now on, or for everybody again.
+    private void Aim(long id, string name)
+    {
+        _later = false;
+        // The keyboard of a phone still has the old text, which belongs to the one before.
+        if (_phone && Writes) Rest(_box);
+        _said.Aim(id, name);
+        Hint();
+        // To each what has been begun for them, and never to the others: so at once.
+        Put(_said.Draft);
+        _anew = true;
+        _focus = Keyboard && Boxed;
+        _match.Open();
     }
 
     // The window is going, or has gone. What has been typed is kept with every letter.
@@ -198,39 +258,76 @@ internal sealed class FriendChatPage
         if (Stage.inst != null && Stage.inst.focus == input.displayObject) Stage.inst.focus = null;
     }
 
+    // What one may do on the page of the match.
+    private void Look()
+    {
+        _says = MatchChatSource.Says;
+        _types = _says && FriendChatRuntime.Typing;
+    }
+
+    // There is a box to write in.
+    private bool Boxed => !_desk.Match || _types;
+
+    private int Limit => _desk.Match ? MatchLine.Limit : FriendChatSource.Limit;
+
     internal bool Typing => Writes || Stage.inst != null && Stage.inst.focus == _find.displayObject;
 
     private bool Writes => Stage.inst != null && Stage.inst.focus == _box.displayObject;
 
     // Whose messages are on the screen, 0 as long as there are none.
-    internal long Reading => _shown;
+    internal long Reading => _desk.Match ? 0L : Math.Max(0L, _shown);
 
     internal void Tick(float width, float high, float left, float right, float keys, bool looked)
     {
         _size = ChatSize.Of(_phone);
         ChatPlan plan = ChatPlan.Make(_size, width, high, left, right, keys, _desk.All);
         float pixel = PlayerPanelRows.Pixel;
+        if (_desk.Match && looked)
+        {
+            bool says = _says, types = _types;
+            Look();
+            _anew |= says != _says || types != _types;
+        }
         if (_anew || pixel != _pixel || !plan.Same(_plan))
         {
             _plan = plan;
+            _here = MatchPlan.Make(plan, _size, _says, _types);
             _pixel = pixel;
             _anew = true;
             Arrange();
         }
-        bool drawn = false;
-        if (_anew || looked)
+        bool drawn = false, match = _desk.Match;
+        PanelParts.Show(_friendly, !match);
+        PanelParts.Show(_writing, Boxed);
+        if (match)
         {
-            drawn |= People();
-            drawn |= Conversation();
-            drawn |= Plate();
-            drawn |= Pack();
+            if (_put)
+            {
+                _put = false;
+                Put(_said.Draft);
+                _box.editable = true;
+            }
+            if (_anew || looked) drawn |= Plate();
+            drawn |= _match.Tick(_here, _size, _pixel, _says, _types, _anew, looked);
         }
-        drawn |= Scroll();
+        else
+        {
+            _match.Hide();
+            if (_anew || looked)
+            {
+                drawn |= People();
+                drawn |= Conversation();
+                drawn |= Plate();
+                drawn |= Pack();
+            }
+            drawn |= Scroll();
+        }
         _anew = false;
         PanelParts.Show(Root, true);
         if (drawn) PanelParts.Finish(Root);
+        if (!Boxed) return;
         if (_later) Send();
-        if (!_focus || UnityEngine.Input.GetMouseButton(0) || _desk.With == 0L) return;
+        if (!_focus || UnityEngine.Input.GetMouseButton(0) || !match && _desk.With == 0L) return;
         _focus = false;
         if (Typing) return;
         // Only what is on the screen really gets the cursor. So not any sooner than here.
@@ -259,26 +356,27 @@ internal sealed class FriendChatPage
         _talk.Show(_plan.Talk);
         _grid.Show(_plan.PackGrid);
         _strip.Show(_plan.PackStrip);
-        Fit(_box, _plan.Box, 14f, _size.Words);
+        PanelBox box = _desk.Match ? _here.Box : _plan.Box, send = _desk.Match ? _here.Send : _plan.Send;
+        Fit(_box, box, 14f, _size.Words);
         _box.singleLine = _phone;
         _box.SubmitOnEnter = !_phone;
-        _box.maxLength = FriendChatSource.Limit;
+        _box.maxLength = Limit;
         Fit(_find, _plan.Find, _size.Words * 1.7f, _size.Words - 4);
         if (_plan.Short)
         {
-            _menuSpot.Hide();
+            _tabs.Hide();
             _recentSpot.Hide();
             _allSpot.Hide();
             _pinSpot.Hide();
         }
         else
         {
-            _menuSpot.Show(_plan.MenuTab);
+            _tabs.Place(_plan);
             _recentSpot.Show(_plan.Recent.Grow(5f));
             _allSpot.Show(_plan.Everyone.Grow(5f));
         }
-        _sendFace.SetXY(_plan.Send.MiddleX, _plan.Send.MiddleY);
-        _send.Show(_plan.Send);
+        _sendFace.SetXY(send.MiddleX, send.MiddleY);
+        _send.Show(send);
     }
 
     private static void Fit(GTextInput input, PanelBox box, float before, int size)
@@ -296,42 +394,43 @@ internal sealed class FriendChatPage
         input.SetSize(box.W - before - 12f, box.H - 8f);
     }
 
-    // Everything that does not move: the sheet, the tabs, the boxes.
+    // Everything that does not move: the sheet, the tabs, the boxes around the friends.
     private bool Plate()
     {
         bool turn = FriendChatSource.Turn(out string whose, out int seat, out bool mine), watching = FriendChatSource.Watching;
-        int unread = _source.News.All;
-        bool typing = Typing, looking = Stage.inst != null && Stage.inst.focus == _find.displayObject;
+        int unread = _source.News.All, here = _desk.Match ? 0 : _said.Unread;
+        bool typing = Typing, looking = Stage.inst != null && Stage.inst.focus == _find.displayObject, match = _desk.Match, sends = match ? _said.CanType : _desk.With != 0L, secret = match && _said.To != 0L;
         _say.Clear();
-        _say.Append(whose).Append(seat).Append(mine).Append(turn).Append(watching).Append(unread).Append(typing).Append(looking)
-            .Append(_desk.All).Append(_desk.With != 0L).Append(_pack).Append(_plan.HasPack && FriendChatSource.Pinned(_pack));
+        _say.Append(whose).Append(seat).Append(mine).Append(turn).Append(watching).Append(unread).Append(typing).Append(looking).Append(match).Append(here)
+            .Append(_desk.All).Append(secret).Append(sends).Append(_pack).Append(_plan.HasPack && FriendChatSource.Pinned(_pack));
         string said = _say.ToString();
         if (said == _saidPlate) return false;
         _saidPlate = said;
         PanelMesh mesh = _plate.Mesh;
         mesh.Clear(_pixel);
         var sheet = new PanelBox(0f, 0f, _plan.Sheet.W, _plan.Sheet.H);
-        mesh.RoundRect(sheet.Grow(2f), ChatPlan.Corner + 2f, PanelInk.Contour);
-        mesh.RoundRect(sheet, ChatPlan.Corner, PanelInk.Edge);
-        mesh.RoundRect(sheet.Grow(-ChatPlan.Rim), ChatPlan.Corner - ChatPlan.Rim, PanelInk.Plate);
-        if (!_plan.Short)
-        {
-            Tab(mesh, _plan.MenuTab, false);
-            Tab(mesh, _plan.ChatTab, true);
-        }
-        mesh.RoundRect(_plan.Body, 14f, ChatInk.Card);
-        if (!_plan.Short) mesh.RoundRect(new PanelBox(_plan.ChatTab.X, _plan.Body.Y - 2f, _plan.ChatTab.W, 20f), 0f, ChatInk.Card);
-        Tabs(mesh, unread);
-        Status(mesh, turn, whose, seat, mine, watching);
-        Lists(mesh);
-        Boxed(mesh, _plan.Box, 15f, typing && !looking ? 4f : 2.5f, typing && !looking ? ChatInk.Blue : PanelInk.Edge);
-        if (_plan.HasPack) Frame(mesh);
+        ChatInk.Sheet(mesh, sheet);
+        if (_plan.Short) mesh.RoundRect(_plan.Body, 14f, ChatInk.Card);
+        else _tabs.Draw(mesh, _plan, _size, match ? ChatTab.Match : ChatTab.Friends, _plan.Body, here, unread);
+        Status(mesh, turn, whose, seat, mine, watching, match);
+        if (match && _types) Framed(mesh, _here.Box, 15f, typing || secret ? 4f : 2.5f, secret ? ChatInk.Secret : typing ? ChatInk.Blue : PanelInk.Edge);
         _plate.Paint(sheet.Grow(3f + _pixel));
+        if (!match)
+        {
+            mesh = _list.Mesh;
+            mesh.Clear(_pixel);
+            Lists(mesh);
+            Framed(mesh, _plan.Box, 15f, typing && !looking ? 4f : 2.5f, typing && !looking ? ChatInk.Blue : PanelInk.Edge);
+            if (_plan.HasPack) Frame(mesh);
+            _list.Paint(sheet);
+        }
+        else if (!_types) return true;
         mesh = _sendPlate.Mesh;
         mesh.Clear(_pixel);
-        var send = new PanelBox(-_plan.Send.W * .5f, -_plan.Send.H * .5f, _plan.Send.W, _plan.Send.H);
+        PanelBox place = match ? _here.Send : _plan.Send;
+        var send = new PanelBox(-place.W * .5f, -place.H * .5f, place.W, place.H);
         mesh.RoundRect(send.Grow(2.5f), 17.5f, PanelInk.Edge);
-        mesh.RoundRect(send, 15f, _desk.With != 0L ? ChatInk.Pink : PanelInk.Mark);
+        mesh.RoundRect(send, 15f, sends ? ChatInk.Pink : PanelInk.Mark);
         _sendPlate.Paint(send.Grow(3f + _pixel));
         int size = _size.Words + 3;
         float wide = _sendWords.Write("发送", size, PanelInk.Text);
@@ -339,45 +438,14 @@ internal sealed class FriendChatPage
         return true;
     }
 
-    // Round at the top only.
-    private static void Tab(PanelMesh mesh, PanelBox at, bool chosen)
-    {
-        int face = chosen ? ChatInk.Card : ChatInk.Deep;
-        if (chosen)
-        {
-            mesh.RoundRect(at, 14f, PanelInk.Lit);
-            mesh.RoundRect(new PanelBox(at.X, at.Y + 5f, at.W, at.H - 5f), 11f, face);
-        }
-        else mesh.RoundRect(at, 14f, face);
-        mesh.RoundRect(new PanelBox(at.X, at.MiddleY, at.W, at.H * .5f), 0f, face);
-    }
-
-    private static void Boxed(PanelMesh mesh, PanelBox at, float corner, float rim, int color)
+    private static void Framed(PanelMesh mesh, PanelBox at, float corner, float rim, int color)
     {
         mesh.RoundRect(at.Grow(rim), corner + rim, color);
         mesh.RoundRect(at, corner, PanelInk.Ink);
         mesh.RoundRect(at.Grow(-3f), corner - 3f, PanelInk.Edge);
     }
 
-    private void Tabs(PanelMesh mesh, int unread)
-    {
-        if (_plan.Short)
-        {
-            _menuWords.Hide();
-            _chatWords.Hide();
-            _chatNumber.Hide();
-            return;
-        }
-        int size = _size.Words + 4;
-        float line = _plan.MenuTab.MiddleY + size * PanelLabel.HalfWord, wide = _menuWords.Write("菜单", size, PanelInk.Soft);
-        _menuWords.Place(_plan.MenuTab.MiddleX - wide * .5f, line);
-        wide = _chatWords.Write("好友聊天", size, PanelInk.Text);
-        float badge = unread > 0 ? 46f : 0f, from = _plan.ChatTab.MiddleX - (wide + badge) * .5f;
-        _chatWords.Place(from, line + 2f);
-        ChatInk.Badge(mesh, _chatNumber, unread, from + wide + badge + (unread > 9 ? 8f : 0f), _plan.ChatTab.MiddleY + 2f, 34f);
-    }
-
-    private void Status(PanelMesh mesh, bool turn, string whose, int seat, bool mine, bool watching)
+    private void Status(PanelMesh mesh, bool turn, string whose, int seat, bool mine, bool watching, bool match)
     {
         if (_plan.Short)
         {
@@ -388,7 +456,7 @@ internal sealed class FriendChatPage
         PanelBox at = _plan.Status;
         int size = _size.Say + 1;
         float line = at.MiddleY + size * PanelLabel.HalfWord, right = at.Right;
-        string hint = watching ? "" : FriendChatSource.Returns ? "轮到你时自动切回，没打完的字会留着" : "没打完的字会留着";
+        string hint = watching ? "" : !Boxed ? FriendChatSource.Returns ? "轮到你时自动切回" : "" : FriendChatSource.Returns ? "轮到你时自动切回，没打完的字会留着" : "没打完的字会留着";
         float wide = ChatInk.Fit(_turnHint, hint, size, PanelInk.Lit, at.W);
         _turnHint.Place(right - wide, line);
         right -= wide + (wide > 0f ? 24f : 0f);
@@ -431,7 +499,7 @@ internal sealed class FriendChatPage
     {
         PanelBox find = _plan.Find;
         if (find.W <= 0f) return;
-        Boxed(mesh, find, 13f, Stage.inst != null && Stage.inst.focus == _find.displayObject ? 3f : 0f, ChatInk.Blue);
+        Framed(mesh, find, 13f, Stage.inst != null && Stage.inst.focus == _find.displayObject ? 3f : 0f, ChatInk.Blue);
         float radius = _size.Words * .3f, x = find.X + _size.Words * .85f, y = find.MiddleY - radius * .3f;
         mesh.Ring(x, y, radius - 1.6f, radius + 1.6f, 0f, 360f, ChatInk.Hint);
         mesh.Stroke(x + radius * .8f, y + radius * .8f, x + radius * 1.7f, y + radius * 1.7f, 1.9f, ChatInk.Hint);
@@ -548,7 +616,7 @@ internal sealed class FriendChatPage
         }
         mesh.RoundRect(at, 14f, chosen ? ChatInk.Blue : index == _hoverRow ? ChatInk.Over : ChatInk.Deep);
         var head = new PanelBox(at.X + 9f, at.Y + 9f, _size.Head, _size.Head);
-        HeadPlate(mesh, head);
+        ChatInk.HeadPlate(mesh, head);
         row.Plate.Paint(at.Grow(6f));
         row.Head.Show(friend.Head, head.Grow(-head.W * .07f), !here);
         float left = head.Right + 12f, most = at.Right - 12f - left;
@@ -562,13 +630,6 @@ internal sealed class FriendChatPage
         ChatInk.Fit(row.Second, Second(friend, out int color), _size.Say, color, most);
         row.Second.Place(left, at.Y + at.H * .73f + _size.Say * PanelLabel.HalfWord);
         PanelParts.Show(row.Face, true);
-    }
-
-    private static void HeadPlate(PanelMesh mesh, PanelBox at)
-    {
-        float corner = at.W * .2f;
-        mesh.RoundRect(at, corner, PanelInk.Ink);
-        mesh.RoundRect(at.Grow(-3f), corner - 2f, ChatInk.HeadBack);
     }
 
     private void Person(Vector2 at)
@@ -637,7 +698,7 @@ internal sealed class FriendChatPage
         if (_shown != 0L)
         {
             var head = new PanelBox(talk.MiddleX - side * .5f, y, side, side);
-            HeadPlate(mesh, head);
+            ChatInk.HeadPlate(mesh, head);
             _nobodyPlate.Paint(head.Grow(1f));
             _nobodyHead.Show(_with.Head, head.Grow(-side * .07f));
             float wide = ChatInk.Fit(_nobody, _with.Shown, _size.Words + 6, PanelInk.Text, talk.W);
@@ -653,22 +714,7 @@ internal sealed class FriendChatPage
         _nobodyHint.Place(talk.MiddleX - across * .5f, y + side + _size.Words * 3f);
     }
 
-    private float Wide(char letter)
-    {
-        // Every one of these is as wide as the other.
-        if (letter >= 0x2E80 && letter < 0xFF00) letter = '国';
-        if (_lettersPixel != _pixel)
-        {
-            _lettersPixel = _pixel;
-            _letters.Clear();
-        }
-        if (_letters.TryGetValue(letter, out float wide)) return wide;
-        // A space alone has no width for the game.
-        wide = letter == ' ' ? _ruler.Write("i i", _size.Words, PanelInk.Text) - _ruler.Write("ii", _size.Words, PanelInk.Text)
-            : _ruler.Write(letter.ToString(), _size.Words, PanelInk.Text);
-        _ruler.Hide();
-        return _letters[letter] = wide;
-    }
+    private float Wide(char letter) => _ruler.Wide(letter, _size.Words);
 
     private Bubble MakeBubble()
     {
@@ -686,13 +732,13 @@ internal sealed class FriendChatPage
         bubble.Face.SetXY(4f, _lift + piece.Y);
         PanelMesh mesh = bubble.Plate.Mesh;
         mesh.Clear(_pixel);
-        HeadPlate(mesh, piece.Head);
+        ChatInk.HeadPlate(mesh, piece.Head);
         bubble.Head.Show(piece.Mine ? _myHead : _with.Head, piece.Head.Grow(-piece.Head.W * .07f));
         if (piece.Expression == 0)
         {
             PanelBox at = piece.Bubble;
-            Said(mesh, at.Grow(ChatTalkLayout.Rim), 17f + ChatTalkLayout.Rim, piece.Mine, PanelInk.Ink);
-            Said(mesh, at, 17f, piece.Mine, piece.Mine ? PanelInk.Lit : PanelInk.Edge);
+            ChatInk.Said(mesh, at.Grow(ChatTalkLayout.Rim), 17f + ChatTalkLayout.Rim, piece.Mine, PanelInk.Ink);
+            ChatInk.Said(mesh, at, 17f, piece.Mine, piece.Mine ? PanelInk.Lit : PanelInk.Edge);
             bubble.Expression.Hide();
         }
         else bubble.Expression.Show(FriendChatSource.Icon(piece.Expression), piece.Bubble);
@@ -718,13 +764,6 @@ internal sealed class FriendChatPage
                 piece.Bubble.Y + ChatTalkLayout.Rise + (i + .5f) * _size.Line + _size.Words * PanelLabel.HalfWord);
         }
         PanelParts.Show(bubble.Face, true);
-    }
-
-    // The corner beside the head is a sharp one.
-    private static void Said(PanelMesh mesh, PanelBox at, float corner, bool mine, int color)
-    {
-        mesh.RoundRect(at, corner, color);
-        mesh.RoundRect(new PanelBox(mine ? at.Right - corner - 4f : at.X, at.Y, corner + 4f, corner + 4f), corner * .3f, color);
     }
 
     // The expressions at the right.
@@ -861,7 +900,19 @@ internal sealed class FriendChatPage
     private void Send()
     {
         if (!FriendChatSource.Possible) return;
-        string text = FriendChatRules.Clean(_box.text, FriendChatSource.Limit);
+        string text = FriendChatRules.Clean(_box.text, Limit);
+        if (_desk.Match)
+        {
+            // Without anybody to read it, it stays in the box. The line above says why.
+            _later = _said.CanType && FriendChatRules.CanSend(text) && !_source.Ready(text);
+            if (_later || !_said.Type(text)) return;
+            Put("");
+            _said.Draft = "";
+            _match.Open();
+            _anew = true;
+            _focus = Keyboard;
+            return;
+        }
         _later = _desk.With != 0L && FriendChatRules.CanSend(text) && !_source.Ready(text);
         if (_later || !_source.Send(_desk.With, text)) return;
         Put("");
@@ -880,13 +931,14 @@ internal sealed class FriendChatPage
     private void Typed()
     {
         if (!FriendChatSource.Possible) return;
-        string typed = _box.text ?? "", clean = FriendChatRules.Clean(typed, FriendChatSource.Limit);
+        string typed = _box.text ?? "", clean = FriendChatRules.Clean(typed, Limit);
         if (clean != typed)
         {
             _box.text = clean;
             if (Writes) AtEnd();
         }
-        _source.Keep(_desk.With, clean);
+        if (_desk.Match) _said.Draft = clean;
+        else _source.Keep(_desk.With, clean);
     }
 
     // Moves the lists, and draws what comes into sight.

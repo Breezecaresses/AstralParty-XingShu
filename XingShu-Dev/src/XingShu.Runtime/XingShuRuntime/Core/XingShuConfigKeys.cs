@@ -1269,11 +1269,15 @@ internal static class XingShuConfigKeys
 	internal const string HiroCourseStyle = "XINGSHU_HIRO_COURSE_STYLE";
 	internal const string HiroCourseSize = "XINGSHU_HIRO_COURSE_SIZE";
 
-	// 好友聊天独立模块（friend-chat：对局菜单里查看和回复好友消息）
+	// 局内聊天独立模块（friend-chat：对局菜单里和这局的人、好友聊天）
 	internal const string FriendChatEnabled = "XINGSHU_FRIEND_CHAT_ENABLED";
 	internal const bool FriendChatEnabledDefault = true;
 	internal const string FriendChatNotice = "XINGSHU_FRIEND_CHAT_NOTICE";
 	internal const bool FriendChatNoticeDefault = true;
 	internal const string FriendChatDiscreet = "XINGSHU_FRIEND_CHAT_DISCREET"; // 直播时不显示名字和内容
 	internal const bool FriendChatDiscreetDefault = false;
+	internal const string FriendChatTyping = "XINGSHU_FRIEND_CHAT_TYPING"; // 和本局装了星枢的玩家打字聊天
+	internal const bool FriendChatTypingDefault = true;
+	internal const string FriendChatOnlyTyped = "XINGSHU_FRIEND_CHAT_ONLY_TYPED"; // 本局页签里隐藏短语和表情
+	internal const bool FriendChatOnlyTypedDefault = false;
 }

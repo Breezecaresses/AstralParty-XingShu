@@ -10,7 +10,10 @@ internal static class ChatInk
 {
     internal const int Card = 0x3B3552, Deep = 0x262136, Blue = 0x2F6BFF, Pink = 0xFF2E93, Draft = 0xFF9CCB, Gone = 0xA39CBE,
         Time = 0xAAA3C0, Hint = 0x8A829E, HeadBack = 0x6A6482, Strip = 0xF4F1F8, StripLine = 0xDDD8E6, Bar = 0x36333E, Picked = 0xFFE34A,
-        Over = 0x322C47, Writer = 0x8E1245;
+        Secret = 0xFFB8D8, Over = 0x322C47, Writer = 0x8E1245,
+        Theirs = 0xE9E4F4, Mine = 0xFFE08A, About = 0xC4175B, Heal = 0x1FAE6B, Coin = 0xE39A12, Line = 0x544D70, Group = 0x77708A,
+        Team = 0xFFE3EF, TeamOver = 0xFFCDE1, Everyday = 0xF4F1F8, EverydayOver = 0xE3DCEF,
+        Reads = 0x9BE15D, Cut = 0xFFB13D, Failed = 0xFF8A9B;
 
     // As much of it as fits into this width.
     internal static float Fit(PanelLabel label, string text, int size, int color, float most, float rim = 0f)
@@ -61,6 +64,35 @@ internal static class ChatInk
         mesh.Disc(x, y, radius * .46f, color);
     }
 
+    // What everything else lies on.
+    internal static void Sheet(PanelMesh mesh, PanelBox at)
+    {
+        mesh.RoundRect(at.Grow(2f), ChatPlan.Corner + 2f, PanelInk.Contour);
+        mesh.RoundRect(at, ChatPlan.Corner, PanelInk.Edge);
+        mesh.RoundRect(at.Grow(-ChatPlan.Rim), ChatPlan.Corner - ChatPlan.Rim, PanelInk.Plate);
+    }
+
+    // What a head lies on. seat: the color of its seat in the match, -1 without one.
+    internal static void HeadPlate(PanelMesh mesh, PanelBox at, int seat = -1)
+    {
+        float corner = at.W * .2f;
+        if (seat >= 0)
+        {
+            mesh.RoundRect(at.Grow(1.5f), corner + 1.5f, seat);
+            at = at.Grow(-1.5f);
+            corner -= 1.5f;
+        }
+        mesh.RoundRect(at, corner, PanelInk.Ink);
+        mesh.RoundRect(at.Grow(seat >= 0 ? -2f : -3f), corner - 2f, HeadBack);
+    }
+
+    // A message. The corner beside the head is a sharp one.
+    internal static void Said(PanelMesh mesh, PanelBox at, float corner, bool mine, int color)
+    {
+        mesh.RoundRect(at, corner, color);
+        mesh.RoundRect(new PanelBox(mine ? at.Right - corner - 4f : at.X, at.Y, corner + 4f, corner + 4f), corner * .3f, color);
+    }
+
     internal static void PinMark(PanelMesh mesh, float x, float y, float size, int color)
     {
         mesh.RoundRect(new PanelBox(x - size * .3f, y - size * .5f, size * .6f, size * .16f), size * .08f, color);
@@ -94,6 +126,40 @@ internal sealed class ChatPicture
     }
 
     internal void Hide() => PanelParts.Show(_loader, false);
+}
+
+// How wide a letter of a message is.
+internal sealed class ChatRuler
+{
+    private readonly PanelLabel _label;
+    private readonly Dictionary<char, float> _letters = new Dictionary<char, float>();
+    private float _pixel;
+    private int _size;
+
+    internal ChatRuler(GComponent parent)
+    {
+        _label = new PanelLabel(parent, PanelLabel.Words);
+        _label.Hide();
+    }
+
+    internal float Wide(char letter, int size)
+    {
+        // Every one of these is as wide as the other.
+        if (letter >= 0x2E80 && letter < 0xFF00) letter = '国';
+        float pixel = PlayerPanelRows.Pixel;
+        if (_pixel != pixel || _size != size)
+        {
+            _pixel = pixel;
+            _size = size;
+            _letters.Clear();
+        }
+        if (_letters.TryGetValue(letter, out float wide)) return wide;
+        // A space alone has no width for the game.
+        wide = letter == ' ' ? _label.Write("i i", size, PanelInk.Text) - _label.Write("ii", size, PanelInk.Text)
+            : _label.Write(letter.ToString(), size, PanelInk.Text);
+        _label.Hide();
+        return _letters[letter] = wide;
+    }
 }
 
 // Takes the clicks on something that is drawn elsewhere.

@@ -33,6 +33,11 @@ internal static class FriendChatTests
         Scrolls();
         Talks();
         Notes();
+        Marks();
+        Logs();
+        Matches();
+        Words();
+        Lines();
         // The same thing goes wrong at many sizes: the first of each is enough.
         if (Failed.Count > 0)
             throw new Exception(Failed.Count + " of " + _checks + " failed:\n" + string.Join("\n",
@@ -166,8 +171,16 @@ internal static class FriendChatTests
         desk.Lead(9, true);
         desk.Opened();
         Check(desk.Page && desk.With == 9 && desk.Writing, "and to what is not finished yet");
+        desk.Closed(true);
+        desk.Lead(FriendChatDesk.Here, true);
+        desk.Opened();
+        Check(desk.Page && desk.Match && desk.Writing && desk.With == 9, "to this match, and the friend is not forgotten");
+        desk.Enter(false);
+        Check(!desk.Match, "a friend has written");
+        desk.Enter(true);
+        Check(desk.Page && desk.Match, "and back to this match");
         desk.Forget();
-        Check(!desk.Page && desk.With == 0, "another match");
+        Check(!desk.Page && desk.With == 0 && desk.Match, "another match");
     }
 
     private static void Lists()
@@ -228,6 +241,7 @@ internal static class FriendChatTests
                             if (!plan.Short)
                             {
                                 parts.Add("menu", plan.MenuTab);
+                                parts.Add("match", plan.MatchTab);
                                 parts.Add("chat", plan.ChatTab);
                                 parts.Add("status", plan.Status);
                                 parts.Add("recent", plan.Recent);
@@ -238,6 +252,7 @@ internal static class FriendChatTests
                                 Inside(plan.Pin, plan.Pack, "the pin in its frame" + at);
                                 Check(!plan.PackGrid.Meets(plan.PackStrip) && !plan.PackGrid.Meets(plan.Pin), "the parts of the frame" + at);
                                 Check(plan.Cell >= 100f, "an expression is large enough to be known, " + plan.Cell + at);
+                                // Above the buttons of the menu: clear of the players below and of the buttons in the middle.
                                 Check(plan.Columns == (width >= 1900f ? 4 : plan.Columns), "four in a row" + at);
                             }
                             foreach (KeyValuePair<string, PanelBox> part in parts)
@@ -340,6 +355,277 @@ internal static class FriendChatTests
                 Same(ChatTalkLayout.First(pieces, high + 1f), pieces.Count, "beyond the last one" + at);
             }
         Same(ChatTalkLayout.Lay(new List<ChatLine>(), ChatSize.Desk, 500f, today, Wide, new List<ChatPiece>()), 0f, "nothing said yet");
+    }
+
+    private static string Said(List<MatchRun> runs) => string.Join("|", runs.Select(r => (r.Marked ? "*" : "") + r.Text));
+
+    private static void Marks()
+    {
+        Same(Said(MatchChatRules.Read("集火[color=#FF0000]家禽服务员(2)[/color]")), "集火|*家禽服务员(2)", "whom it is about");
+        Same(Said(MatchChatRules.Read("[color=#FF0000][b]甲[/b][color=#00FF00]乙[/color][/color] 打得\n不错")), "*甲|*乙|打得 不错".Replace("|*乙", "乙"), "a name with a color inside");
+        Same(Said(MatchChatRules.Read("<color=#FFF>OK</color>")), "OK", "the other way to write it");
+        Same(Said(MatchChatRules.Read("[好的] [/color]")), "[好的]", "what is no tag stays");
+        Same(Said(MatchChatRules.Read(null)), "", "nothing");
+        Same(MatchChatRules.Sign(3, "3,40003,12"), MatchSign.Fight, "a mark on a tile");
+        Same(MatchChatRules.Sign(10, "10,77,40005"), MatchSign.Heal, "a mark on a player");
+        Same(MatchChatRules.Sign(10, "10"), MatchSign.Look, "a broken one");
+        Same(MatchChatRules.Sign(1, null), MatchSign.None, "a sentence has none");
+        Check(MatchChatRules.Together(23001) && MatchChatRules.Together(21003) && !MatchChatRules.Together(21016) && !MatchChatRules.Together(10001), "what one says to play together");
+    }
+
+    private static MatchWord Word(long who, string text, int round = 1, bool typed = false, string id = "")
+    {
+        var word = new MatchWord { Who = who, Round = round, Typed = typed, Id = id, Mine = who == 1 };
+        word.Runs.Add(new MatchRun { Text = text });
+        return word;
+    }
+
+    private static void Logs()
+    {
+        var log = new MatchChatLog();
+        for (int i = 0; i < 3; i++) log.Add(Word(2, "集火"));
+        Check(log.All.Count == 1 && log.All[0].Count == 3 && log.Ready == 3, "the same three times in a row is one line");
+        log.Add(Word(3, "集火"));
+        log.Add(Word(2, "集火"));
+        log.Add(Word(2, "集火", 2));
+        Same(log.All.Count, 4, "of somebody else, or in another round, it is not");
+        log.Add(Word(2, "好", 2, true));
+        log.Add(Word(2, "好", 2, true));
+        Check(log.All.Count == 6 && log.Typed.Count == 2, "what is typed stands for itself");
+        log.Add(Word(1, "来", 2, true, "a-1"));
+        int version = log.Version;
+        log.Mark("a-1", false);
+        Check(!log.Typed[2].Failed && log.Version == version, "it got there, and nothing changes");
+        log.Add(Word(1, "来", 2, true, "a-2"));
+        version = log.Version;
+        log.Mark("a-2", true);
+        log.Mark("", true);
+        log.Mark("unknown", true);
+        Check(log.Typed[3].Failed && !log.Typed[2].Failed && log.Version == version + 1, "it did not get there");
+        log.Mark("a-2", false);
+        Check(!log.Typed[3].Failed && log.Version == version + 2, "or it did after all, which one learns later");
+        for (int i = 0; i < 500; i++) log.Add(Word(2 + i % 2, "快点行动啊~", 3));
+        Check(log.Typed.Count == 4 && log.All.Count == MatchChatLog.Most + 4, "sentences push nothing out that was typed");
+        for (int i = 0; i < 300; i++) log.Add(Word(2, "字" + i, 3, true));
+        Check(log.Typed.Count == MatchChatLog.Most && log.Typed[0].Runs[0].Text == "字100" && log.All.Count == 2 * MatchChatLog.Most, "and there is an end to that as well");
+        log.Clear();
+        Check(log.All.Count == 0 && log.Typed.Count == 0 && log.Ready == 0, "another match");
+    }
+
+    private static void Matches()
+    {
+        foreach (bool phone in new[] { false, true })
+            foreach (float width in phone ? new[] { 1920f, 2160f, 2400f, 2520f } : new[] { 1440f, 1680f, 1728f, 1920f, 2560f, 3840f })
+                foreach (float high in new[] { 1080f, 1200f })
+                    foreach (float keys in phone ? new[] { 0f, 430f, 560f, 700f } : new[] { 0f })
+                        foreach (int may in new[] { 0, 1, 2 })
+                        {
+                            ChatSize size = ChatSize.Of(phone);
+                            float notch = phone ? 60f : 0f, right = width - notch - (phone ? 174f : 233f);
+                            ChatPlan sheet = ChatPlan.Make(size, width, high, notch, right, keys, false);
+                            MatchPlan plan = MatchPlan.Make(sheet, size, may > 0, may > 1);
+                            string at = " at " + width + " × " + high + (phone ? " on a phone, keyboard " + keys : "") + ", may " + may;
+                            var parts = new Dictionary<string, PanelBox> { { "people", plan.People }, { "talk", plan.Talk } };
+                            if (may > 1)
+                            {
+                                parts.Add("bar", plan.Bar);
+                                parts.Add("box", plan.Box);
+                                parts.Add("send", plan.Send);
+                            }
+                            else Check(plan.Box.W == 0f && plan.Bar.W == 0f, "no box without typing" + at);
+                            Same(plan.HasPack, may > 0 && keys == 0f, "the sentences" + at);
+                            if (plan.HasPack)
+                            {
+                                parts.Add("pack", plan.Pack);
+                                Inside(plan.List, plan.Pack, "the sentences in their frame" + at);
+                                Inside(plan.Words, plan.Pack, "the switch in the frame" + at);
+                                Inside(plan.Faces, plan.Pack, "the other half of it" + at);
+                                Check(!plan.Words.Meets(plan.Faces) && !plan.List.Meets(plan.Words), "the parts of the frame" + at);
+                                Check(plan.Cell >= 100f, "an expression is large enough, " + plan.Cell + at);
+                            }
+                            foreach (KeyValuePair<string, PanelBox> part in parts)
+                            {
+                                Check(part.Value.W > 40f && part.Value.H > 30f, part.Key + " has room" + at + ": " + part.Value.W + " × " + part.Value.H);
+                                Inside(part.Value, sheet.Body, part.Key + " lies on the card" + at);
+                                foreach (KeyValuePair<string, PanelBox> other in parts)
+                                    if (string.CompareOrdinal(part.Key, other.Key) < 0) Check(!part.Value.Meets(other.Value), part.Key + " does not lie on " + other.Key + at);
+                            }
+                            Check(plan.Talk.W >= 330f, "room to read, " + plan.Talk.W + at);
+                            if (keys == 0f)
+                                for (int i = 0; i < 4; i++) Inside(plan.Person(size, i), plan.People, "four players" + at);
+                            else Check(plan.Talk.H >= size.Line * 2f, "the last message above the keyboard, " + plan.Talk.H + at);
+                        }
+        var says = new List<MatchSay>
+        {
+            new MatchSay { Id = 1, Text = "好", Group = MatchGroup.Everyday }, new MatchSay { Id = 2, Text = "集火", Group = MatchGroup.Team }, new MatchSay { Id = 3, Text = "奶", Group = MatchGroup.Team },
+            new MatchSay { Id = 4, Text = "来", Group = MatchGroup.Team }
+        };
+        var cells = new List<MatchCell>();
+        float all = MatchSayLayout.Lay(says, ChatSize.Desk, 440f, cells);
+        Same(string.Join("|", cells.Select(c => c.Id == 0 ? c.Text : c.Id.ToString())), "配合|2|3|4|日常|1", "in their groups");
+        for (int i = 0; i < cells.Count; i++)
+        {
+            Inside(cells[i].Box, new PanelBox(0f, 0f, 440f, all), "a sentence");
+            Same(MatchSayLayout.At(cells, cells[i].Box.MiddleX, cells[i].Box.MiddleY), cells[i].Id == 0 ? -1 : i, "what lies there");
+            for (int k = 0; k < i; k++) Check(!cells[i].Box.Meets(cells[k].Box), "one beside the other");
+        }
+        // A match against each other has nothing to say together.
+        says.RemoveAll(s => s.Group == MatchGroup.Team);
+        MatchSayLayout.Lay(says, ChatSize.Desk, 440f, cells);
+        Same(cells.Count, 2, "a group of nothing is not there");
+        Same(MatchSayLayout.Lay(new List<MatchSay>(), ChatSize.Desk, 440f, cells), 0f, "nothing at all");
+    }
+
+    private static void Words()
+    {
+        var mark = Word(2, "集火");
+        mark.Runs.Add(new MatchRun { Text = "家禽服务员(2)", Marked = true });
+        mark.Sign = MatchSign.Fight;
+        mark.Count = 12;
+        var lost = Word(1, new string('长', MatchLine.Limit), 2, true);
+        lost.Failed = true;
+        var words = new List<MatchWord> { mark, Word(3, "OK"), Word(2, new string('字', MatchLine.Limit), 2, true), lost, new MatchWord { Who = 1, Mine = true, Expression = 5, Count = 3, Round = 2 } };
+        foreach (ChatSize size in new[] { ChatSize.Desk, ChatSize.Phone })
+            foreach (float width in new[] { 330f, 470f, 760f, 1500f })
+            {
+                var pieces = new List<MatchPiece>();
+                float high = MatchTalkLayout.Lay(words, size, width, letter => letter >= 0x2E80 ? size.Words : size.Words * .55f, sign => sign != MatchSign.None, pieces), y = 0f;
+                string at = " at " + width;
+                Same(string.Join("|", pieces.Select(p => p.Time)), "第 1 轮||第 2 轮||", "the round only where it is another one" + at);
+                foreach (MatchPiece piece in pieces)
+                {
+                    Check(piece.Y >= y, "one below the other" + at);
+                    y = piece.Bottom;
+                    var whole = new PanelBox(0f, 0f, width, piece.High);
+                    Inside(piece.Head, whole, "the head" + at);
+                    Inside(piece.Bubble, whole, "the message" + at);
+                    Check(!piece.Head.Meets(piece.Bubble), "the message beside the head" + at);
+                    var inner = new PanelBox(0f, 0f, piece.Bubble.W, piece.Bubble.H);
+                    if (piece.Expression != 0) continue;
+                    if (piece.Sign.W > 0f) Inside(piece.Sign, inner, "its sign" + at);
+                    if (piece.Count.W > 0f) Inside(piece.Count, inner, "how many times" + at);
+                    Check(piece.Sign.W == 0f || piece.Count.W == 0f || !piece.Sign.Meets(piece.Count), "both of them" + at);
+                    foreach (MatchPart part in piece.Parts) Check(part.X >= 0f && part.Middle > 0f && part.Middle < piece.Bubble.H, "its words" + at);
+                    if (piece.Word.Failed) Check(piece.Bubble.X >= size.Say * 4.2f, "room to say that it did not get there, " + piece.Bubble.X + at);
+                }
+                Same(string.Concat(pieces[2].Parts.Select(p => p.Text)), new string('字', MatchLine.Limit), "no letter gets lost" + at);
+                Check(high >= y, "all of it" + at);
+            }
+    }
+
+    private static Dictionary<string, object> Answer(long since, object[] here, params object[] messages) =>
+        new Dictionary<string, object> { ["since"] = since, ["epoch"] = "e1", ["here"] = here.ToList(), ["messages"] = messages.ToList() };
+
+    private static object Typed(string player, string id, string text, long ago = 0, string to = null) =>
+        new Dictionary<string, object> { ["player"] = player, ["id"] = id, ["text"] = text, ["ago"] = ago, ["to"] = to };
+
+    // What is only for one player.
+    private static void Secrets()
+    {
+        var players = new List<long> { 1, 2, 3 };
+        var line = new MatchLine();
+        line.Begin(55, 1700, 1, new string('k', 32), 0);
+        line.Ask(players, true, 0);
+        line.Answer(200, Answer(1, new object[] { "2" }), true, 0);
+        Check(line.Say("给你", 2, 3) == null, "it does not go out to somebody who is not there");
+        string id = line.Say("给你", 2, 2);
+        Check(id != null && line.Say("大家好", 3.5) != null, "one for a player and one for everybody");
+        Dictionary<string, object> ask = line.Ask(players, true, 4);
+        var say = (Dictionary<string, object>)((List<object>)ask["say"]).Single();
+        var whisper = (Dictionary<string, object>)((List<object>)ask["whisper"]).Single();
+        Check((string)say["text"] == "大家好" && !say.ContainsKey("to"), "what is for everybody has no name on it");
+        Check((string)whisper["id"] == id && (string)whisper["to"] == "2" && (string)whisper["text"] == "给你", "what is for one goes apart from that");
+        line.Answer(200, Answer(3, new object[] { "2" }, Typed("2", "x-1", "只给你", 0, "1"), Typed("2", "x-2", "给大家")), true, 4);
+        Same(string.Join("|", line.Heard.Select(h => h.Text + h.To)), "只给你1|给大家0", "one can tell them apart");
+
+        ChatSize size = ChatSize.Of(false);
+        var pieces = new List<MatchPiece>();
+        MatchWord open = Word(1, "好", 1, true), secret = Word(1, "好", 1, true);
+        secret.To = 2;
+        MatchTalkLayout.Lay(new List<MatchWord> { open, secret }, size, 500f, _ => 20f, _ => true, pieces);
+        Check(pieces[1].Bubble.Y - pieces[1].Head.Y >= size.Say && pieces[0].Bubble.Y - pieces[0].Head.Y < size.Say, "there is room above an own one to say for whom it is");
+    }
+
+    // The line to the server, with a clock in the hand.
+    private static void Lines()
+    {
+        Secrets();
+        var players = new List<long> { 1, 2, 3 };
+        string key = new string('k', 32);
+        var line = new MatchLine();
+        Check(line.Ask(players, true, 0) == null, "nobody asks before a match");
+        line.Begin(55, 1700, 1, key, 0);
+        Dictionary<string, object> ask = line.Ask(players, false, 0);
+        Check(ask != null && (string)ask["room"] == "55" && (string)ask["match"] == "1700" && (string)ask["epoch"] == "" && line.On(55, 1700) && !line.On(55, 1800) && (string)ask["self"] == "1" && (string)ask["key"] == key && ((List<object>)ask["players"]).Count == 3 && (long)ask["since"] == 0, "who asks");
+        Check(line.Ask(players, true, 5) == null, "one at a time");
+        Check(line.Say("早", 5) == null, "not before somebody has answered");
+        line.Answer(200, Answer(4, new object[] { "1", "2", 99999999L }, Typed("2", "x-1", "旧的", 300), Typed("2", "x-2", " 刚说的\n ", 3), Typed("2", "x-2", "又来", 3), Typed("0", "x-3", "没有人"), "broken", Typed("3", "x-4", "")), false, 1);
+        Same(line.State, MatchLineState.Open, "it is open");
+        Check(line.IsHere(2) && !line.IsHere(1) && line.Others == 2, "who can read it, without oneself");
+        Same(string.Join("|", line.Heard.Select(h => h.Who + h.Text + h.Old)), "2旧的True|2刚说的False", "what is broken or said twice is left out, and what was said before is known");
+        line.Heard.Clear();
+        Check(line.Ask(players, false, 4.9) == null, "with company it asks every four seconds");
+        ask = line.Ask(players, false, 5);
+        Check((long)ask["since"] == 4 && (string)ask["epoch"] == "e1", "only what is new");
+        line.Answer(200, Answer(4, new object[0]), false, 5);
+        Check(line.Ask(players, false, 9.9) == null, "nobody is there yet: every five seconds");
+        line.Hurry(24);
+        Check(line.Ask(players, true, 24) != null, "the page is opened: at once");
+        line.Answer(200, Answer(4, new object[] { "2" }), true, 24);
+
+        string id = line.Say("来了", 24.1);
+        Check(id != null && line.Say("快", 24.5) == null && line.TooSoon(24.5) && !line.TooSoon(25.2), "one message a second");
+        Check(line.Ask(players, true, 24.3) == null, "not twice within half a second");
+        ask = line.Ask(players, true, 24.5);
+        var say = (Dictionary<string, object>)((List<object>)ask["say"]).Single();
+        Check((string)say["id"] == id && (string)say["text"] == "来了", "it goes out without waiting");
+        Dictionary<string, object> body = Answer(5, new object[] { "2" }, Typed("1", id, "来了"));
+        body["got"] = new List<object> { id };
+        line.Answer(200, body, true, 24.6);
+        Check(line.Went.Distinct().Single() == id && line.Heard.Count == 0, "it got there, and is not said twice");
+        line.Went.Clear();
+        Same(((List<object>)line.Ask(players, true, 26.3)["say"]).Count, 0, "and does not go out again");
+
+        line.Answer(0, null, true, 26.5);
+        Same(line.State, MatchLineState.Open, "one that gets lost is nothing to talk about");
+        string other = line.Say("在吗", 27);
+        Check(line.Ask(players, true, 27) != null, "a message does not wait for the next try");
+        line.Answer(502, null, true, 27);
+        Check(line.State == MatchLineState.Lost && line.Others == 0 && line.Say("喂", 30) == null, "two of them are");
+        Check(line.Ask(players, true, 36.9) == null && line.Ask(players, true, 37) != null, "it tries again, later each time");
+        line.Answer(500, null, true, 37);
+        line.Hurry(38);
+        Check(line.Ask(players, true, 38) == null, "opening the page does not hurry a server that is down");
+        line.Ask(players, true, 47.1);
+        Check(line.Failed.Count == 1 && line.Failed[0] == other, "after a while the message has failed");
+        line.Ask(players, true, 60);
+        body = Answer(1, new object[] { "3" }, Typed("3", "y-1", "服务器重开了"), Typed("1", other, "在吗"));
+        body["refused"] = new List<object> { "unknown" };
+        body["wait"] = 9000L;
+        line.Answer(200, body, true, 60);
+        Check(line.State == MatchLineState.Open && line.Heard.Count == 1 && line.Failed.Count == 1 && line.Went.Single() == other, "and back again, and the message had got there after all");
+        Check(line.Ask(players, true, 68) == null && line.Ask(players, true, 69) != null, "the server says how long to wait");
+        line.Answer(404, null, true, 69);
+        Check(line.State == MatchLineState.Lost && line.Ask(players, true, 300) == null && line.Ask(players, true, 369) != null, "a server that does not know this is left alone");
+        line.Answer(200, Answer(1, new object[0]), false, 369);
+        Check(line.Ask(players, false, 388) == null && line.Ask(players, false, 389) != null, "nobody is there any more: seldom");
+        line.Failed.Clear();
+        string last = line.Say("走了", 389);
+        line.End();
+        Check(!line.Running && line.Heard.Count == 0 && line.Others == 0 && line.Failed.Single() == last, "the match is over, and nobody knows whether the last one got there");
+
+        line.Begin(55, 1700, 1, key, 380);
+        line.Ask(players, false, 380);
+        line.Answer(200, Answer(9, new object[0], Typed("3", "y-1", "服务器重开了", 320), Typed("3", "y-2", "刚说的")), false, 380);
+        Same(string.Join("|", line.Heard.Select(h => h.Text)), "刚说的", "switched off and on again, what was read is not new");
+        Check(line.Say("再来", 381) is string next && next != id && next != other && next != last, "and no number comes twice");
+        line.Forget();
+        line.Begin(55, 1700, 1, key, 400);
+        line.Ask(players, false, 400);
+        line.Answer(200, Answer(9, new object[0], Typed("2", "x-1", "旧的", 900), Typed("1", "old-1", "我说过的", 800)), false, 400);
+        Check(line.Heard.Count == 2 && line.Heard.All(h => h.Old), "back in a match that was on already, one reads what was said");
+        line.Answer(200, Answer(9, new object[0], Typed("2", "x-9", new string('字', 500))), false, 401);
+        Same(line.Heard[2].Text.Length, MatchLine.Limit, "nobody writes a book");
     }
 
     private static void Notes()

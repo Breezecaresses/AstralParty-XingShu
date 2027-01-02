@@ -9,19 +9,21 @@ internal sealed class ChatSize
         Desk = new ChatSize
         {
             Words = 25, Say = 19, Head = 62f, Box = 74f, Send = 116f, List = 310f, Pack = 480f, Picture = 160f, Strip = 60f,
-            TabHigh = 58f, MenuWide = 220f, ChatWide = 290f, High = 856f
+            TabHigh = 58f, MenuWide = 180f, MatchWide = 270f, ChatWide = 270f, High = 856f, Phrases = 470f, Phrase = 64f, HeadHigh = 67f
         },
         // A list of letters one reads on a screen in the hand, and everything in it is under a thumb.
         Phone = new ChatSize
         {
             Words = 30, Say = 22, Head = 70f, Box = 86f, Send = 138f, List = 392f, Pack = 600f, Picture = 170f, Strip = 72f,
-            TabHigh = 62f, MenuWide = 260f, ChatWide = 330f, High = 890f
+            TabHigh = 62f, MenuWide = 190f, MatchWide = 300f, ChatWide = 300f, High = 890f, Phrases = 520f, Phrase = 66f, HeadHigh = 74f
         };
 
     internal static ChatSize Of(bool phone) => phone ? Phone : Desk;
 
     internal int Words, Say;
-    internal float Head, Box, Send, List, Pack, Picture, Strip, TabHigh, MenuWide, ChatWide, High;
+    internal float Head, Box, Send, List, Pack, Picture, Strip, TabHigh, MenuWide, MatchWide, ChatWide, High;
+    // Of the page of the match: the frame with what can be said, one sentence in it, and the switch above them.
+    internal float Phrases, Phrase, HeadHigh;
 
     internal float Line => Words * 1.42f;
     internal float Row => Head + 18f;
@@ -30,6 +32,7 @@ internal sealed class ChatSize
     internal float Beside => Head - 8f;
     internal float SwitchHigh => Words * 1.9f + 10f;
     internal float FindHigh => Words * 2.2f;
+    internal float BarHigh => Say * 2.1f;
     internal float PackHead => Words + 28f;
     internal float StripHigh => Strip + 18f;
 }
@@ -41,7 +44,7 @@ internal struct ChatPlan
     // Narrower than this a conversation is no pleasure to read, so the others give way.
     internal const float LeastTalk = 470f;
 
-    internal PanelBox Sheet, Body, MenuTab, ChatTab, Status, Switch, Recent, Everyone, Find, People, Talk, Box, Send, Pack, PackGrid, PackStrip, Pin;
+    internal PanelBox Sheet, Body, MenuTab, MatchTab, ChatTab, Status, Switch, Recent, Everyone, Find, People, Talk, Box, Send, Pack, PackGrid, PackStrip, Pin;
     internal bool Short;
     internal int Columns;
     internal float Cell;
@@ -66,7 +69,8 @@ internal struct ChatPlan
             plan.Sheet = new PanelBox(x, Top, Math.Max(640f, right - Beside - x), tall);
             float tabs = 16f, under = tabs + size.TabHigh;
             plan.MenuTab = new PanelBox(Edge, tabs, size.MenuWide, size.TabHigh);
-            plan.ChatTab = new PanelBox(plan.MenuTab.Right + 10f, tabs, size.ChatWide, size.TabHigh);
+            plan.MatchTab = new PanelBox(plan.MenuTab.Right + 10f, tabs, size.MatchWide, size.TabHigh);
+            plan.ChatTab = new PanelBox(plan.MatchTab.Right + 10f, tabs, size.ChatWide, size.TabHigh);
             plan.Status = new PanelBox(plan.ChatTab.Right + 20f, tabs, plan.Sheet.W - Edge - 6f - plan.ChatTab.Right - 20f, size.TabHigh);
             plan.Body = new PanelBox(Edge, under, plan.Sheet.W - 2f * Edge, tall - Edge - under);
         }
@@ -128,7 +132,7 @@ internal struct ChatPlan
         return plan;
     }
 
-    private static float Talking(float inner, float list, float pack) => inner - list - Apart - (pack > 0f ? pack + Apart : 0f);
+    internal static float Talking(float inner, float list, float pack) => inner - list - Apart - (pack > 0f ? pack + Apart : 0f);
 
     internal bool Same(ChatPlan other) => Is(Sheet, other.Sheet) && Is(Body, other.Body) && Is(People, other.People) && Is(Talk, other.Talk)
         && Is(Pack, other.Pack) && Short == other.Short && Columns == other.Columns;
@@ -306,7 +310,7 @@ internal struct ChatLine
 }
 
 // One message with where it lies, measured from the top of the conversation.
-internal sealed class ChatPiece
+internal class ChatPiece
 {
     internal float Y, High;
     internal bool Mine;
@@ -365,7 +369,7 @@ internal static class ChatTalkLayout
     }
 
     // The first one that can be seen at this height.
-    internal static int First(List<ChatPiece> pieces, float at)
+    internal static int First<T>(List<T> pieces, float at) where T : ChatPiece
     {
         int low = 0, high = pieces.Count;
         while (low < high)

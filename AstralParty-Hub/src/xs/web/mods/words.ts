@@ -58,7 +58,7 @@ const WORDS: Record<string, Words> = {
   'credit-guard': w('看清队友的信誉', 'check your teammates’ credit', '拔线 掉线 拉黑 跟房 开房 密码'),
   'auto-thanks': w('省去手动道谢', 'stop typing thanks', '感谢 谢谢 表情 自动'),
   'quick-phrases': w('更快和队友说话', 'talk to your team faster', '一键集火 集火 标记 喊话 发言 聊天 短语 治疗 快捷键'),
-  'friend-chat': w('局内回好友消息', 'answer friends during a match', '私聊 好友消息 回消息 局内聊天 聊天表情 Esc 草稿'),
+  'friend-chat': w('对局里打字聊天', 'chat during a match', '好友聊天 私聊 回消息 本局聊天 打字 短语 聊天表情 Esc 草稿'),
   'auto-praise': w('省去挨个点赞', 'stop liking one by one', '自动点赞 结算'),
   'color-nickname': w('换上彩色的名字', 'wear a colorful name', '昵称 彩色 字体 流光', {
     brief: ['修复彩色昵称显示不全，支持动态配色，仅自己可见', 'Fixes color names that get cut off and adds moving colors; only you can see them'],
@@ -191,7 +191,7 @@ const OFFICIAL_EN: Record<string, Two> = {
   'credit-guard': ['Credit and Rooms', 'Credit score and disconnect rate; block players or follow them into rooms'],
   'auto-thanks': ['Auto Thanks', 'Says thanks when someone gives you cards, coins or healing'],
   'quick-phrases': ['Quick Phrases', 'Call for focus on a monster or a teammate with one key, and pick from more of the game’s own phrases'],
-  'friend-chat': ['Friend Chat', 'Read and answer your friends from the Esc menu of a match; unfinished messages wait for you'],
+  'friend-chat': ['Match Chat', 'Talk to the players of a match and to your friends from its Esc menu; unfinished messages wait for you'],
   'auto-praise': ['Auto Like', 'Likes the players you marked when the match ends'],
   'color-nickname': ['Color Names', 'Fixes color names that get cut off and adds moving colors'],
   'lazy-helper': ['Daily Helper', 'Collects rewards and buys the daily items while you are in the lobby'],

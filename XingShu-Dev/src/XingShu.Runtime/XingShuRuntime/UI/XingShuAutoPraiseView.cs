@@ -43,7 +43,7 @@ namespace XingShuRuntime.UI
             XingShuViewCardHelper.PlaceTopLeft(praiseTitle.rectTransform, new Vector2(20f, -12f), new Vector2(320f, 24f));
 
             Text praiseDesc = XingShuUIFactory.CreateText(praiseCard, "PraiseDesc",
-                "对局中按 Esc 或点左上角的菜单，左边会列出每位玩家，点一下“会点赞”就改成“不点赞”。人机玩家不能点赞",
+                "对局中按 Esc 或点左上角的菜单，“这局的人”里会列出每位玩家，点一下“会点赞”就改成“不点赞”。人机玩家不能点赞",
                 12, XingShuUITheme.SecondaryText, TextAnchor.MiddleLeft);
             XingShuViewCardHelper.PlaceStretchTop(praiseDesc.rectTransform, 38f, 20f, 40f);
 

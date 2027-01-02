@@ -230,6 +230,8 @@ internal sealed class FriendChatDesk
 {
     // Page: the chat is open in the menu. All: it lists every friend, not only those with a conversation.
     internal bool Page, All;
+    // The page of this match is open, and not the one with the friends.
+    internal bool Match = true;
     // Writing: the cursor stood in the box when the page was last seen.
     internal bool Writing;
     internal long With;
@@ -259,13 +261,24 @@ internal sealed class FriendChatDesk
         Page = false;
     }
 
+    // Instead of a friend: everybody in this match.
+    internal const long Here = -1;
+
     // Straight to a conversation, from outside of the menu. writing: to go on with what has been begun there.
     internal void Lead(long id, bool writing)
     {
-        if (id != 0 && id != With) Choose(id);
+        Match = id == Here;
+        if (!Match && id != 0 && id != With) Choose(id);
         Away = true;
         Writing = writing;
-        All = false;
+        if (!Match) All = false;
+    }
+
+    // With the button of the menu. Whoever sees that somebody has written wants to read that. here: of this match.
+    internal void Enter(bool match)
+    {
+        Page = true;
+        Match = match;
     }
 
     internal void Choose(long id)
@@ -277,6 +290,7 @@ internal sealed class FriendChatDesk
     internal void Forget()
     {
         Page = All = Writing = Away = false;
+        Match = true;
         With = 0;
         Wanted = "";
         ListAt = 0f;

@@ -14,7 +14,8 @@ using TouchScreenKeyboard = UnityEngine.TouchScreenKeyboard;
 
 namespace XingShuRuntime.Utilities;
 
-// The chat of the game with friends, which it only has in the lobby, in the menu of a match. As soon as the
+// The chat in the menu of a match: what was said in this match, and the chat of the game with friends, which it
+// only has in the lobby. As soon as the
 // player has to do something the game closes that menu. What has been typed stays, and the way back leads there.
 [DisallowMultipleComponent]
 public sealed class FriendChatRuntime : MonoBehaviour
@@ -25,18 +26,19 @@ public sealed class FriendChatRuntime : MonoBehaviour
 
     private readonly PanelGuard _guard = new PanelGuard("friend chat");
     private readonly FriendChatSource _source = new FriendChatSource();
+    private readonly MatchChatSource _match = new MatchChatSource();
     private readonly FriendChatDesk _desk = new FriendChatDesk();
     private readonly FriendChatHush _hush = new FriendChatHush();
     private readonly List<GObject> _aside = new List<GObject>();
     private FriendChatNotice _notice;
-    private FriendChatKey _key;
+    private Action<ChatTab> _turn;
     private FriendChatPage _page;
     private SettingInBattleWindow _window;
     private BattleSignal _signal;
     // Open: the menu is there and not on its way out. Going: it is fading.
     private double _goingAt;
     private float _keys;
-    private bool _open, _going, _stopped = true, _quiet, _still, _savedKeyControl, _visiting;
+    private bool _covered, _open, _going, _stopped = true, _quiet, _still, _savedKeyControl, _visiting;
 
     public static bool IsEnabled
     {
@@ -58,14 +60,29 @@ public sealed class FriendChatRuntime : MonoBehaviour
         set => Set(XingShuConfigKeys.FriendChatDiscreet, value);
     }
 
+    // With everybody in the match who uses XingShu, through its server.
+    public static bool Typing
+    {
+        get => XingShuConfigService.GetBool(XingShuConfigKeys.FriendChatTyping, XingShuConfigKeys.FriendChatTypingDefault);
+        set => Set(XingShuConfigKeys.FriendChatTyping, value);
+    }
+
+    // The page of the match shows nothing but what somebody has typed. Its own switch is on that page.
+    public static bool OnlyTyped
+    {
+        get => XingShuConfigService.GetBool(XingShuConfigKeys.FriendChatOnlyTyped, XingShuConfigKeys.FriendChatOnlyTypedDefault);
+        set => Set(XingShuConfigKeys.FriendChatOnlyTyped, value);
+    }
+
     private static void Set(string key, bool value)
     {
         XingShuConfigService.SetBool(key, value);
         XingShuConfigService.Save();
     }
 
-    // The page lies over the whole menu. What others have added to that is not to be seen then.
-    internal static bool Covers => _instance != null && _instance._open && _instance._desk.Page;
+    // The page lies over the whole menu. What others have added to that is not to be seen then, nor while the menu
+    // fades out after it.
+    internal static bool Covers => _instance != null && (_instance._open && _instance._desk.Page || _instance._going && _instance._covered);
 
     internal static void Occupied(List<PanelBox> boxes) => _instance?._notice?.Occupied(boxes);
 
@@ -84,6 +101,7 @@ public sealed class FriendChatRuntime : MonoBehaviour
         }
         _instance = this;
         _notice = new FriendChatNotice(Visit);
+        _turn = Turn;
     }
 
     private void LateUpdate()
@@ -98,6 +116,7 @@ public sealed class FriendChatRuntime : MonoBehaviour
             }
             _stopped = false;
             Listen(SimpleSingletonProvider<GameLogicManager>.inst.battle?.signal);
+            _match.Listen(SimpleSingletonProvider<GameLogicManager>.inst.communicate);
             Keys();
             _window = SimpleSingletonProvider<UIManager>.hasInstance ? ShownNativeWindows.Find<SettingInBattleWindow>(SimpleSingletonProvider<UIManager>.inst) : null;
             var pane = _window?.contentPane as UISettingInBattleWindow;
@@ -110,6 +129,7 @@ public sealed class FriendChatRuntime : MonoBehaviour
             if (pane == null || pane.isDisposed) Left();
             else if (!_going) Menu(pane);
             bool looked = _source.Tick(_open && _desk.Page && _page != null ? _page.Reading : 0L);
+            _match.Tick(_source, Typing, _open && _desk.Page && _desk.Match);
             if (_open && _desk.Page) Page(pane, looked);
             if (_open || !ShowNotice) _notice.Hide();
             else Note();
@@ -137,20 +157,24 @@ public sealed class FriendChatRuntime : MonoBehaviour
             _desk.Opened();
             if (_desk.Page) Enter(pane, phone, writing);
         }
-        if (_desk.Page) return;
-        _key ??= new FriendChatKey(() => Enter(pane, phone, false));
-        _key.Show(pane, () => Enter(pane, phone, false), _source.News.All);
+        MatchMenuPage.AskTabs(_turn, _match.Unread, _source.News.All);
+    }
+
+    // From one of the tabs above the page of the menu.
+    private void Turn(ChatTab tab)
+    {
+        if (tab == ChatTab.Menu || !_open || _desk.Page || !(_window?.contentPane is UISettingInBattleWindow pane)) return;
+        _desk.Enter(tab == ChatTab.Match);
+        Enter(pane, XingShuMobileUIHelper.IsMobile, false);
     }
 
     private void Enter(UISettingInBattleWindow pane, bool phone, bool writing)
     {
-        _desk.Page = true;
         _keys = 0f;
-        _key?.Hide();
         if (_page == null || PanelParts.Lost(_page.Root, pane))
         {
             Drop();
-            _page = new FriendChatPage(pane, _source, _desk, Back, Leave);
+            _page = new FriendChatPage(pane, _source, _match, _desk, Back, Leave);
         }
         _page.Open(phone, writing);
     }
@@ -166,21 +190,18 @@ public sealed class FriendChatRuntime : MonoBehaviour
         PutAside(pane.btn_AudienceOpenSetting);
         PutAside(pane.btn_AudienceLeaveRoom);
         PutAside(pane.btn_AudienceQuitGame);
-        GObject bar = pane.GetChild("n62");
-        float scale = Mathf.Max(.01f, UIContentScaler.scaleFactor);
-        float rootWidth = GRoot.inst != null ? GRoot.inst.width : pane.width;
-        float notch = Mathf.Max(0f, (rootWidth - Screen.safeArea.width / scale) * .5f);
-        float right = bar != null && bar.visible ? bar.x : pane.width - notch, keys = 0f;
+        MatchMenuPage.Room(pane, out float left, out float right);
+        float keys = 0f;
         if (Stage.keyboardInput && _page.Typing && TouchScreenKeyboard.visible)
         {
-            keys = TouchScreenKeyboard.area.height / scale;
+            keys = TouchScreenKeyboard.area.height / UIContentScaler.scaleFactor;
             // Many phones do not say how high it is.
             if (keys < pane.height * .2f) keys = pane.height * .52f;
         }
         // A finger on anything else closes the keyboard at once. Everything stays where it is until that finger is
         // gone, or it would be over something else by then.
         if (!Input.GetMouseButton(0) && Input.touchCount == 0) _keys = Mathf.Min(keys, pane.height * .65f);
-        _page.Tick(pane.width, pane.height, notch, right, _keys, looked);
+        _page.Tick(pane.width, pane.height, left, right, _keys, looked);
     }
 
     private void PutAside(GObject part)
@@ -223,11 +244,11 @@ public sealed class FriendChatRuntime : MonoBehaviour
     private void Close(bool byHand)
     {
         _going = _open;
+        _covered = _open && _desk.Page;
         _goingAt = ThinkingClock.RealSeconds();
         _open = false;
         _desk.Closed(byHand);
         _page?.Close();
-        _key?.Hide();
     }
 
     // ── the match ──
@@ -296,7 +317,7 @@ public sealed class FriendChatRuntime : MonoBehaviour
     private void Note()
     {
         PlayerPanelRows.Find();
-        _notice.Tick(SimpleSingletonProvider<GameLogicManager>.inst.battle?.battleInfo?.UIObject, _source, _desk, XingShuMobileUIHelper.IsMobile,
+        _notice.Tick(SimpleSingletonProvider<GameLogicManager>.inst.battle?.battleInfo?.UIObject, _source, _match, _desk, XingShuMobileUIHelper.IsMobile,
             Discreet || GameSettings.IncoverMode);
     }
 
@@ -344,15 +365,17 @@ public sealed class FriendChatRuntime : MonoBehaviour
         Still(false);
         Restore();
         Drop();
-        _key?.Clear();
-        _key = null;
+        MatchMenuPage.NoTabs();
         _notice?.Clear();
         Listen(null);
+        _match.Listen(null);
+        _match.Rest();
         _window = null;
         _desk.Closed(true);
         if (stay) return;
         _desk.Forget();
         _source.Forget();
+        _match.Forget();
     }
 
     private void OnDisable()
