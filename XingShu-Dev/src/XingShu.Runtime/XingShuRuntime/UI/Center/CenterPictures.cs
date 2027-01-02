@@ -51,6 +51,7 @@ internal static class CenterPictures
         ["hero-tools"] = Moment(290, 130, 380, HeroTools, true),
         ["hero-tools/bonnie"] = Match(196, 296, 250, BonnieStages),
         ["hero-tools/emma"] = Moment(240, 132, 480, EmmaCardPeek, true),
+        ["hero-tools/hiro"] = Fight(HiroCourse),
         ["auto-praise"] = Moment(10, 104, 400, AutoPraise, true),
         ["party-detector"] = Match(-7, 116, 230, PartyDetector),
         ["battle-profile"] = Moment(240, 110, 480, BattleProfile, true),
@@ -105,6 +106,9 @@ internal static class CenterPictures
     /// <summary>The same for the stages of Bonnie.</summary>
     internal static Func<int> BonnieStyle = () => 0;
 
+    /// <summary>The same for the steps of the match while Hiro fights.</summary>
+    internal static Func<int> HiroStyle = () => 0;
+
     internal static bool Has(string id) => Pictures.ContainsKey(id);
 
     /// <summary>It is there all the time during a match, right behind the window.</summary>
@@ -118,7 +122,7 @@ internal static class CenterPictures
     internal static void Draw(CenterNode into, string id, bool on, float w, float h)
     {
         Picture picture = Pictures[id];
-        string key = id + (on ? "+" : "-") + (picture.Fight ? FightStyle() + "/" : id == "hero-tools/bonnie" ? BonnieStyle() + "/" : "") + (int)w;
+        string key = id + (on ? "+" : "-") + (picture.Fight ? FightStyle() + "/" : "") + (id == "hero-tools/bonnie" ? BonnieStyle() + "/" : id == "hero-tools/hiro" ? HiroStyle() + "/" : "") + (int)w;
         if (!Drawn.TryGetValue(key, out CenterNode art))
         {
             Drawn[key] = art = new CenterNode(CenterShape.Group, 0f, 0f, w, h, key) { Clip = true };
@@ -871,6 +875,96 @@ internal static class CenterPictures
         if (style == 2) s.Head(127, x + 10f, y + 8f, 36f);
         s.Words("阶段 2", x + (style == 2 ? 58f : 62f), y + 21f, 21f, style == 2 ? Ink : White, Left, style != 2);
         s.Words("击倒后 → 阶段 3", x + (style == 2 ? 121f : 124f), y + (style == 2 ? 43f : 44f), 14f, White);
+    }
+
+    // Where the match stands while she fights, and where it goes when she falls.
+    private static void HiroCourse(CenterSketch s)
+    {
+        if (HiroStyle() == 1) HiroBlade(s);
+        else HiroCourt(s);
+    }
+
+    // The windows of the court, and the verdict she holds up with an arrow to the next one.
+    private static void HiroCourt(CenterSketch s)
+    {
+        const float foot = 52f;
+        int[] glass = { 0xFFE7DC, 0xFFC23D, 0x3B2F55, 0xFFC23D, 0xB3182F }, lead = { 0xF3C9BD, 0xFF8447, 0x56467A, 0xFF8447, 0xE0485A };
+        float[] at = { 52f, 196f, 250f, 304f, 358f };
+        for (int i = 0; i < at.Length; i++)
+        {
+            float x = at[i], mid = x + 22f;
+            float[] arch = { x, foot, x, 24f, x + 3f, 16f, x + 11f, 8f, mid, 3f, x + 33f, 8f, x + 41f, 16f, x + 44f, 24f, x + 44f, foot };
+            s.Shape(arch, 4.5f, White);
+            s.Shape(arch, 2.8f, Ink);
+            s.Shape(arch, 0f, glass[i]);
+            s.Lines(1.6f, lead[i], x + 2f, 24f, mid, 42f, x + 42f, 24f);
+            s.Line(mid, 5f, mid, 42f, 1.6f, lead[i]);
+        }
+        foreach (int layer in new[] { 0, 1, 2 })
+        {
+            int color = layer == 0 ? White : layer == 1 ? Ink : 0xD3213C;
+            float grow = layer == 0 ? 4f : layer == 1 ? 2.5f : 0f;
+            s.Shape(new[] { 122f, 17f, 166f, 17f, 166f, 41f, 122f, 41f }, grow, color);
+            s.Shape(new[] { 165f, 7f, 188f, 29f, 165f, 51f }, grow, color);
+        }
+        s.Words("倒下", 155f, 34.5f, 16f, White, outlined: true);
+        s.Rect(38f, foot, 378f, 11f, 2f, Ink);
+        s.Rect(40f, foot + 2f, 374f, 7f, 1f, 0x7D3A34);
+        s.Line(118f, 44f, 118f, 60f, 6f, Ink);
+        s.Line(118f, 44f, 118f, 59f, 3.4f, 0xE9DCCD);
+        s.Coin(118f, 29f, 16.5f, White, 2.8f);
+        foreach (bool line in new[] { true, false })
+        {
+            s.Line(111f, 22f, 125f, 36f, line ? 8f : 4.6f, line ? Ink : 0xD3213C);
+            s.Line(125f, 22f, 111f, 36f, line ? 8f : 4.6f, line ? Ink : 0xD3213C);
+        }
+        s.Head(307, at[0] + 5f, 18f, 34f);
+        s.Head(1071, at[1] + 5f, 18f, 34f);
+        s.Head(1001, at[3] + 5f, 18f, 34f);
+        s.Words("8", at[2] + 22f, 42f, 19f, White);
+        s.Words("终", at[4] + 22f, 42f, 20f, White, outlined: true);
+    }
+
+    // The blade of glass, shattered where somebody comes.
+    private static void HiroBlade(CenterSketch s)
+    {
+        const float top = 10f, foot = 52f, mid = 31f;
+        float[] blade = { 48f, top - 3f, 394f, top - 3f, 424f, mid, 394f, foot + 3f, 48f, foot + 3f, 37f, mid };
+        s.Shape(blade, 4f, White);
+        s.Shape(blade, 2f, Ink);
+        s.Shape(new[] { 397f, top + 2f, 418f, mid - 1f, 397f, mid - 1f }, 0f, 0xE0507F);
+        s.Shape(new[] { 397f, mid + 1f, 418f, mid + 1f, 397f, foot - 2f }, 0f, 0x8A2C86);
+        float[] at = { 50f, 98f, 178f, 232f, 286f, 340f }, wide = { 44f, 76f, 50f, 50f, 50f, 50f };
+        int[] glass = { 0xFFE7DC, 0xD3213C, 0xFFC4D2, 0x4A1A3A, 0xFFC4D2, 0xB3182F }, other = { 0xFDD5CB, 0xB3182F, White, 0x651C38, White, 0x8E1226 };
+        for (int i = 0; i < at.Length; i++)
+        {
+            float x = at[i], right = x + wide[i], c = x + wide[i] * .5f;
+            s.Rect(x, top, wide[i], foot - top, 0f, glass[i]);
+            if (i == 2 || i == 4)
+            {
+                s.Shape(new[] { x, top, x + 14f, top, c, mid }, 0f, other[i]);
+                s.Shape(new[] { right - 14f, top, right, top, c, mid }, 0f, other[i]);
+                s.Shape(new[] { right, mid - 7f, right, mid + 8f, c, mid }, 0f, other[i]);
+                s.Shape(new[] { c, mid, x + 22f, foot, x + 6f, foot }, 0f, other[i]);
+                s.Shape(new[] { c, mid, right - 6f, foot, right - 22f, foot }, 0f, other[i]);
+                s.Shape(new[] { c, mid, x, mid + 10f, x, mid - 5f }, 0f, other[i]);
+                float[] up = { right - 12f, top - 7f, right - 3f, top + 1f, right - 15f, top + 3f }, down = { x + 8f, foot - 2f, x + 19f, foot, x + 11f, foot + 8f };
+                foreach (float[] splinter in new[] { up, down })
+                {
+                    s.Shape(splinter, 1.8f, Ink);
+                    s.Shape(splinter, 0f, 0xF25054);
+                }
+            }
+            else s.Shape(new[] { x + wide[i] * .58f, top, right, top, right, foot, x + wide[i] * .42f, foot }, 0f, other[i]);
+        }
+        s.Words("倒下", at[1] + 31f, 37f, 17f, White, outlined: true);
+        s.Shape(new[] { at[1] + 57f, mid - 7f, at[1] + 68f, mid, at[1] + 57f, mid + 7f }, 2f, Ink);
+        s.Shape(new[] { at[1] + 57f, mid - 7f, at[1] + 68f, mid, at[1] + 57f, mid + 7f }, 0f, White);
+        s.Head(307, at[0] + 5f, 15f, 34f);
+        s.Head(1071, at[2] + 8f, 15f, 34f);
+        s.Head(1001, at[4] + 8f, 15f, 34f);
+        s.Words("8", at[3] + 25f, 38f, 19f, White);
+        s.Words("终", at[5] + 25f, 38f, 20f, White, outlined: true);
     }
 
     // Three skill cards with the confirm button below, and the eye button at the lower right to fold them away.

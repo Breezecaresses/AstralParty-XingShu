@@ -1257,6 +1257,12 @@ internal static class XingShuConfigKeys
 	internal const string EmmaCardPeekEnabled = "XINGSHU_EMMA_CARD_PEEK_ENABLED";
 	internal const bool EmmaCardPeekEnabledDefault = true;
 
+	// 角色专属模块（hero-tools）里的希罗战斗中看进度：倒下会推进到哪里、接下来谁来
+	internal const string HiroCourseEnabled = "XINGSHU_HIRO_COURSE_ENABLED";
+	internal const bool HiroCourseEnabledDefault = true;
+	internal const string HiroCourseStyle = "XINGSHU_HIRO_COURSE_STYLE";
+	internal const string HiroCourseSize = "XINGSHU_HIRO_COURSE_SIZE";
+
 	// 好友聊天独立模块（friend-chat：对局菜单里查看和回复好友消息）
 	internal const string FriendChatEnabled = "XINGSHU_FRIEND_CHAT_ENABLED";
 	internal const bool FriendChatEnabledDefault = true;

@@ -77,6 +77,7 @@ internal static class PluginEngineIsolationTests
             Check(!LauncherModules.CanLoad("MissionPanelRuntime"), "MissionPanelRuntime blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("BonnieStagesRuntime"), "BonnieStagesRuntime blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("EmmaCardPeekRuntime"), "EmmaCardPeekRuntime blocked when 0 mods installed");
+            Check(!LauncherModules.CanLoad("HiroCourseRuntime"), "HiroCourseRuntime blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("MutatorAidRuntime"), "MutatorAidRuntime blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("QuickPhraseRuntime"), "QuickPhraseRuntime blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("FriendChatRuntime"), "FriendChatRuntime blocked when 0 mods installed");
