@@ -70,6 +70,13 @@ assert.equal(hostedActionConfirmed('remove', {removed:true, uid:3002}, '3002'), 
 assert.equal(hostedActionConfirmed('remove', {ok:true, uid:'99'}, '3002'), false);
 assert.doesNotMatch(view, /现在可安心登录游玩|加密凭据已立即销毁/);
 assert.match(view, /setListError/);
+// Lazy-connected observers report alive: false while idle/ended; neither usePool nor the panel may flag them unavailable.
+const poolHook = source('xs/launcher/hands/usePool.ts');
+assert.ok(poolHook.includes('isHostedObserverUsable(one)') && poolHook.includes('one.yielded'), 'usePool handles lazy-idle and yielded observers');
+assert.ok(!poolHook.includes('one.alive !== false && !['), 'usePool must not reject idle/ended observers for alive:false');
+const idleIdx = view.indexOf("['idle', 'ended', 'ready', 'available'].includes(item.state)");
+const deadIdx = view.indexOf('if (item.alive === false)');
+assert.ok(idleIdx > 0 && deadIdx > idleIdx, 'HostedObserverPanel classifies idle/ended as standby before checking alive === false');
 
 // Exercise the actual Tauri client boundary without a network or channel login.
 const calls: { command: string; args: Record<string, unknown> }[] = [];

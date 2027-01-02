@@ -212,11 +212,14 @@ function book(...roles: Role[]) {
   };
 }
 function follower() {
-  const seen = { unattended: [] as boolean[], modes: 0, updates: 0 };
+  const seen = { unattended: [] as boolean[], modes: 0, modeList: [] as string[], updates: 0 };
   return {
     seen,
     setUnattended: (on: boolean) => void seen.unattended.push(on),
-    setExecutionMode: () => void seen.modes++,
+    setExecutionMode: (mode: string) => {
+      seen.modes++;
+      seen.modeList.push(mode);
+    },
     updateRuntimeSessions: () => void seen.updates++,
   };
 }
@@ -241,10 +244,18 @@ function follower() {
   const before = reads;
   await wait(40);
   assert.equal(reads, before);
+  assert.equal(follow.seen.modeList.at(-1), 'PAUSED', '改用云端托管时要暂停自动跟随');
   assert.deepEqual(follow.seen.unattended, [true]);
   own = true;
   for (let i = 0; i < 100 && reads === before; i++) await wait(20);
   assert.ok(reads > before, '改回自己的小号要自己接上');
+  assert.equal(follow.seen.modeList.at(-1), 'USER_OWNED', '改回自己的小号要恢复跟随');
+  accounts.set('MAIN');
+  await wait(40);
+  assert.equal(follow.seen.modeList.at(-1), 'PAUSED', '解绑小号后要暂停自动跟随');
+  accounts.set('MAIN', 'USER_SPECTATOR');
+  for (let i = 0; i < 100 && follow.seen.modeList.at(-1) !== 'USER_OWNED'; i++) await wait(20);
+  assert.equal(follow.seen.modeList.at(-1), 'USER_OWNED');
   loop.stop();
   loop.stop();
   assert.deepEqual(follow.seen.unattended, [true, false]);

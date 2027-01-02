@@ -192,8 +192,14 @@ function mineBook<T extends Told>(key: string, find: (title: string) => Promise<
       forget: (id: string) => edit((mine) => mine.filter((one) => one.id !== id)),
       /** 投了票、写了回复：这一份也跟着变。进度是服务器刚答复的，记着的也一起换，不然会当成旧的。 */
       patch: (id: string, next: Partial<T>) => {
-        const { status, repliedAt = 0 } = next;
-        edit((mine) => (status ? mine.map((one) => (one.id === id ? { ...one, status, repliedAt } : one)) : mine));
+        const { status, repliedAt } = next;
+        if (status !== undefined || repliedAt !== undefined) {
+          edit((mine) => mine.map((one) => (
+            one.id === id
+              ? { ...one, ...(status !== undefined ? { status } : {}), ...(repliedAt !== undefined ? { repliedAt } : {}) }
+              : one
+          )));
+        }
         setHeld((cur) => (cur.items[id] ? { ...cur, items: { ...cur.items, [id]: { ...cur.items[id], ...next } } } : cur));
       },
       /** 点开了一条已经了结的：这时才去读全文。 */
@@ -208,7 +214,10 @@ function mineBook<T extends Told>(key: string, find: (title: string) => Promise<
 }
 
 /** 问题反馈里自己写的。 */
-export const feedbackBook = mineBook<PluginFeedbackItem>('xingshu.web.myFeedback.v1', async (q) => (await fetchPluginFeedback({ q, limit: 10 })).items);
+export const feedbackBook = mineBook<PluginFeedbackItem>(
+  'xingshu.web.myFeedback.v1',
+  async (q) => (await fetchPluginFeedback({ q, limit: 10, sort: 'latest' })).items,
+);
 /** 许愿台上自己写的。 */
 export const wishBook = mineBook<ModWishItem>('xingshu.web.myWishes.v1', async (q) => (await fetchModWishes({ q, limit: 10, sort: 'latest' })).items);
 

@@ -1,6 +1,6 @@
 import { useRef, useState, type RefObject } from 'react';
 import type { ModWishItem, ModWishSort, ModWishStatus } from '../../../shared/platformAccountClient';
-import { hasNews } from '../../feedback/facts';
+import { freshItem, hasNews } from '../../feedback/facts';
 import { lostText, MineLost } from '../../feedback/MineLost';
 import { NewDot } from '../../feedback/NewDot';
 import { useFull, useSeen } from '../../feedback/useItems';
@@ -54,12 +54,23 @@ export function WishBoard({ box }: { box: RefObject<HTMLElement | null> }) {
   const { at, wide, hear, cross } = usePointed(box, '');
   const topWishes = (data?.topWishes ?? []).slice(0, 3);
   /** 最想要的几个不一定在这一页清单里。 */
-  const all: WishRow[] = [...rows, ...topWishes.filter((wish) => !rows.some(({ id }) => id === wish.id)).map((item) => ({ id: item.id, item }))];
+  const all: WishRow[] = [
+    ...rows,
+    ...topWishes
+      .filter((wish) => !rows.some(({ id }) => id === wish.id))
+      .map((item) => {
+        const own = mine.rows.find((one) => one.mine.id === item.id);
+        return { id: item.id, item: own ? freshItem(own.mine, item, own.item) : item, own };
+      }),
+  ];
   const activeId = at || pickedId || rows[0]?.id || '';
   const selected = all.find(({ id }) => id === activeId) ?? all[0];
 
   // 看过了：右边正写着它，或者手机上展开了它。看全部时默认写着的第一条不算，不是自己要看的。
-  const reading = wide ? (showMine || (at || pickedId) === selected?.id ? selected : undefined) : rows.find(({ id }) => id === expanded);
+  const reading = wide ? (showMine || (at || pickedId) === selected?.id ? selected : undefined) : all.find(({ id }) => id === expanded);
+  const expandedPodium = !wide && expanded && !rows.some(({ id }) => id === expanded)
+    ? all.find(({ id }) => id === expanded)
+    : undefined;
   useSeen(reading, mine.see, READ);
   useFull(wide ? selected : reading, mine.want, REST);
 
@@ -123,6 +134,7 @@ export function WishBoard({ box }: { box: RefObject<HTMLElement | null> }) {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
                       setPickedId(wish.id);
+                      if (!wide) setExpanded((cur) => (cur === wish.id ? '' : wish.id));
                     }
                   }}
                 >
@@ -149,6 +161,7 @@ export function WishBoard({ box }: { box: RefObject<HTMLElement | null> }) {
                 </div>
               ))}
             </div>
+            {expandedPodium && <div className="xsws-inline">{detailOf(expandedPodium)}</div>}
           </section>
         )}
 

@@ -59,6 +59,7 @@ export function useItems<T extends Told, L extends Listed<T>>({ book, read, vote
   const [trouble, setTrouble] = useState<{ at: 'load' | 'act'; text: string } | null>(null);
   const [busyIds, setBusyIds] = useState<readonly string[]>([]);
   const [onlyMine, setOnlyMine] = useState(startMine);
+  const [reloadTick, setReloadTick] = useState(0);
   const reqSeq = useRef(0);
 
   const load = useCallback(async () => {
@@ -81,7 +82,7 @@ export function useItems<T extends Told, L extends Listed<T>>({ book, read, vote
     if (!loaded && !early) return undefined;
     const timer = window.setTimeout(() => void load(), q ? 220 : 0);
     return () => window.clearTimeout(timer);
-  }, [load, loaded, early, q]);
+  }, [load, loaded, early, q, reloadTick]);
 
   const failed = !data && Boolean(trouble);
   const mine = book.useMine(whoOf(account), account.user?.uid ?? null, login, fresh?.read, failed);
@@ -178,7 +179,7 @@ export function useItems<T extends Told, L extends Listed<T>>({ book, read, vote
       setOnlyMine(false);
       setStatus('all');
       setPage(1);
-      void load();
+      setReloadTick((tick) => tick + 1);
     },
   };
 }

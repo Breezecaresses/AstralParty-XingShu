@@ -35,16 +35,24 @@ const MOST = 50;
 /** 去读一遍自己写的。没有登录、这台设备上也没有写过的，一次请求都不发。 */
 async function ask<T extends Told>(book: MineBook<T>, latest: () => Promise<{ items: T[] }>, who: string, uid: number | null, still: () => boolean) {
   if (uid === null && !book.readMine(who).length) return;
+  let items: T[];
   try {
     // 多半就在最新的一页里，先一次读完，剩下的再一条一条问。
-    const { items } = await latest();
-    for (const one of leftToAsk(book.takeMine(who, items, uid), items)) {
-      if (!still()) return;
-      const item = await book.askMine(one);
-      if (item) book.takeMine(who, [item], uid);
-    }
+    ({ items } = await latest());
   } catch {
     // 没有读到就等下一次，不打扰人。
+    return;
+  }
+  if (!still()) return;
+  for (const one of leftToAsk(book.takeMine(who, items, uid), items)) {
+    if (!still()) return;
+    try {
+      const item = await book.askMine(one);
+      if (!still()) return;
+      if (item) book.takeMine(who, [item], uid);
+    } catch {
+      // 单条瞬时失败不中断其余条目的查询。
+    }
   }
 }
 
@@ -61,7 +69,7 @@ export function useAskReplies() {
     if (who === null || reading.current === who) return;
     reading.current = who;
     const still = () => current.current === who;
-    await ask(feedbackBook, () => fetchPluginFeedback({ limit: MOST }), who, uid, still);
+    await ask(feedbackBook, () => fetchPluginFeedback({ limit: MOST, sort: 'latest' }), who, uid, still);
     if (still()) await ask(wishBook, () => fetchModWishes({ limit: MOST, sort: 'latest' }), who, uid, still);
     if (reading.current === who) reading.current = '';
   }, [who, uid]);

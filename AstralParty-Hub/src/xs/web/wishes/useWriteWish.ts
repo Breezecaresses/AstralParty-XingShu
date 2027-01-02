@@ -22,9 +22,21 @@ export function useWriteWish() {
   const account = usePlatformAccount();
   const { user, loaded } = account;
   const who = String(user?.id ?? '');
-  const [now, setNow] = useState<WishDraft>(() => (!by || by === who ? draft : EMPTY_WISH));
+  const [held, setHeld] = useState(() => ({ who, now: !by || by === who ? draft : EMPTY_WISH }));
   const [name, setName] = useState(() => nick ?? readNickname());
   const [checked, setChecked] = useState(false);
+  let { now } = held;
+  if (held.who !== who) {
+    // 写着的时候切换账号或退出登录：游客草稿可以带进登录，其他账号写的不能暴露给当前人。
+    const next = held.who === '' && who !== '' ? held.now : !by || by === who ? draft : EMPTY_WISH;
+    if (held.who === '' && who !== '' && by === '') {
+      draft = next;
+      by = who;
+    }
+    if (next !== now) setChecked(false);
+    now = next;
+    setHeld({ who, now: next });
+  }
   const form = useRef<HTMLFormElement>(null);
   const sending = useWishSending(who);
   const busy = sending.at === 'busy';
@@ -32,7 +44,7 @@ export function useWriteWish() {
   const edit = (next: Partial<WishDraft>) => {
     draft = { ...now, ...next };
     by = who;
-    setNow(draft);
+    setHeld({ who, now: draft });
   };
 
   const send = (event: FormEvent) => {
@@ -45,6 +57,7 @@ export function useWriteWish() {
       return;
     }
     if (!user) saveNickname(name.trim());
+    const sentDraft = now;
     void sendWish(
       {
         category: now.category,
@@ -58,7 +71,7 @@ export function useWriteWish() {
       whoOf(account),
       () => {
         // 途中换了账号，另一个人可能已经在写了，他的留着。
-        if (draft !== now) return;
+        if (draft !== sentDraft) return;
         draft = EMPTY_WISH;
         by = '';
         nick = null;

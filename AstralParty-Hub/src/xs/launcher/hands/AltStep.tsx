@@ -93,7 +93,7 @@ export function AltStep({
   /** 正要托管的小号在哪个渠道，空的是手机上的渠道。 */
   hosting: string;
   go: (route: AltRoute) => void;
-  onHost: (platform: string) => void;
+  onHost: (platform: string, alt?: Account | null) => void;
   onLocal: (alt: Account) => void;
   onMain: (alt: Account) => void;
   onSkip: (alt: Account) => void;
@@ -180,7 +180,7 @@ export function AltStep({
               main
               title={zh ? '小号建好了，下一步' : 'The alt is ready; next'}
               note={zh ? '先退出小号的游戏，再在这里登录一次，交给星枢云端。会先给你看条约。' : 'Quit the alt’s game first. Then sign in to it once here and let XingShu host it. You read the agreement first.'}
-              onClick={() => onHost('TAPTAP')}
+              onClick={() => onHost('TAPTAP', null)}
             />
           </div>
           <div className="xs-note xs-hands-stuck">
@@ -249,9 +249,9 @@ export function AltStep({
             <Option
               title={zh ? '不开游戏，直接登录小号' : 'Sign in to the alt without opening the game'}
               note={zh ? '登录一次，交给星枢云端。点进去先看条约，不会马上登录。' : 'Sign in once and let XingShu host it. You read the agreement first; nothing is signed in yet.'}
-              onClick={() => onHost(place)}
+              onClick={() => onHost(place, null)}
             />
-            <Option title={zh ? '小号在手机渠道' : 'The alt is on a phone edition'} note={zh ? '用手机扫码登录，交给星枢云端。' : 'Scan with your phone to sign in and let XingShu host it.'} onClick={() => onHost('')} />
+            <Option title={zh ? '小号在手机渠道' : 'The alt is on a phone edition'} note={zh ? '用手机扫码登录，交给星枢云端。' : 'Scan with your phone to sign in and let XingShu host it.'} onClick={() => onHost('', null)} />
           </div>
         </>
       );
@@ -313,7 +313,7 @@ export function AltStep({
           </fieldset>
           <p className="xs-hands-tell">{zh ? '同一个小号只选一种用法。两种都用时，它在这台电脑上一登录，云端就会停用它一段时间。' : 'Pick one way for each alt. With both, signing in to it here makes the cloud stop using it for a while.'}</p>
           <div className="xs-hands-acts">
-            <button type="button" className="xs-btn xs-btn--primary" onClick={() => (way === 'cloud' ? onHost(found.platformId) : onLocal(found))}>
+            <button type="button" className="xs-btn xs-btn--primary" onClick={() => (way === 'cloud' ? onHost(found.platformId, found) : onLocal(found))}>
               {zh ? '是小号，接上' : 'It is my alt, connect it'}
             </button>
             <button type="button" className="xs-btn xs-btn--quiet" onClick={() => onMain(found)}>

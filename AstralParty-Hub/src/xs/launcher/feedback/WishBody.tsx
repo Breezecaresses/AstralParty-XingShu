@@ -107,13 +107,22 @@ export function WishBody({ startMine, switched, tabs, onClose }: { startMine: bo
         <>
           <div ref={panel.body} className="xs-fb-body">
             {step.at === 'list' && <WishList board={board} zh={zh} onOpen={(next) => go({ at: 'one', row: next })} />}
-            {row && (
+            {row && (() => {
+              const linkedMod = row.item
+                ? modOf(
+                    mods.filter((mod) => mod.source !== 'local').map((mod) => ({ id: mod.workshopId ?? mod.id, slug: mod.slug, name: mod.name })),
+                    row.item.implementedModId,
+                  )
+                : undefined;
+              return (
               <article className="xs-fb-one">
                 {row.item ? (
                   <WishDetail
                     item={row.item}
                     busy={board.isBusy(row.id)}
-                    linkedModName={modOf(mods.filter((mod) => mod.source !== 'local').map((mod) => ({ id: mod.workshopId ?? mod.id, slug: mod.slug, name: mod.name })), row.item.implementedModId)?.name}
+                    linkedModName={linkedMod?.name}
+                    hasModPage={Boolean(linkedMod)}
+                    onOpenMod={onClose}
                     onVote={() => void board.vote(row.item!, (next) => renew(row.id, next))}
                     // 要选关联哪个模组，面板里放不下，到网页上做。
                     onHandle={() => void openExternalUrl(`${WEB_BASE_URL}/wishes`)}
@@ -123,7 +132,8 @@ export function WishBody({ startMine, switched, tabs, onClose }: { startMine: bo
                   row.own && <MineLost row={row.own} statusName={wishStatusName} onAgain={() => board.mine.again(row.id)} onForget={() => { board.mine.forget(row.id); go(LIST); }} />
                 )}
               </article>
-            )}
+              );
+            })()}
           </div>
           {sending.at === 'failed' && (
             <p className="xs-fb-trouble" role="alert">

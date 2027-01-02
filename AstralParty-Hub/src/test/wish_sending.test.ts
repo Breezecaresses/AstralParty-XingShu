@@ -14,11 +14,25 @@ Object.defineProperty(globalThis, 'localStorage', { value: storage });
 Object.defineProperty(globalThis, 'sessionStorage', { value: storage });
 Object.defineProperty(globalThis, 'window', { value: Object.assign(new EventTarget(), { localStorage: storage, sessionStorage: storage, location: { origin: 'http://localhost' }, setTimeout, clearTimeout }) });
 
+const limits: number[] = [];
+const late: AbortController[] = [];
+AbortSignal.timeout = (ms: number) => {
+  const control = new AbortController();
+  limits.push(ms);
+  late.push(control);
+  return control.signal;
+};
+
 let answer: (response: Response) => void = () => {};
+let failFetch: (reason: unknown) => void = () => {};
 let asked = 0;
-globalThis.fetch = (() => {
+globalThis.fetch = ((_input: unknown, init?: RequestInit) => {
   asked += 1;
-  return new Promise<Response>((done) => { answer = done; });
+  return new Promise<Response>((done, fail) => {
+    answer = done;
+    failFetch = fail;
+    init?.signal?.addEventListener('abort', () => fail(init.signal?.reason));
+  });
 }) as typeof fetch;
 const reply = (status: number, body: unknown) => answer(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
 
@@ -68,6 +82,21 @@ const item = { id: 'w1', title: wish.title, createdAt: Date.now() / 1000, status
   reply(200, { ok: true, item: { ...item, id: 'w2' } });
   await after;
   assert.equal(wishSendingOf('u2').at, 'sent');
+  hushWish();
+}
+
+// 4. 提交超时不会永久卡在 busy；createModWish 带上 20 秒超时
+{
+  limits.length = 0;
+  late.length = 0;
+  const stalled = sendWish(wish, 'u3', 'u3', () => {});
+  assert.deepEqual(limits, [20_000], '许愿提交应设置 20 秒超时');
+  assert.equal(wishSendingOf('u3').at, 'busy');
+  late[0].abort(new DOMException('', 'TimeoutError'));
+  await stalled;
+  assert.equal(wishSendingOf('u3').at, 'failed', '超时后必须退出 busy');
+  hushWish();
+  void failFetch;
 }
 
 console.log('wish sending: ok');

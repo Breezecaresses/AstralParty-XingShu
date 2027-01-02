@@ -492,25 +492,24 @@ export function DiagnosticsPage() {
 
     if (current?.process) {
       const withPlugin = launch.hasPlugin || connected;
-      checks.push(
-        current.process.bepInExFilesDetected
-          ? {
-              key: 'loader',
-              state: 'warn',
-              title: zh ? '游戏中还安装了 BepInEx' : 'BepInEx is also installed in the game',
-              // 安装助手把它当成冲突：不移走就不给安装或更新星枢插件。
-              note: withPlugin
-                ? zh
-                  ? '它和星枢都会在游戏启动时加载，同时使用可能导致游戏闪退。更新星枢插件前，也需要先备份并移走它。'
-                  : 'Both load when the game starts, and using them together can crash it. It also has to be backed up and moved away before the XingShu plugin is updated.'
-                : zh
-                  ? '安装星枢插件前，需要先备份并移走它。'
-                  : 'It has to be backed up and moved away before the XingShu plugin can be installed.',
-              // 插件那一行已经给了去看冲突文件的按钮时，这里不再放一个。
-              action: issue ? undefined : seeFiles,
-            }
-          : loaderCheck(),
-      );
+      if (current.process.bepInExFilesDetected) {
+        checks.push({
+          key: 'bepinex',
+          state: 'warn',
+          title: zh ? '游戏中还安装了 BepInEx' : 'BepInEx is also installed in the game',
+          // 安装助手把它当成冲突：不移走就不给安装或更新星枢插件。
+          note: withPlugin
+            ? zh
+              ? '它和星枢都会在游戏启动时加载，同时使用可能导致游戏闪退。更新星枢插件前，也需要先备份并移走它。'
+              : 'Both load when the game starts, and using them together can crash it. It also has to be backed up and moved away before the XingShu plugin is updated.'
+            : zh
+              ? '安装星枢插件前，需要先备份并移走它。'
+              : 'It has to be backed up and moved away before the XingShu plugin can be installed.',
+          // 插件那一行已经给了去看冲突文件的按钮时，这里不再放一个。
+          action: issue ? undefined : seeFiles,
+        });
+      }
+      checks.push(loaderCheck());
     }
 
     for (const raw of fileWarnings(files?.warnings ?? [], connected ? null : issue?.kind)) {

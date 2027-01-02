@@ -36,6 +36,7 @@ struct HandReading {
     pool_watching: Option<u64>,
     pool_total: Option<u64>,
     observer: Option<String>,
+    observer_is_own: Option<bool>,
     local: bool,
 }
 
@@ -164,7 +165,7 @@ impl CloudHandSync {
         let in_pve_match = pve_target.is_some();
         let signed_in = !matches!(self.status, "" | "signed_out" | "disabled");
         // The bridge knows at once when the local account starts or stops, the poll only on its next turn.
-        let local = bridge.has_local_hands(pve_target.as_ref());
+        let local = pve_target.as_ref().is_some_and(|t| bridge.has_local_hands(Some(t)));
         let current = self.status_target.as_ref().is_some_and(|t| t.matches(pve_target.as_ref()));
         // A request (including lease release) can still be in flight after a room change.
         let status = if self.status.is_empty() {
@@ -226,7 +227,12 @@ impl CloudHandSync {
             "detail": reading.detail,
             "poolWatching": reading.pool_watching,
             "poolTotal": reading.pool_total,
-            "observer": reading.observer.map(|uid| json!({"own": own_observer(&uid), "uid": uid})),
+            "observer": reading.observer.map(|uid| {
+                json!({
+                    "own": reading.observer_is_own.unwrap_or_else(|| own_observer(&uid)),
+                    "uid": uid,
+                })
+            }),
             "source": source,
             "localAlt": local_alt(bridge),
         })
@@ -667,7 +673,13 @@ async fn poll(app: AppHandle, session: Session, generation: u64) {
             (Some(owner), Ok(Some(value))) => {
                 let pool_watching = value["poolWatching"].as_u64();
                 let pool_total = value["poolTotal"].as_u64();
-                reading = HandReading { pool_watching, pool_total, observer: uid_from(&value["observerId"]), ..Default::default() };
+                reading = HandReading {
+                    pool_watching,
+                    pool_total,
+                    observer: uid_from(&value["observerId"]),
+                    observer_is_own: value["observerIsOwnHosted"].as_bool(),
+                    ..Default::default()
+                };
                 let with_pool = |label: &str| HandStatus { pool_watching, pool_total, ..HandStatus::new(label) };
                 match value["status"].as_str() {
                     Some("ready") => {
@@ -1330,5 +1342,60 @@ mod tests {
         server.session_manager().remove("alt");
         assert!(!server.has_local_hands(None));
         assert!(returns(long).await);
+    }
+
+    #[test]
+    fn local_feed_outside_pve_match_does_not_report_local_source() {
+        let (server, _rx) = local_pair();
+        connect_alt(&server);
+        feed(&server);
+        let sync = CloudHandSync { status: "waiting_match", logged_in_uid: Some(MAIN), ..Default::default() };
+        assert_eq!(sync.status_with_bridge(&server, |_| false)["source"], json!("local"));
+
+        // Leaving PVE while a stale local alt feed is still present must not report source="local".
+        let mut main = server.get_runtime_session("main").unwrap();
+        main.match_context.as_mut().unwrap().match_kind = Some("PVP".into());
+        server.session_manager().insert(main);
+        let out = sync.status_with_bridge(&server, |_| false);
+        assert_eq!(out["inPveMatch"], json!(false));
+        assert!(out["source"].is_null());
+        assert!(out["detail"].is_null());
+        assert_eq!(out["status"], json!("waiting_match"));
+    }
+
+    #[test]
+    fn observer_own_flag_prefers_server_truth_and_falls_back_to_local() {
+        let (server, _rx) = local_pair();
+        let mut sync = CloudHandSync { status: "waiting_match", logged_in_uid: Some(MAIN), ..Default::default() };
+
+        // Server says own even if local cache does not know this UID (e.g., enrolled on another device).
+        let remote_own = HandReading {
+            detail: Some("ready"),
+            observer: Some("5001".into()),
+            observer_is_own: Some(true),
+            ..Default::default()
+        };
+        assert!(sync.set_reading(0, "forwarded", target(&server), remote_own));
+        assert_eq!(sync.status_with_bridge(&server, |_| false)["observer"], json!({"uid": "5001", "own": true}));
+
+        // Server says not own even if local cache still has a stale entry.
+        let remote_public = HandReading {
+            detail: Some("ready"),
+            observer: Some("5002".into()),
+            observer_is_own: Some(false),
+            ..Default::default()
+        };
+        assert!(sync.set_reading(0, "forwarded", target(&server), remote_public));
+        assert_eq!(sync.status_with_bridge(&server, |_| true)["observer"], json!({"uid": "5002", "own": false}));
+
+        // Absent field falls back to local own_observer check.
+        let legacy = HandReading {
+            detail: Some("ready"),
+            observer: Some("5003".into()),
+            observer_is_own: None,
+            ..Default::default()
+        };
+        assert!(sync.set_reading(0, "forwarded", target(&server), legacy));
+        assert_eq!(sync.status_with_bridge(&server, |uid| uid == "5003")["observer"], json!({"uid": "5003", "own": true}));
     }
 }

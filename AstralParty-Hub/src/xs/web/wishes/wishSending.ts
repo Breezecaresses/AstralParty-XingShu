@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { createModWish, platformSessionGeneration, type ModWishItem } from '../../../shared/platformAccountClient.ts';
+import { createModWish, getPlatformAccountSnapshot, platformSessionGeneration, type ModWishItem } from '../../../shared/platformAccountClient.ts';
+import { whoOf } from '../../feedback/facts.ts';
 import { wishBook } from '../../feedback/useMine.ts';
 
 /** 许愿提交到哪一步了。放在画面外面：提交的途中离开，回来还看得到结果，也不会再交一次。 */
@@ -48,9 +49,18 @@ export async function sendWish(wish: Parameters<typeof createModWish>[0], by: st
     if (mine === turn) set({ at: 'failed', by, reason });
     return;
   }
-  if (item?.id) wishBook.addMine(whose, login, item);
-  onSent();
-  if (mine === turn) set({ at: 'sent', by });
+  if (item?.id) {
+    // 途中账号刚读完或刚登录时，优先记到当前活跃账号名下，避免落入过期的未登录归属。
+    const liveWho = whoOf(getPlatformAccountSnapshot());
+    const owner = liveWho && (!by || liveWho === by) ? liveWho : whose;
+    const ownerLogin = owner === liveWho && liveWho ? platformSessionGeneration() : login;
+    wishBook.addMine(owner, ownerLogin, item);
+  }
+  try {
+    onSent();
+  } finally {
+    if (mine === turn) set({ at: 'sent', by });
+  }
 }
 
 /** 提交到哪一步了。onDone：开着的时候等到了结果，叫一次。 */

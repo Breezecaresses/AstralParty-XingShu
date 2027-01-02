@@ -54,7 +54,7 @@ function stateBadgeText(item: HostedObserverItem, zh: boolean): { text: string; 
       tone: 'warn',
     };
   }
-  if (item.alive === false || ['offline', 'expired', 'error', 'unavailable'].includes(item.state)) {
+  if (['offline', 'expired', 'error', 'unavailable'].includes(item.state)) {
     return { text: zh ? '暂不可用' : 'Unavailable', tone: 'warn' };
   }
   if (item.watching) {
@@ -62,7 +62,16 @@ function stateBadgeText(item: HostedObserverItem, zh: boolean): { text: string; 
       ? { text: zh ? '优先服务主账号中' : 'Serving your main', tone: 'ok' }
       : { text: zh ? '公共观战服务中' : 'Serving public watch', tone: 'busy' };
   }
-  if (!['idle', 'ready', 'available'].includes(item.state) && item.alive !== true) {
+  if (['idle', 'ended', 'ready', 'available'].includes(item.state)) {
+    return { text: zh ? '空闲待命（主号优先）' : 'Idle · Owner priority', tone: 'ok' };
+  }
+  if (item.state === 'connecting' || item.state === 'reconnecting') {
+    return { text: zh ? '连接观战中' : 'Connecting', tone: 'busy' };
+  }
+  if (item.alive === false) {
+    return { text: zh ? '暂不可用' : 'Unavailable', tone: 'warn' };
+  }
+  if (item.alive !== true) {
     return { text: zh ? '状态未知' : 'Status unknown', tone: 'muted' };
   }
   return { text: zh ? '空闲待命（主号优先）' : 'Idle · Owner priority', tone: 'ok' };

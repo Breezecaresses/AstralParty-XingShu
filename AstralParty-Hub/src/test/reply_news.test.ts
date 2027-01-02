@@ -3,6 +3,7 @@
  * 请求都在这里答，不联网。
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 const rows = new Map<string, string>();
 const localStorage = {
@@ -84,6 +85,22 @@ const wish = (id: string, more: Partial<Wish> = {}) =>
   stop();
   here.dispatchEvent(Object.assign(new Event('storage'), { key }));
   assert.equal(heard.length, 3, '关掉以后不再听');
+}
+
+// 6. 反馈查询带 sort=latest，且切账号保护与单条容错到位
+{
+  const urls: string[] = [];
+  globalThis.fetch = (async (input: unknown) => {
+    urls.push(String(input));
+    return Response.json({ items: [], total: 0, counts: {}, page: 1, pageSize: 10, hasMore: false });
+  }) as typeof fetch;
+  await feedbackBook.askMine({ id: 'fb1', title: '测试标题', at: 1, status: 'open', repliedAt: 0, seenStatus: 'open', seenReply: 0 });
+  assert.equal(urls.length, 1);
+  assert.ok(urls[0].includes('sort=latest'), `feedbackBook.askMine must request sort=latest, got ${urls[0]}`);
+
+  const replyNewsSrc = readFileSync(new URL('../xs/feedback/useReplyNews.ts', import.meta.url), 'utf8');
+  assert.ok(replyNewsSrc.includes("fetchPluginFeedback({ limit: MOST, sort: 'latest' })"), 'useReplyNews passes sort=latest');
+  assert.ok(replyNewsSrc.indexOf('if (!still()) return;') < replyNewsSrc.indexOf('book.takeMine(who, items, uid)'), 'still() checked before takeMine after await latest()');
 }
 
 console.log('reply news: ok');

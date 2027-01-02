@@ -16,6 +16,8 @@ export function WishDetail({
   onHandle,
   onDelete,
   linkedModName,
+  hasModPage = true,
+  onOpenMod,
 }: {
   item: ModWishItem;
   busy: boolean;
@@ -23,6 +25,8 @@ export function WishDetail({
   onHandle: () => void;
   onDelete: () => void;
   linkedModName?: string;
+  hasModPage?: boolean;
+  onOpenMod?: () => void;
 }) {
   const zh = useZh();
   return (
@@ -61,8 +65,8 @@ export function WishDetail({
           <p>{item.adminReply}</p>
         </div>
       )}
-      {item.implementedModId && (
-        <Link className="xs-btn xs-btn--primary" to={`/mod/${encodeURIComponent(item.implementedModId)}`}>
+      {item.implementedModId && hasModPage && (
+        <Link className="xs-btn xs-btn--primary" to={`/mod/${encodeURIComponent(item.implementedModId)}`} onClick={onOpenMod}>
           {linkedModName ? (zh ? `去装已实装模组：${linkedModName}` : `Open shipped mod: ${linkedModName}`) : zh ? '查看已实装模组' : 'Open shipped mod'}
           <Mark name="go" />
         </Link>

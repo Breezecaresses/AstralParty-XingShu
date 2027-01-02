@@ -2358,6 +2358,9 @@ export async function fetchModWishes(options: {
   );
 }
 
+/** 提交许愿最多等这么久：一直没有答复时，不能让人一直等着。 */
+const WISH_SEND_LIMIT = 20_000;
+
 export async function createModWish(payload: {
   category: ModWishCategory;
   platform: ModWishPlatform;
@@ -2382,6 +2385,7 @@ export async function createModWish(payload: {
     method: 'POST',
     token: isGuest ? '' : undefined,
     body,
+    within: WISH_SEND_LIMIT,
   });
 }
 
@@ -2486,6 +2490,7 @@ export async function fetchPluginFeedback(options: {
   platform?: string;
   mod?: string;
   q?: string;
+  sort?: 'default' | 'latest';
   page?: number;
   limit?: number;
   /** 最多等多少毫秒，不写就不限。 */
@@ -2497,6 +2502,7 @@ export async function fetchPluginFeedback(options: {
   if (options.platform && options.platform !== 'all') params.set('platform', options.platform);
   if (options.mod?.trim()) params.set('mod', options.mod.trim());
   if (options.q?.trim()) params.set('q', options.q.trim());
+  if (options.sort && options.sort !== 'default') params.set('sort', options.sort);
   params.set('page', String(options.page || 1));
   params.set('limit', String(options.limit || 15));
   if (!snapshot.token) {

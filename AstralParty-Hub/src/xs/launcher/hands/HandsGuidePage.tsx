@@ -104,6 +104,7 @@ function Guide() {
   const [ignored, setIgnored] = useState<number[]>([]);
   const [skipped, setSkipped] = useState<number[]>([]);
   const [hosting, setHosting] = useState('');
+  const [hostTarget, setHostTarget] = useState<Account | null>(null);
   const [full, setFull] = useState(false);
   const [seen, setSeen] = useState<Seen | null>(null);
   const [note, setNote] = useState<Note | null>(null);
@@ -165,11 +166,12 @@ function Guide() {
   const view = guide[shown];
   const passed = STEPS.indexOf(shown) < STEPS.indexOf(guide.at);
 
-  // 看到过一次就留着，不因为中间断一下又变回去；换了一局，重新看。
+  // 看到过一次就留着，不因为中间断一下又变回去；退出登录或换了一局，重新看。
   useEffect(() => {
     if (now) setSeen((last) => (last && last.own === now.own && last.source === now.source && last.roomId === now.roomId ? last : now));
+    else if (!signedIn) setSeen((last) => (last && last.source !== 'local' ? null : last));
     else if (room) setSeen((last) => (last && last.roomId !== room ? null : last));
-  }, [now?.own, now?.source, now?.roomId, room]);
+  }, [now?.own, now?.source, now?.roomId, room, signedIn]);
 
   const asksForAlt = guide.alt.kind === 'busy';
   useEffect(() => {
@@ -215,6 +217,7 @@ function Guide() {
   const settle = () => {
     setPath([]);
     setClaimed(null);
+    setHostTarget(null);
     setLook(null);
   };
 
@@ -251,6 +254,7 @@ function Guide() {
     // 同一个号不要两种都用：交给云端以后，这台电脑上就不再用它跟着进房间。
     if (ownAlt && (!altUid || String(roles.alt?.playerId) === altUid)) {
       rememberUse('XINGSHU_MANAGED');
+      autoFollowService.setExecutionMode('PAUSED');
       setOwnAlt(false);
     }
     await readPool();
@@ -270,6 +274,7 @@ function Guide() {
     roles.bind('MAIN', account.playerId, account.platformId, roles.alt?.playerId === account.playerId ? roles.alt.displayName : null);
     if (ownAlt) {
       rememberUse('XINGSHU_MANAGED');
+      autoFollowService.setExecutionMode('PAUSED');
       setOwnAlt(false);
     }
     setNote(null);
@@ -386,7 +391,7 @@ function Guide() {
     work = (
       <AltStep
         kind={guide.alt.kind}
-        found={route === 'host' && found?.platformId !== hosting ? null : found}
+        found={route === 'host' ? (hostTarget && hostTarget.platformId === hosting ? hostTarget : null) : found}
         nick={roles.alt?.playerId === found?.playerId ? plainRichGameName(roles.alt?.displayName ?? '') : null}
         main={main}
         phone={phone}
@@ -397,8 +402,9 @@ function Guide() {
         agreement={pool.agreement}
         hosting={hosting}
         go={go}
-        onHost={(platform) => {
+        onHost={(platform, alt = null) => {
           setHosting(platform);
+          setHostTarget(alt);
           go('host');
         }}
         onLocal={keepLocal}

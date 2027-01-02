@@ -4,6 +4,7 @@ import {
   fetchCloudSpectatorStatus,
   readHostedObservers,
   type HostedObserverAgreement,
+  type HostedObserverItem,
 } from '../../../services/cloudManagedAccountProvider';
 import { plainRichGameName } from '../../../shared/richGameName';
 import { serialRefresh } from '../../../shared/serialRefresh';
@@ -12,6 +13,21 @@ import { readAgreement } from './useHostedAuth';
 
 type Pool = GuideInput['pool'] & { agreement: HostedObserverAgreement };
 const UNREAD: Pool = { state: 'reading', idle: 0, hosted: [], agreement: DEFAULT_HOSTED_OBSERVER_AGREEMENT };
+
+const STANDBY_STATES = new Set(['idle', 'ended', 'ready', 'available', 'watching', 'connecting', 'reconnecting']);
+const BAD_STATES = new Set(['offline', 'expired', 'error', 'unavailable', 'paused', 'yielded']);
+
+/**
+ * 服务端观战槽位按需建立长连接：空闲待命或刚结束上一局时 alive 为 false，但仍可随时响应主号观战。
+ * 只有暂停、退让、明确异常状态，或未知状态下明确离线，才算暂不可用。
+ */
+export function isHostedObserverUsable(
+  one: Pick<HostedObserverItem, 'paused' | 'yielded' | 'alive' | 'state' | 'watching'>,
+): boolean {
+  if (one.paused || one.yielded || BAD_STATES.has(one.state)) return false;
+  if (one.watching || STANDBY_STATES.has(one.state)) return true;
+  return one.alive !== false;
+}
 
 /**
  * 公共观战号有没有空位、自己托管了哪些小号。
@@ -34,7 +50,7 @@ export function usePool(on: boolean, owner: string | undefined): { pool: Pool; r
         hosted: hosted.map((one) => ({
           uid: one.uid,
           nick: plainRichGameName(one.nick),
-          usable: !one.paused && one.alive !== false && !['offline', 'expired', 'error', 'unavailable'].includes(one.state),
+          usable: isHostedObserverUsable(one),
         })),
         agreement: readAgreement(answer.agreement) ?? DEFAULT_HOSTED_OBSERVER_AGREEMENT,
       });

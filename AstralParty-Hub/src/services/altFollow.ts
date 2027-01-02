@@ -77,12 +77,18 @@ export function startAltFollow({ accounts, chosen, read, follow, every = 2000, g
   let running = false;
   let again = false;
   let stopped = false;
+  let active = false;
   let last = -Infinity;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const recorded = () => {
     const roles = accounts.getBindings().map((binding) => binding.role);
     return roles.includes('MAIN') && roles.includes('USER_SPECTATOR');
+  };
+  const pause = () => {
+    if (!active) return;
+    active = false;
+    follow.setExecutionMode('PAUSED');
   };
   const plan = (delay: number) => {
     clearTimeout(timer);
@@ -92,17 +98,28 @@ export function startAltFollow({ accounts, chosen, read, follow, every = 2000, g
   async function run(): Promise<void> {
     if (stopped || running) return;
     clearTimeout(timer);
-    if (!recorded()) return;
-    if (!chosen()) return plan(every);
+    if (!recorded()) {
+      pause();
+      return;
+    }
+    if (!chosen()) {
+      pause();
+      return plan(every);
+    }
     running = true;
     again = false;
     last = Date.now();
     try {
       const sessions = await read();
       // 读的时候可能刚打开观战页，或者改了选择，这一份就不归这里管了。
-      if (!stopped && recorded() && chosen()) {
-        follow.setExecutionMode('USER_OWNED');
-        follow.updateRuntimeSessions(sessions.filter((session) => session.status !== 'DISCONNECTED'));
+      if (!stopped) {
+        if (recorded() && chosen()) {
+          active = true;
+          follow.setExecutionMode('USER_OWNED');
+          follow.updateRuntimeSessions(sessions.filter((session) => session.status !== 'DISCONNECTED'));
+        } else {
+          pause();
+        }
       }
     } catch (error) {
       console.warn('[AltFollow] Could not read the running games', error);

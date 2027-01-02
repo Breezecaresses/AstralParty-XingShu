@@ -63,11 +63,16 @@ function useSteadyTop(launching: boolean) {
   return home;
 }
 
-type HandSync = { status: string; expired?: boolean };
+type HandSync = {
+  status: string;
+  expired?: boolean;
+  source?: string | null;
+  localAlt?: { feeding?: boolean } | null;
+};
 /** 上次问到的。回到主页时直接照它摆，那一条不会晚一步才冒出来。 */
 let lastHandSync: HandSync | null = null;
 
-/** 看队友手牌要用的登录。后端明确说没登录才返回，没问到就当不知道。 */
+/** 看队友手牌要用的登录。后端明确说没登录、且本机小号也没在送牌时才返回，没问到就当不知道。 */
 function useHandsSignedOut(ask: boolean): HandSync | null {
   const [sync, setSync] = useState(lastHandSync);
   const asked = useRef(0);
@@ -81,11 +86,17 @@ function useHandsSignedOut(ask: boolean): HandSync | null {
     });
   }, [ask]);
   useEffect(() => {
+    if (!ask) {
+      lastHandSync = null;
+      setSync(null);
+    }
     read();
     return () => void asked.current++;
-  }, [read]);
+  }, [ask, read]);
   useWindowReturn(read);
-  return ask && sync?.status === 'signed_out' ? sync : null;
+  if (!ask || sync?.status !== 'signed_out') return null;
+  if (sync.source === 'local' || sync.localAlt?.feeding) return null;
+  return sync;
 }
 
 export function HomePage() {
@@ -369,11 +380,19 @@ export function HomePage() {
                         {todo.also.label}
                       </Link>
                     )}
-                    {todo.pass && (
-                      <button type="button" className="xs-btn xs-btn--quiet" onClick={todo.pass.run}>
-                        {todo.pass.label}
-                      </button>
-                    )}
+                    {todo.pass && (() => {
+                      const passOff = Boolean(todo.waiting || mods.pendingKey || launch.busy);
+                      return (
+                        <button
+                          type="button"
+                          className="xs-btn xs-btn--quiet"
+                          aria-disabled={passOff || undefined}
+                          onClick={() => !passOff && todo.pass!.run()}
+                        >
+                          {todo.pass.label}
+                        </button>
+                      );
+                    })()}
                     <NoteButton note={todo} />
                   </div>
                 </div>

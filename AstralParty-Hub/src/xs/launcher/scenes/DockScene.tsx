@@ -47,7 +47,7 @@ export function SceneView({ scene, rare, resting, zh }: { scene: Scene; rare?: S
     if (still && now.poke === undefined) return undefined;
     const hands = waiting.current && !still ? watchHands() : undefined;
     const timer = window.setInterval(() => {
-      if (document.hidden) return;
+      if (document.hidden || !box.offsetWidth || !document.hasFocus()) return;
       if (now.poke !== undefined) now.poke = now.poke + 1 < pokesOf(on) ? now.poke + 1 : undefined;
       if (!still) now.beat = (now.beat + 1) % on.beats;
       const next = waiting.current;
