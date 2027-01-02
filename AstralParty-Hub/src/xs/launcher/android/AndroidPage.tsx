@@ -637,6 +637,11 @@ function Ways({
             ? '在手机的“设置”中打开“关于手机”，连续点击“版本号”7 次，之后“开发者选项”会出现在设置里。不同品牌的手机，名称和位置略有不同。'
             : 'Open About phone in Settings and tap the build number seven times. Developer options then appears in Settings. Names and places differ a little between brands.'}
         </p>
+        <p className="xs-phone-text">
+          {zh
+            ? '华为 / 鸿蒙手机（HarmonyOS 2–4）：请在“关于手机”连续点击“HarmonyOS 版本”7 次，并同时打开“USB 调试”与“仅充电模式下允许 ADB 调试”。纯血鸿蒙 5 / NEXT（卓易通）不支持 ADB 连接，请在手机端星枢打开“鸿蒙引导”一键导出手动安装包，通过系统“文件管理”替换至“兼容应用数据”目录。'
+            : 'Huawei / HarmonyOS 2–4: tap “HarmonyOS version” seven times in About phone, and enable both “USB debugging” and “Allow ADB debugging in charge only mode”. HarmonyOS 5 / NEXT (Zhuoyitong) does not expose ADB; open the HarmonyOS guide in the phone launcher to export the manual bundle and copy it with the system File Manager.'}
+        </p>
       </details>
     </>
   );

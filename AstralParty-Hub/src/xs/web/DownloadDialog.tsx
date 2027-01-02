@@ -135,6 +135,29 @@ export function DownloadDialog({ missed = null, onClose }: { missed?: Installabl
           {zh ? '下载插件文件' : 'Download the plugin file'}
         </a>
       </details>
+      <details className="xsw-get-core">
+        <summary><Mark name="go" />{zh ? '华为 / 鸿蒙手机（含纯血鸿蒙 5 / NEXT 卓易通）安装引导' : 'Huawei / HarmonyOS (including HarmonyOS 5 / NEXT) install guide'}</summary>
+        <p>
+          {zh
+            ? '鸿蒙 2 / 3 / 4（兼容安卓）：安装 APK 时若被“纯净模式”拦截，请点“了解风险 → 继续安装”，或在“设置 → 系统和更新 → 纯净模式”关闭增强防护。开启开发者选项需连续点击“关于手机 → HarmonyOS 版本”7 次，并同时开启“USB 调试”与“仅充电模式下允许 ADB 调试”；支持无线调试的机型可用智慧多窗悬浮窗完成配对，较老版本无无线调试开关时请用数据线连接 Windows 版星枢安装。'
+            : 'HarmonyOS 2 / 3 / 4 (Android-compatible): if Pure Mode blocks the APK, allow external installs or disable Enhanced Protection. Tap “HarmonyOS version” 7 times in About phone, and enable both “USB debugging” and “Allow ADB debugging in charge only mode”. Use a floating window for Wireless debugging, or connect via USB to the Windows launcher on older builds without Wireless debugging.'}
+        </p>
+        <p>
+          {zh ? (
+            <>
+              纯血鸿蒙 5 / 6 / NEXT（卓易通兼容容器）：卓易通环境不支持无线调试或 Shizuku，无需强行配对。请安装星枢手机版后进入「鸿蒙系统安装引导」，点击「一键导出鸿蒙手动安装包 (.zip)」获取 <code>__data</code> 与全部官方模块开关，再用鸿蒙自带「文件管理」把 <code>__data</code> 替换到{' '}
+              <code>{`我的手机/兼容应用数据/android/data/<游戏包名>/files/${core.bundleRelativePath}`}</code>
+              （华为渠道包名为 <code>com.jxpd.feimo.huawei</code>，TapTap 官服为 <code>com.feimo.astralparty</code>），并把压缩包内的 <code>xingshu/plugins</code> 文件夹复制到同目录 <code>files/</code> 下。首次装好后，后续版本可直接在游戏大厅内免权限热更新。
+            </>
+          ) : (
+            <>
+              HarmonyOS 5 / 6 / NEXT (Zhuoyitong container): Wireless debugging and Shizuku are unavailable inside the container. Open the dedicated HarmonyOS guide in the phone launcher to export the offline manual bundle (.zip) containing <code>__data</code> and all official module switches, then use the HarmonyOS File Manager to copy <code>__data</code> to{' '}
+              <code>{`My Phone/兼容应用数据/android/data/<package>/files/${core.bundleRelativePath}`}</code>
+              {' '}and copy <code>xingshu/plugins</code> into <code>files/</code>. Future core updates run directly inside the game lobby without extra permissions.
+            </>
+          )}
+        </p>
+      </details>
     </Dialog>
   );
 }

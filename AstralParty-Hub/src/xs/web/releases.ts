@@ -4,6 +4,7 @@ import { PROJECT_SOURCE } from '../../shared/projectSource';
 /** 启动器安装包放在哪。版本号从那里的 latest.json 读，读不到时用下面写好的这一版。 */
 const CDN = 'https://astralparty-xingshu.lanxichaxu.cn/xingshu-hub/assets/launcher-runtime';
 const SAFE_TAG = /^v[0-9]+\.[0-9]+\.[0-9]+(?:[-.][0-9A-Za-z]+)*$/;
+const SAFE_BUNDLE_REL = /^com\.unity\.addressables\/AssetBundles\/[0-9a-f]{32}\/[0-9a-f]{32}\/__data$/;
 
 export const DESKTOP_RELEASES = `${PROJECT_SOURCE}/releases`;
 export const ANDROID_RELEASES = 'https://github.com/Breezecaresses/AstralParty-XingShu-Android/releases';
@@ -20,6 +21,7 @@ const KNOWN = {
     runtimeVersion: '1.0.0-android-preview8.95',
     gameVersion: '3.3.0',
     resourceVersion: '232',
+    bundleRelativePath: 'com.unity.addressables/AssetBundles/4da1f23c112208b0f8df2a1327b4e4ce/17e1b6d405394b39e7d2b37c32e33ba5/__data',
     url: `${CDN}/android-preview8.95/candidate.__data`,
   },
 };
@@ -35,10 +37,12 @@ function readTag(body: Json): string | null {
 function readCore(body: Json): Known['core'] | null {
   const url = text(body?.candidateUrl);
   if (!url.startsWith(`${CDN}/`)) return null;
+  const rel = text(body?.bundleRelativePath);
   return {
     runtimeVersion: text(body?.runtimeVersion) || KNOWN.core.runtimeVersion,
     gameVersion: text(body?.gameVersion) || KNOWN.core.gameVersion,
     resourceVersion: text(body?.resourceVersion) || KNOWN.core.resourceVersion,
+    bundleRelativePath: SAFE_BUNDLE_REL.test(rel) ? rel : KNOWN.core.bundleRelativePath,
     url,
   };
 }
