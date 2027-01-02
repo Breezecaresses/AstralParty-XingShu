@@ -50,7 +50,8 @@ internal static class SideColumnTests
                 Check(box.Bottom < 1080f, "on the screen");
                 before = box;
             }
-            // The picture is not in the middle of its place, but inside of the game all the same.
+            // The frame is where the game has those of its own buttons.
+            Check(Near(SideColumnDraw.AsideX, -.6f) && Near(SideColumnDraw.AsideY, 0f), "in line with the buttons above");
             float scale = last.Size / SideColumnPlace.Cell;
             Check(last.X + (SideColumnDraw.AsideX + SideColumnDraw.Wide * .5f) * scale <= right + 6f, "inside the edge");
         }

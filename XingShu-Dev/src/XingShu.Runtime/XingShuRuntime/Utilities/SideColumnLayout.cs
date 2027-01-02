@@ -116,10 +116,10 @@ internal struct SideColumnMove
 }
 
 // Looks like the buttons of the game: the same grays, the same frame. Around the middle of
-// the frame, which is not that of the place it is in.
+// the frame. In the buttons of the game that is a little left of the middle of the place it is in.
 internal static class SideColumnDraw
 {
-    internal const float Wide = 110f, Tall = 118f, AsideX = 3f, AsideY = 1f;
+    internal const float Wide = 110f, Tall = 118f, AsideX = -.6f, AsideY = 0f;
     private const float Rim = 6.1f, Corner = 17f;
     // Off, and switched on.
     internal const int Edge = 0x898989, Face = 0x212121, Ink = 0x9B9B9B;

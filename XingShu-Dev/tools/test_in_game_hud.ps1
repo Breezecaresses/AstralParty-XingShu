@@ -57,6 +57,7 @@ $taskTests = [ordered]@{
     '../tools/MatchLifecycleTests/GameInsightMathTests' = 'Utilities/GameInsightMath'
     '../tools/MatchLifecycleTests/LazyHelperPolicyTests' = 'Utilities/LazyHelperPolicy', 'Utilities/DailyStarCoinShopPolicy'
     'InGameHud/FightHudLayoutTests' = 'Utilities/FightCourse', 'Utilities/FightCourseDraw', 'Targeting/SpawnNotice', 'Targeting/SpawnMarkLayout', 'Targeting/EventMonsterSpawnMath', 'CameraPort/PortMath', 'Utilities/FightHudInk', 'Utilities/FightHudFacts', 'Utilities/FightHudDraw', 'Utilities/FightHudLayout', 'Utilities/CombatDetailHudPolicy', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
+    'InGameHud/PlayerPanelSignsTests' = 'Utilities/PlayerPanelSigns', 'Utilities/HeroPickDraw', 'Utilities/HeroPickLayout', 'Utilities/StatsBoardSheet', 'Utilities/SideColumnLayout', 'Engine/MonsterBadgeLayout', 'Engine/MonsterBadgeWords', 'Engine/MonsterBadgeModel', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape', 'CameraPort/PortMath'
     'InGameHud/SideColumnTests' = 'Utilities/SideColumnLayout', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape', 'CameraPort/PortMath'
     'InGameHud/CombatDetailAndAndroidHotUpdateTests' = 'Utilities/CombatDetailHudPolicy', 'Engine/AndroidCoreHotUpdaterCore', 'Engine/XingShuPluginMetadata'
     'InGameHud/DesktopCoreReleaseTests' = 'Engine/DesktopCoreRelease', 'Engine/AndroidCoreHotUpdaterCore', 'Engine/XingShuPluginMetadata'

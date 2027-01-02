@@ -65,8 +65,8 @@ internal static class PanelTip
         part.onRollOut.Add((EventCallback0)(() => Out(part)));
     }
 
-    // Opens it at once and keeps it open until the next touch, wherever that is.
-    internal static void Pin(GObject part, Func<string> say, Side side = Side.Below)
+    // Opens it at once and keeps it open until the next touch, wherever that is. fill: as for Rest.
+    internal static void Pin(GObject part, Func<string> say, Side side = Side.Below, Func<GComponent, Vector2> fill = null)
     {
         if (_closed == part && Time.unscaledTime - _closedAt < .6f)
         {
@@ -76,6 +76,7 @@ internal static class PanelTip
         Begin(say);
         _part = part;
         _side = side;
+        _fill = fill;
         _pinned = true;
         _pinnedFrame = Time.frameCount;
         _from = Time.unscaledTime;
@@ -306,17 +307,24 @@ internal static class PanelTip
         _box = new GComponent { name = "XINGSHU_PanelTip", touchable = false, opaque = false, sortingOrder = int.MaxValue - 100 };
         GRoot.inst.AddChild(_box);
         _plate = new PanelCanvas(_box);
-        _text = new GRichTextField { touchable = false, autoSize = AutoSizeType.Height, align = AlignType.Left, UBBEnabled = true };
-        TextFormat format = _text.textFormat;
-        format.font = PanelLabel.Words;
-        format.size = BodySize;
-        format.color = PanelParts.Color(PanelInk.Text);
-        format.lineSpacing = 4;
-        _text.textFormat = format;
+        _text = Words();
         _box.AddChild(_text);
         _text.SetXY(PadX, PadY);
         _inside = PanelParts.Group(_box);
         _filledBy = null;
+    }
+
+    // A text as it is written here, for whoever lays out more than one.
+    internal static GRichTextField Words()
+    {
+        var text = new GRichTextField { touchable = false, autoSize = AutoSizeType.Height, align = AlignType.Left, UBBEnabled = true };
+        TextFormat format = text.textFormat;
+        format.font = PanelLabel.Words;
+        format.size = BodySize;
+        format.color = PanelParts.Color(PanelInk.Text);
+        format.lineSpacing = 4;
+        text.textFormat = format;
+        return text;
     }
 
     // Below the picture, or above it at the bottom of the screen.
