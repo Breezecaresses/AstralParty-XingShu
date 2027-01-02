@@ -78,6 +78,59 @@ class CardArtChoiceContracts(unittest.TestCase):
             self.assertNotIn('OpenURL("file://" +', text, rel)
             self.assertNotIn("OpenURL('file://' +", text, rel)
 
+    def test_android_modimg_and_custom_cards_multi_path_recursive_diagnostics_and_focus_reload(self):
+        modimg = read("Utilities/ModImgTextureLoader.cs")
+        card_art = read("Utilities/CardArtChoiceRuntime.cs")
+        utility = read("Utilities/UtilityRuntime.cs")
+        assist = read("Utilities/AssistBallGUI.cs")
+
+        # Zero LINQ / zero P/Invoke / zero reflection in Android modimg loader
+        self.assertNotIn("using System.Linq;", modimg)
+        self.assertNotIn("DllImport", modimg)
+        self.assertNotIn("System.Reflection", modimg)
+
+        # Android multi-path fallback & non-empty directory selection in ModImgTextureLoader
+        for token in (
+            "/storage/emulated/0/Android/data/",
+            "/sdcard/Android/data/",
+            "xingshu/modimg",
+            "HasAnySupportedImage(",
+            "CollectImageFiles(",
+            "MaxScanDepth = 2",
+            "ThinkingClock.RealSeconds()",
+            "ReportErrorLocked(",
+            "XingShuRuntimeHost.LogLifecycle(",
+            "canLoad=",
+            "enabled=",
+            "resolvedDir=",
+            "indexedCount=",
+            "lastError=",
+            "RefreshAfterFocus()",
+        ):
+            self.assertIn(token, modimg, token)
+
+        # No silent catch-all swallowing texture load errors in TryResolve
+        try_resolve = modimg.split("public static NTexture TryResolve(string url)", 1)[1].split("private static bool IsSupportedImageExtension", 1)[0]
+        self.assertNotRegex(try_resolve, r"catch\s*\{\s*return null;\s*\}")
+
+        # CardArtChoiceRuntime Android multi-path fallback without permanently caching empty dir
+        for token in (
+            "/storage/emulated/0/Android/data/",
+            "/sdcard/Android/data/",
+            "HasCustomCardContent(",
+            "_cachedDirHasContent",
+            "InvalidateDirectoryCache()",
+            "RedrawLiveCards(bool includeModImg)",
+        ):
+            self.assertIn(token, card_art, token)
+
+        # Focus hot-reload refreshes ModImg and redraws live cards even if static-portraits was already mounted
+        reload_fn = utility.split("internal static bool ReloadAndMountOfficialModules", 1)[1].split("private static void BindAssemblyResolve", 1)[0]
+        self.assertIn("ModImgTextureLoader.RefreshAfterFocus()", reload_fn)
+        self.assertIn("CardArtChoiceRuntime.RedrawLiveCards(includeModImg: true)", reload_fn)
+        self.assertIn("CardArtChoiceRuntime.InvalidateDirectoryCache()", reload_fn)
+        self.assertIn("UtilityRuntime.ReloadAndMountOfficialModules();", assist)
+
 
 if __name__ == "__main__":
     unittest.main()

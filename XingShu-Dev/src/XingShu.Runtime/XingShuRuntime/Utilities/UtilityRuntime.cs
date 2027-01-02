@@ -106,24 +106,54 @@ public static class UtilityRuntime
 #if XINGSHU_MODULAR_LAUNCHER
 		try
 		{
+			bool hadStaticPortraits = LauncherModules.CanLoad("StaticPortraitGUI");
 			bool changed = LauncherModules.ReloadFromDisk();
-			if (!changed) return false;
-			GameObject targetHost = host != null ? host : XSRuntimeBridge.EnsureInitialized();
-			if (targetHost != null)
+			bool hasStaticPortraits = LauncherModules.CanLoad("StaticPortraitGUI");
+			if (changed)
 			{
-				InstallAllowedBuiltinModules(targetHost);
-				XingShuPluginEngine.RestReplacedPlugins();
-				if (LauncherModules.CanLoad("SkillChoiceShowcaseModule")
-					|| LauncherModules.CanLoad(nameof(MatchShopPanel))
-					|| LauncherModules.CanLoad(nameof(MatchChipPanel)))
+				GameObject targetHost = host != null ? host : XSRuntimeBridge.EnsureInitialized();
+				if (targetHost != null)
 				{
-					InvokeSafeInstall(typeof(SelectionShowcaseOverlay), targetHost);
+					InstallAllowedBuiltinModules(targetHost);
+					XingShuPluginEngine.RestReplacedPlugins();
+					if (LauncherModules.CanLoad("SkillChoiceShowcaseModule")
+						|| LauncherModules.CanLoad(nameof(MatchShopPanel))
+						|| LauncherModules.CanLoad(nameof(MatchChipPanel)))
+					{
+						InvokeSafeInstall(typeof(SelectionShowcaseOverlay), targetHost);
+					}
 				}
+				AssistBallGUI.NotifyOfficialModulesChanged();
+				XingShuUICenter.NotifyOfficialModulesChanged();
+				Debug.Log("[XingShu Core Engine] 热刷新官方模块完成: active=" + LauncherModules.GetActiveModuleIds().Length + ", dir=" + LauncherModules.ActivePluginsDirectory);
 			}
-			AssistBallGUI.NotifyOfficialModulesChanged();
-			XingShuUICenter.NotifyOfficialModulesChanged();
-			Debug.Log("[XingShu Core Engine] 热刷新官方模块完成: active=" + LauncherModules.GetActiveModuleIds().Length + ", dir=" + LauncherModules.ActivePluginsDirectory);
-			return true;
+
+			bool staticPortraitsToggled = hadStaticPortraits != hasStaticPortraits;
+			bool modImgChanged = false;
+			if (hasStaticPortraits)
+			{
+				if (staticPortraitsToggled)
+				{
+					ModImgTextureLoader.InvalidateCache();
+				}
+				modImgChanged = ModImgTextureLoader.RefreshAfterFocus();
+			}
+			else if (staticPortraitsToggled)
+			{
+				ModImgTextureLoader.InvalidateCache();
+			}
+
+			if (LauncherModules.CanLoad(nameof(CardArtChoiceRuntime)))
+			{
+				CardArtChoiceRuntime.InvalidateDirectoryCache();
+			}
+
+			if (staticPortraitsToggled || modImgChanged)
+			{
+				CardArtChoiceRuntime.RedrawLiveCards(includeModImg: true);
+			}
+
+			return changed;
 		}
 		catch (Exception ex)
 		{
@@ -131,6 +161,16 @@ public static class UtilityRuntime
 			return false;
 		}
 #else
+		try
+		{
+			bool modImgChanged = ModImgTextureLoader.RefreshAfterFocus();
+			CardArtChoiceRuntime.InvalidateDirectoryCache();
+			if (modImgChanged)
+			{
+				CardArtChoiceRuntime.RedrawLiveCards(includeModImg: true);
+			}
+		}
+		catch { }
 		return false;
 #endif
 	}

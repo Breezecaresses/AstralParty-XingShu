@@ -40,8 +40,10 @@ internal sealed class CardArtChoiceRuntime : MonoBehaviour
 
     private static CardArtChoiceRuntime _instance;
     private static int _fileScanVersion = 1;
-    private static float _lastScanTime = -10f;
+    private static double _lastScanReal = -10d;
     private static string _cachedDir = "";
+    private static bool _cachedDirHasContent;
+    private static double _lastDirResolveReal = -100d;
     private static int _appliedVersion = -1;
     private static bool _appliedActive;
     private static long _lastSidecarWriteTicks = -1;
@@ -217,28 +219,154 @@ internal sealed class CardArtChoiceRuntime : MonoBehaviour
         }
     }
 
-    /// <summary>Resolves the platform custom card image directory (<c>xingshu/custom_cards</c>).</summary>
-    internal static string ResolveCustomCardsDirectory()
+    internal static void InvalidateDirectoryCache()
     {
-        if (!string.IsNullOrEmpty(_cachedDir)) return _cachedDir;
+        lock (Sync)
+        {
+            _cachedDir = "";
+            _cachedDirHasContent = false;
+            _lastDirResolveReal = -100d;
+        }
+    }
+
+    private static bool HasCustomCardContent(string dir, int depth)
+    {
+        if (string.IsNullOrEmpty(dir) || depth > 2) return false;
         try
         {
-            string root;
+            if (!Directory.Exists(dir)) return false;
+            if (depth == 0 && File.Exists(Path.Combine(dir, SidecarFileName))) return true;
+            string[] files = Directory.GetFiles(dir);
+            if (files != null)
+            {
+                for (int i = 0; i < files.Length; i++)
+                {
+                    string ext = Path.GetExtension(files[i]);
+                    if (string.Equals(ext, ".png", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(ext, ".jpg", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(ext, ".jpeg", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+            }
+            if (depth >= 2) return false;
+            string[] subdirs = Directory.GetDirectories(dir);
+            if (subdirs != null)
+            {
+                for (int i = 0; i < subdirs.Length; i++)
+                {
+                    string name = Path.GetFileName(subdirs[i]);
+                    if (string.IsNullOrEmpty(name) || name.StartsWith(".", StringComparison.Ordinal)) continue;
+                    if (HasCustomCardContent(subdirs[i], depth + 1)) return true;
+                }
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private static void AddUniqueCandidate(List<string> candidates, string raw)
+    {
+        if (string.IsNullOrEmpty(raw)) return;
+        string norm = raw.Replace('\\', '/').TrimEnd('/');
+        if (string.IsNullOrEmpty(norm)) return;
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            if (string.Equals(candidates[i], norm, StringComparison.Ordinal)) return;
+        }
+        candidates.Add(norm);
+    }
+
+    /// <summary>Resolves the platform custom card image directory (<c>xingshu/custom_cards</c>).</summary>
+    internal static string ResolveCustomCardsDirectory(bool forceRefresh = false)
+    {
+        double nowReal = ThinkingClock.RealSeconds();
+        lock (Sync)
+        {
+            if (!forceRefresh && !string.IsNullOrEmpty(_cachedDir))
+            {
+                if (_cachedDirHasContent || (nowReal - _lastDirResolveReal) < 3.0d)
+                {
+                    return _cachedDir;
+                }
+            }
+        }
+
+        try
+        {
             if (XingShuMobileUIHelper.IsMobile)
             {
-                root = Application.persistentDataPath ?? "";
+                var candidates = new List<string>(4);
+                string persistent = Application.persistentDataPath ?? "";
+                if (!string.IsNullOrEmpty(persistent))
+                {
+                    AddUniqueCandidate(candidates, Path.Combine(Path.Combine(persistent, "xingshu"), FolderName));
+                }
+                try
+                {
+                    string pkg = Application.identifier;
+                    if (!string.IsNullOrEmpty(pkg)
+                        && pkg.IndexOf('/') < 0
+                        && pkg.IndexOf('\\') < 0
+                        && !pkg.Contains(".."))
+                    {
+                        AddUniqueCandidate(candidates, "/storage/emulated/0/Android/data/" + pkg + "/files/xingshu/" + FolderName);
+                        AddUniqueCandidate(candidates, "/sdcard/Android/data/" + pkg + "/files/xingshu/" + FolderName);
+                    }
+                }
+                catch { }
+
+                string chosen = "";
+                bool hasContent = false;
+                string firstExisting = "";
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    string cand = candidates[i];
+                    bool exists = false;
+                    try { exists = Directory.Exists(cand); } catch { }
+                    if (!exists) continue;
+                    if (string.IsNullOrEmpty(firstExisting)) firstExisting = cand;
+                    if (HasCustomCardContent(cand, 0))
+                    {
+                        chosen = cand;
+                        hasContent = true;
+                        break;
+                    }
+                }
+
+                if (string.IsNullOrEmpty(chosen))
+                {
+                    chosen = !string.IsNullOrEmpty(firstExisting)
+                        ? firstExisting
+                        : (candidates.Count > 0 ? candidates[0] : "");
+                }
+
+                lock (Sync)
+                {
+                    _cachedDir = chosen;
+                    _cachedDirHasContent = hasContent;
+                    _lastDirResolveReal = nowReal;
+                }
+                return chosen;
             }
             else
             {
                 string dataPath = Application.dataPath ?? "";
-                root = !string.IsNullOrEmpty(dataPath)
+                string root = !string.IsNullOrEmpty(dataPath)
                     ? Path.GetDirectoryName(dataPath.TrimEnd('/', '\\'))
                     : "";
-            }
-            if (!string.IsNullOrEmpty(root))
-            {
-                _cachedDir = Path.Combine(Path.Combine(root, "xingshu"), FolderName).Replace('\\', '/');
-                return _cachedDir;
+                if (!string.IsNullOrEmpty(root))
+                {
+                    string dir = Path.Combine(Path.Combine(root, "xingshu"), FolderName).Replace('\\', '/');
+                    lock (Sync)
+                    {
+                        _cachedDir = dir;
+                        _cachedDirHasContent = true;
+                        _lastDirResolveReal = nowReal;
+                    }
+                    return dir;
+                }
             }
         }
         catch
@@ -276,19 +404,18 @@ internal sealed class CardArtChoiceRuntime : MonoBehaviour
     /// <summary>Scans <c>xingshu/custom_cards</c> (including up to 2 levels of subfolders) for PNG/JPG images.</summary>
     internal static List<string> ScanCustomFiles(bool force = false)
     {
-        float now = 0f;
-        try { now = Time.unscaledTime; } catch { }
+        double now = ThinkingClock.RealSeconds();
         lock (Sync)
         {
-            if (!force && now - _lastScanTime < 2f && _lastScanTime >= 0f)
+            if (!force && now - _lastScanReal < 2.0d && _lastScanReal >= 0d)
                 return new List<string>(DiscoveredFiles);
-            _lastScanTime = now;
+            _lastScanReal = now;
         }
 
         var found = new List<string>();
         try
         {
-            string dir = ResolveCustomCardsDirectory();
+            string dir = ResolveCustomCardsDirectory(forceRefresh: force);
             if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
             {
                 string rootFull = Path.GetFullPath(dir).TrimEnd('\\', '/');
@@ -613,6 +740,11 @@ internal sealed class CardArtChoiceRuntime : MonoBehaviour
     /// </summary>
     internal static void RedrawLiveCards()
     {
+        RedrawLiveCards(includeModImg: false);
+    }
+
+    internal static void RedrawLiveCards(bool includeModImg)
+    {
         try
         {
             GRoot root = GRoot.inst;
@@ -629,10 +761,21 @@ internal sealed class CardArtChoiceRuntime : MonoBehaviour
                     if (current is GLoader loader)
                     {
                         string u = loader.url;
-                        if (!string.IsNullOrEmpty(u) && CardArtChoicePolicy.IsCardOrEventKey(u))
+                        if (!string.IsNullOrEmpty(u)
+                            && !u.StartsWith("ui://", StringComparison.OrdinalIgnoreCase)
+                            && !u.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                            && !u.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                         {
-                            loader.url = "";
-                            loader.url = u;
+                            bool shouldRedraw = CardArtChoicePolicy.IsCardOrEventKey(u)
+                                || (includeModImg && (
+                                    u.IndexOf("UT_MapEvent_", StringComparison.OrdinalIgnoreCase) >= 0
+                                    || ModImgTextureLoader.HasLooseFile(u)
+                                    || ModImgTextureLoader.WasRecentlyResolved(u)));
+                            if (shouldRedraw)
+                            {
+                                loader.url = "";
+                                loader.url = u;
+                            }
                         }
                         continue;
                     }
