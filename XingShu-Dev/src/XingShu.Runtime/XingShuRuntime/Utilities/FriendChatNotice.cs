@@ -48,11 +48,17 @@ internal sealed class FriendChatNotice
     }
 
     // discreet: nobody who watches the screen learns who writes, and what.
-    internal void Tick(UIBattleInfoPanel home, FriendChatSource source, FriendChatDesk desk, bool phone, bool discreet)
+    internal void Tick(UIBattleInfoPanel home, FriendChatSource source, MatchChatSource match, FriendChatDesk desk, bool phone, bool discreet)
     {
-        int unread = source.News.All;
-        bool draft = unread == 0 && desk.With != 0L && !string.IsNullOrWhiteSpace(source.Draft(desk.With));
-        long who = draft ? desk.With : source.News.First;
+        // Whoever has written last, a friend or somebody in this match.
+        bool here = match.Unread > 0 && (source.News.All == 0 || match.CameAt >= source.CameAt);
+        int unread = here ? match.Unread : source.News.All;
+        // Something begun here, or for a friend. What was open last comes first.
+        bool begun = FriendChatRuntime.Typing && MatchChatSource.Says && !string.IsNullOrWhiteSpace(match.Draft), other = desk.With != 0L && !string.IsNullOrWhiteSpace(source.Draft(desk.With));
+        bool draft = unread == 0 && (begun || other);
+        here |= draft && begun && (desk.Match || !other);
+        long who = here ? FriendChatDesk.Here : draft ? desk.With : source.News.First;
+        double came = here ? match.CameAt : source.CameAt;
         if (home == null || home.isDisposed || unread == 0 && !draft || MonsterHeadBadgeHost.BoardCovered(false) || !Home(home, out PanelBox beside))
         {
             Hide();
@@ -66,7 +72,8 @@ internal sealed class FriendChatNotice
         _who = who;
         _draft = draft;
         ChatFriend friend = default;
-        bool known = !discreet && FriendChatSource.Friend(who, out friend);
+        bool known = !discreet && (here ? !draft && match.Latest != null : FriendChatSource.Friend(who, out friend));
+        if (here && known) friend = new ChatFriend { Name = match.Latest.Name, Head = match.Latest.Head };
         float scale = phone ? 1.2f : 1f, pixel = PlayerPanelRows.Pixel;
         string words = draft ? "继续写" : discreet ? "有新消息" : "";
         int size = PanelGrid.Font(21f * scale), digits = PanelGrid.Font(20f * scale);
@@ -76,8 +83,8 @@ internal sealed class FriendChatNotice
         Look(home);
         chip = ChatNoteLayout.Place(chip, _taken, out float smaller);
 
-        bool tells = known && !draft && source.Came == who && Time.unscaledTime - source.CameAt < Reading;
-        string last = tells ? FriendChatSource.Last(source.Session(who), true) : "";
+        bool tells = known && !draft && (here || source.Came == who) && ThinkingClock.RealSeconds() - came < Reading;
+        string last = !tells ? "" : here ? (match.Latest.To != 0L ? "私聊你：" : "") + match.Latest.Runs[0].Text : FriendChatSource.Last(source.Session(who), true);
         string key = who + "/" + unread + "/" + words + "/" + known + "/" + friend.Head + "/" + scale + "/" + pixel + "/" + last + "/" + friend.Shown;
         if (key != _drawn)
         {
@@ -100,8 +107,8 @@ internal sealed class FriendChatNotice
             _peekSpot.Hide();
             return;
         }
-        float passed = Time.unscaledTime - source.CameAt;
-        _peek.alpha = Mathf.Clamp01(Mathf.Min(passed / Fading, (Reading - passed) / Fading));
+        double passed = ThinkingClock.RealSeconds() - came;
+        _peek.alpha = Mathf.Clamp01((float)Math.Min(passed / Fading, (Reading - passed) / Fading));
         _peek.SetXY(PanelGrid.Snap(_peekBox.X - origin.x, pixel), PanelGrid.Snap(_peekBox.Y - origin.y, pixel));
         _peekSpot.Show(new PanelBox(_peekBox.X - origin.x, _peekBox.Y - origin.y, _peekBox.W, _peekBox.H));
     }

@@ -58,6 +58,7 @@ private static void BindRoom(CenterStore s)
 
     // ── friend-chat ──
     s.Switch("friend-chat/on", () => FriendChatRuntime.IsEnabled, on => FriendChatRuntime.IsEnabled = on, XingShuConfigKeys.FriendChatEnabledDefault);
+    s.Switch("friend-chat/typing", () => FriendChatRuntime.Typing, on => FriendChatRuntime.Typing = on, XingShuConfigKeys.FriendChatTypingDefault);
     s.Switch("friend-chat/notice", () => FriendChatRuntime.ShowNotice, on => FriendChatRuntime.ShowNotice = on, XingShuConfigKeys.FriendChatNoticeDefault);
     s.Switch("friend-chat/discreet", () => FriendChatRuntime.Discreet, on => FriendChatRuntime.Discreet = on, XingShuConfigKeys.FriendChatDiscreetDefault)
         .ShownIf(() => FriendChatRuntime.ShowNotice);

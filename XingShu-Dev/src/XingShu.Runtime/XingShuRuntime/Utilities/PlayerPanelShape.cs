@@ -471,9 +471,9 @@ internal static class PanelDraw
 
     // The card of a player: the color of the seat at the left fades out in printed dots, like in the
     // native cards at the left edge. wide: where it starts to.
-    internal static void SeatCard(PanelMesh mesh, PanelBox at, float corner, float wide, float step, int seat)
+    internal static void SeatCard(PanelMesh mesh, PanelBox at, float corner, float wide, float step, int seat, int face = 0x3B3552)
     {
-        const int face = 0x3B3552, columns = 9;
+        const int columns = 9;
         float cut = at.X + wide;
         mesh.RoundRect(at.Grow(-.5f), corner, face);
         mesh.RoundRect(new PanelBox(at.X, at.Y, cut + corner - at.X, at.H), corner, seat);

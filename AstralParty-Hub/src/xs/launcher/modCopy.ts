@@ -42,7 +42,7 @@ const COPY: Record<string, { name?: string; brief: string }> = {
   'credit-guard': { name: '信誉分|与车队', brief: '显示信誉分和拔线率，支持拉黑和跟房' },
   'auto-thanks': { name: '自动快捷|致谢', brief: '收到赠牌、转账或治疗时自动致谢' },
   'quick-phrases': { brief: '一键喊“集火”，怪物和队友都行，短语列表里有更多句子可选' },
-  'friend-chat': { brief: '对局里按 Esc 就能回好友消息，没打完的字会留着' },
+  'friend-chat': { brief: '对局里按 Esc 就能和这局的人、好友聊天' },
   'auto-praise': { name: '结算|自动点赞', brief: '结算时自动为选中的玩家点赞' },
   'color-nickname': { name: '彩色动态|名字', brief: '修复彩色昵称显示不全，支持动态配色' },
   'lazy-helper': { brief: '在大厅自动领取奖励、购买每日商品' },

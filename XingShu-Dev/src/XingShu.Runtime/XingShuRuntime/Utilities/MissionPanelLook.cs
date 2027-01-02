@@ -51,8 +51,8 @@ internal sealed class MissionSheet
 internal sealed class MissionSize
 {
     internal static readonly MissionSize
-        Match = new MissionSize { Row = 74f, Picture = 62f, Cell = 21f, Turn = 40f, Name = 26, Number = 36, Say = 19, Widest = 532f },
-        MatchPhone = new MissionSize { Row = 88f, Picture = 72f, Cell = 24f, Turn = 56f, Name = 31, Number = 43, Say = 23, Widest = 664f },
+        Match = new MissionSize { Row = 63f, Picture = 51f, Cell = 18f, Turn = 38f, Name = 25, Number = 33, Say = 18, Widest = 640f, Menu = true },
+        MatchPhone = new MissionSize { Row = 75f, Picture = 61f, Cell = 21f, Turn = 52f, Name = 29, Number = 39, Say = 21, Widest = 760f, Menu = true },
         Room = new MissionSize { Row = 87f, Picture = 70f, Cell = 24f, Turn = 44f, Name = 30, Number = 42, Say = 21, Widest = 826f },
         RoomPhone = new MissionSize { Row = 90f, Picture = 72f, Cell = 25f, Turn = 56f, Name = 32, Number = 44, Say = 23, Widest = 930f };
 
@@ -60,6 +60,8 @@ internal sealed class MissionSize
 
     internal float Row, Picture, Cell, Turn, Widest;
     internal int Name, Number, Say;
+    // A column on the page of the menu: it has the edges and the head of the others there.
+    internal bool Menu;
 }
 
 // Lays out and draws the list of missions: one square for every time something has to be done, yellow for
@@ -69,23 +71,25 @@ internal sealed class MissionPanelLook
     internal const float Rim = 4f, Corner = 24f;
     // More squares than this can no longer be counted, each stands for more than one then.
     internal const int MostCells = 20;
-    internal const int Card = 0x3B3552, CardFaint = 0x2C273C, Behind = 0x6A6482, Pink = 0xFF2E93, PinkText = 0xFF8FC4, Faint = 0xA39CBE, Key = 0x4A4460;
-    private const float Inset = 10f, Apart = 7f, Above = 14f, StateWide = 5.6f;
+    internal const int Card = 0x3B3552, CardFaint = 0x2C273C, Behind = 0x6A6482, RowCard = 0x262136, RowFaint = 0x322C47, Pink = 0xFF2E93, PinkText = 0xFF8FC4, Faint = 0xA39CBE, Key = 0x4A4460;
+    private const float Apart = 7f, Above = 14f, StateWide = 5.6f;
 
     private readonly Func<string, bool, float, float> _measure;
     private MissionSheet _sheet;
     private MissionSize _size;
-    private float _pixel, _width;
-    private bool _plate;
+    private float _pixel, _width, _inset;
+    private bool _rims;
 
     // measure: how wide a text is, in digits or words, at a size.
     internal MissionPanelLook(Func<string, bool, float, float> measure) => _measure = measure;
 
-    private static float Head(MissionSize size) => size.Name + 40f;
+    private static float Head(MissionSize size) => size.Menu ? 52f : size.Name + 40f;
+
+    private static float Foot(MissionSize size, bool pages) => size.Menu || pages ? size.Turn + (size.Menu ? 6f : 16f) : size.Say + 24f;
 
     // How many lines fit into a height.
     internal static int Fits(MissionSize size, float high) =>
-        Math.Max(1, (int)((high - Head(size) - Math.Max(size.Say + 24f, size.Turn + 16f) + Apart) / (size.Row + Apart)));
+        Math.Max(1, (int)((high - Head(size) - Math.Max(Foot(size, false), Foot(size, true)) + Apart) / (size.Row + Apart)));
 
     // plate: whether it brings a plate of its own. The corner of it is at 0, 0.
     internal void Lay(MissionSheet sheet, MissionBoard board, MissionSize size, float width, float high, int page, float pixel, bool plate, bool match)
@@ -94,7 +98,9 @@ internal sealed class MissionPanelLook
         _size = size;
         _width = width;
         _pixel = pixel;
-        _plate = plate;
+        _inset = size.Menu ? 0f : 10f;
+        // Only what lies on the screen itself has to stand out from it.
+        _rims = !plate && !size.Menu;
         sheet.Clear(pixel);
         int fits = Fits(size, high), count = board.Lines.Count;
         sheet.Pages = Math.Max(1, (count + fits - 1) / fits);
@@ -102,8 +108,9 @@ internal sealed class MissionPanelLook
         int from = sheet.Page * fits, to = Math.Min(count, from + fits);
         // Every page is as high as the first one, so that the buttons to turn them stay under the pointer.
         int rows = sheet.Pages > 1 ? fits : count;
-        float foot = sheet.Pages > 1 ? size.Turn + 16f : size.Say + 24f, head = Head(size);
-        float bottom = PanelGrid.Snap(head + rows * (size.Row + Apart) - Apart + foot, pixel);
+        float foot = Foot(size, sheet.Pages > 1), head = Head(size);
+        // In the menu it ends where the columns beside it do.
+        float bottom = size.Menu ? high : PanelGrid.Snap(head + rows * (size.Row + Apart) - Apart + foot, pixel);
         var whole = new PanelBox(0f, 0f, width, bottom);
         if (plate) PanelDraw.Sheet(sheet.Under, whole, Corner, Rim);
         sheet.Bounds = whole;
@@ -114,12 +121,13 @@ internal sealed class MissionPanelLook
 
     private void Header(MissionBoard board)
     {
-        float middle = Above + 4f + _size.Name * .5f + 3f;
+        bool menu = _size.Menu;
+        float middle = menu ? 20f : Above + 4f + _size.Name * .5f + 3f, side = menu ? 0f : 18f;
         int say = _size.Say + 1;
         float wide = _measure(board.Chip, false, say) + 24f, high = say + 15f;
-        var chip = new PanelBox(_width - 18f - wide, middle - high * .5f, wide, high);
-        Fitted(board.Title, 20f, middle, _size.Name + 6, PanelInk.Text, chip.X - 32f);
-        if (!_plate) _sheet.Over.RoundRect(chip.Grow(3f), 12f, PanelInk.Ink);
+        var chip = new PanelBox(_width - side - wide, middle - high * .5f, wide, high);
+        Fitted(board.Title, side + 2f, middle, _size.Name + (menu ? 4 : 6), PanelInk.Text, chip.X - side - 14f);
+        if (_rims) _sheet.Over.RoundRect(chip.Grow(3f), 12f, PanelInk.Ink);
         _sheet.Over.RoundRect(chip, 9f, PanelInk.Lit);
         Word(board.Chip, chip.X + 12f, middle, say, PanelInk.Ink, MissionAlign.Left, false);
     }
@@ -127,8 +135,8 @@ internal sealed class MissionPanelLook
     private void Row(MissionLine line, float top)
     {
         MissionSize size = _size;
-        var box = new PanelBox(Inset, PanelGrid.Snap(top, _pixel), _width - 2f * Inset, size.Row);
-        _sheet.Under.RoundRect(box, 16f, line.Blocked ? CardFaint : Card);
+        var box = new PanelBox(_inset, PanelGrid.Snap(top, _pixel), _width - 2f * _inset, size.Row);
+        _sheet.Under.RoundRect(box, size.Menu ? 13f : 16f, size.Menu ? line.Blocked ? RowFaint : RowCard : line.Blocked ? CardFaint : Card);
         var picture = new PanelBox(box.X + 9f, box.MiddleY - size.Picture * .5f, size.Picture, size.Picture);
         Picture(line, picture);
         float left = picture.Right + 13f, right = box.Right - 14f, column = size.Say * StateWide, end = right - column - 13f;
@@ -291,22 +299,22 @@ internal sealed class MissionPanelLook
 
     private void Footer(MissionBoard board, float top, float high, bool match)
     {
-        float middle = top + high * .5f - 1f;
+        float middle = top + high * .5f - 1f, side = _size.Menu ? 4f : 20f;
         int say = _size.Say;
         bool pages = _sheet.Pages > 1;
-        float square = say * .85f, end = _width - 20f;
+        float square = say * .85f, end = _width - side;
         if (pages)
         {
             string words = _sheet.Page + 1 + "/" + _sheet.Pages;
             // As wide on every page, or the button on the left would move.
             float wide = 0f, key = PanelGrid.Snap(_size.Turn * 1.2f, _pixel);
             for (int i = 1; i <= _sheet.Pages; i++) wide = Math.Max(wide, _measure(i + "/" + _sheet.Pages, false, say));
-            _sheet.Next = new PanelBox(_width - 14f - key, middle - _size.Turn * .5f, key, _size.Turn);
+            _sheet.Next = new PanelBox(_width - (_size.Menu ? 2f : side - 6f) - key, middle - _size.Turn * .5f, key, _size.Turn);
             _sheet.Back = new PanelBox(_sheet.Next.X - wide - 20f - key, _sheet.Next.Y, key, _size.Turn);
             Arrow(_sheet.BackKey, key, -1f, _sheet.Page > 0);
             Arrow(_sheet.NextKey, key, 1f, _sheet.Page + 1 < _sheet.Pages);
             float between = (_sheet.Back.Right + _sheet.Next.X) * .5f;
-            Word(words, between - _measure(words, false, say) * .5f, middle, say, PanelInk.Text, MissionAlign.Left, !_plate);
+            Word(words, between - _measure(words, false, say) * .5f, middle, say, PanelInk.Text, MissionAlign.Left, _rims);
             end = _sheet.Back.X - 14f;
         }
         // The most useful one first: when there is not enough room, the last ones are left out.
@@ -317,10 +325,10 @@ internal sealed class MissionPanelLook
         if (!match) notes.Add(new KeyValuePair<int, string>(PanelInk.Lit, "已经刷的"));
         if (board.Done > 0) notes.Add(new KeyValuePair<int, string>(-2, "已完成 " + board.Done + " 项"));
         float Wide(KeyValuePair<int, string> note) => _measure(note.Value.TrimStart('★', ' '), false, say) + (note.Key == -2 ? 0f : square + 7f);
-        float whole = 0f, room = end - 20f;
+        float whole = 0f, room = end - side;
         int shown = 0;
         while (shown < notes.Count && whole + (shown > 0 ? 18f : 0f) + Wide(notes[shown]) <= room) whole += (shown > 0 ? 18f : 0f) + Wide(notes[shown++]);
-        float x = pages ? 20f : 20f + (room - whole) * .5f;
+        float x = pages || _size.Menu ? side : side + (room - whole) * .5f;
         for (int i = 0; i < shown; i++)
         {
             KeyValuePair<int, string> note = notes[i];
@@ -336,7 +344,7 @@ internal sealed class MissionPanelLook
                 Star(_sheet.Over, x + square * .5f, middle, square * .52f, board.Waiting > 0 ? PanelInk.Lit : PanelInk.Text);
             }
             Word(note.Value.TrimStart('★', ' '), x + (note.Key == -2 ? 0f : square + 7f), middle, say,
-                note.Key == -1 && board.Waiting > 0 ? PanelInk.Lit : PanelInk.Soft, MissionAlign.Left, !_plate);
+                note.Key == -1 && board.Waiting > 0 ? PanelInk.Lit : PanelInk.Soft, MissionAlign.Left, _rims);
             x += Wide(note) + 18f;
         }
     }
@@ -399,7 +407,7 @@ internal sealed class MissionPanelLook
         return wide;
     }
 
-    private float Fitted(string words, float x, float middle, int size, int color, float room) => Fitted(words, x, middle, size, color, room, !_plate);
+    private float Fitted(string words, float x, float middle, int size, int color, float room) => Fitted(words, x, middle, size, color, room, _rims);
 
     // Smaller letters for a long one, and an end that shows there is more for one that is longer still.
     private float Fitted(string words, float x, float middle, int size, int color, float room, bool rim, MissionAlign align = MissionAlign.Left)

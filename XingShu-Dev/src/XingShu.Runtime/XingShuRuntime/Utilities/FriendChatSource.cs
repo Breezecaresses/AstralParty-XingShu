@@ -23,15 +23,15 @@ internal sealed class FriendChatSource
     private readonly Dictionary<long, SessionData> _sessions = new Dictionary<long, SessionData>();
     private readonly List<long> _ids = new List<long>();
     // When a conversation was asked for last, and how long it was at the last look.
-    private readonly Dictionary<long, float> _asked = new Dictionary<long, float>();
+    private readonly Dictionary<long, double> _asked = new Dictionary<long, double>();
     private readonly Dictionary<long, int> _long = new Dictionary<long, int>();
-    private float _lookAt, _refreshAt, _namesAt, _sentAt = -10f, _wordsAt;
+    private double _lookAt, _refreshAt, _namesAt, _sentAt = -10, _wordsAt;
     private bool _words, _wordsCame;
     private int _tries;
 
     // Who has written just now, and when.
     internal long Came { get; private set; }
-    internal float CameAt { get; private set; } = -100f;
+    internal double CameAt { get; private set; } = -100;
 
     internal readonly FriendChatNews News = new FriendChatNews();
 
@@ -55,8 +55,8 @@ internal sealed class FriendChatSource
     // Returns whether there was a look at all. reading: whose messages are on the screen.
     internal bool Tick(long reading, bool now = false)
     {
-        if (!now && Time.unscaledTime < _lookAt) return false;
-        _lookAt = Time.unscaledTime + Look;
+        if (!now && ThinkingClock.RealSeconds() < _lookAt) return false;
+        _lookAt = ThinkingClock.RealSeconds() + Look;
         _sessions.Clear();
         foreach (SessionData session in Logic.communicate.GetSessionList())
         {
@@ -69,7 +69,7 @@ internal sealed class FriendChatSource
             if (News.Look(id, count, session.lastTime, unread, here))
             {
                 Came = id;
-                CameAt = Time.unscaledTime;
+                CameAt = ThinkingClock.RealSeconds();
             }
             if (!here || !unread) continue;
             // After the connection was lost the game only learns that there is something new, not what.
@@ -87,12 +87,12 @@ internal sealed class FriendChatSource
     // has come straight into the match, or back into it, would see nobody here.
     private void Names()
     {
-        if (_tries >= Tries || Time.unscaledTime < _namesAt) return;
+        if (_tries >= Tries || ThinkingClock.RealSeconds() < _namesAt) return;
         foreach (long id in Logic.friend.FriendList)
         {
             if (Logic.friend.TryGetFriendData(id, out FriendData data) && data != null) continue;
             _tries++;
-            _namesAt = Time.unscaledTime + Again;
+            _namesAt = ThinkingClock.RealSeconds() + Again;
             _refreshAt = 0f;
             RefreshFriends();
             return;
@@ -103,8 +103,8 @@ internal sealed class FriendChatSource
     // The whole conversation once more. With the answer the game takes it as read.
     private void Ask(long id)
     {
-        if (_asked.TryGetValue(id, out float at) && Time.unscaledTime - at < Again) return;
-        _asked[id] = Time.unscaledTime;
+        if (_asked.TryGetValue(id, out double at) && ThinkingClock.RealSeconds() - at < Again) return;
+        _asked[id] = ThinkingClock.RealSeconds();
         Logic.communicate.RequestGetChatMsgC2S(id);
     }
 
@@ -197,8 +197,8 @@ internal sealed class FriendChatSource
     // The list of the game is as old as the last look at it in the lobby.
     internal void RefreshFriends()
     {
-        if (Time.unscaledTime < _refreshAt) return;
-        _refreshAt = Time.unscaledTime + Refresh;
+        if (ThinkingClock.RealSeconds() < _refreshAt) return;
+        _refreshAt = ThinkingClock.RealSeconds() + Refresh;
         Logic.friend.RequestFriendListC2S();
     }
 
@@ -251,7 +251,7 @@ internal sealed class FriendChatSource
         if (DFAAlgorithm.IsValid() || _words && !_wordsCame) return;
         _words = true;
         _wordsCame = false;
-        _wordsAt = Time.unscaledTime;
+        _wordsAt = ThinkingClock.RealSeconds();
         StaticConfigure.LoadSensitiveWords();
     }
 
@@ -261,19 +261,19 @@ internal sealed class FriendChatSource
         if (FriendChatRules.IsExpression(text) || DFAAlgorithm.IsValid()) return true;
         LoadWords();
         // Should it never come, the server still has its own.
-        return Time.unscaledTime - _wordsAt >= WordsWithin;
+        return ThinkingClock.RealSeconds() - _wordsAt >= WordsWithin;
     }
 
     // False if it has to wait a moment. The game says so itself then.
     internal bool Send(long id, string text)
     {
         if (id == 0L || !FriendChatRules.CanSend(text)) return false;
-        if (Time.unscaledTime - _sentAt <= FriendChatRules.Between)
+        if (ThinkingClock.RealSeconds() - _sentAt <= FriendChatRules.Between)
         {
             SimpleSingletonProvider<UIManager>.inst.systemTips.ShowTips(1144);
             return false;
         }
-        _sentAt = Time.unscaledTime;
+        _sentAt = ThinkingClock.RealSeconds();
         SessionData session = Logic.communicate.TryGetSessionByPlayerId(id);
         _sessions[id] = session;
         if (!FriendChatRules.IsExpression(text)) text = text.DealSensitiveWord();
@@ -332,7 +332,7 @@ internal sealed class FriendChatSource
         _asked.Clear();
         _long.Clear();
         Came = 0L;
-        _lookAt = _refreshAt = _namesAt = 0f;
+        _lookAt = _refreshAt = _namesAt = 0;
         _tries = 0;
         if (!_words) return;
         _words = _wordsCame = false;
