@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import { album } from '../album.ts';
+import { keptSwitch, useSwitch } from '../switches.ts';
 
-/* 有没有奖章等着演。单独放一个文件：启动栏一直都在，只为问这一句，不该把所有场景的画都载进来。 */
+/* 有没有奖章等着演，拿到了要不要演。单独放一个文件：启动栏一直都在，只为问这一句，不该把所有场景的画都载进来。 */
 
 /** 奖章的记录存在哪里，写法见 case.ts。 */
 export const KEY = 'xingshu.launcher.dockFigures.medals';
@@ -41,3 +42,15 @@ const subscribe = (tell: () => void) => {
 
 /** 要不要把拿到奖章的演出载进来。 */
 export const useParade = () => useSyncExternalStore(subscribe, paradeDue, paradeDue);
+
+const pops = keptSwitch('xingshu.launcher.medalPops');
+
+/** 关着时拿到的，再打开也不补演。攒下的要等 case.ts 载进来才清得掉。 */
+export async function turnPops(on: boolean) {
+  const was = pops.now();
+  pops.turn(on);
+  if (on && !was) (await import('./case.ts')).forget();
+}
+
+/** 拿到奖章时演不演。关了照样拿得到，成就页里也还是新的。 */
+export const useMedalPops = () => [useSwitch(pops), turnPops] as const;

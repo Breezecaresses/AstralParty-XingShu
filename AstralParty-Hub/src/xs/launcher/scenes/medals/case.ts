@@ -172,6 +172,12 @@ export function untell(now = performance.now()) {
   change({ ...box, untold: [...back, ...box.untold] });
 }
 
+/** 还没演过的都不演了，成就页里还是新的。 */
+export function forget() {
+  const box = medalCase();
+  if (box.untold.length) change({ ...box, untold: [] });
+}
+
 /** 看过成就页了。都看到了，就不用再演。 */
 export function lookedAt() {
   const box = medalCase();
