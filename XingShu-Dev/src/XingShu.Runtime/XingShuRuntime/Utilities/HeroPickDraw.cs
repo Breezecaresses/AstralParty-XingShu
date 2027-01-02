@@ -12,6 +12,8 @@ internal static class PickInk
     internal const int Quiet = 0x6A6482, Card = 0x3B3552, Live = 0x1C73E0, Other = 0xD64D24;
     // By the letter of the group, as in a match.
     internal static readonly int[] Group = { 0x0E9C96, 0xC2459B, 0xC98317, 0x5866D6 };
+    // The same as a thin line on the board, where they have to be lighter.
+    internal static readonly int[] GroupLine = { 0x19B8AE, 0xEE5A9E, 0xFFB52E, 0x7C8BFF };
 
     internal static int Level(int score) => score >= 90 ? Mint : score >= 80 ? Sky : Amber;
 

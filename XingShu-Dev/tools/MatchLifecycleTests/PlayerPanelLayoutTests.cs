@@ -172,45 +172,6 @@ internal static class PlayerPanelLayoutTests
 
     private static void CheckEdge()
     {
-        // notch: how far the game stays away from the edge of the screen on a phone.
-        foreach (float notch in new[] { 0f, 50f, 132f })
-        foreach (float edge in new[] { -60f, -300f, 0f })
-        foreach (bool phone in new[] { false, true })
-        foreach (bool numbers in new[] { false, true })
-            {
-                PanelTab size = PanelTab.Of(phone);
-                // Every word in use has two letters.
-                PanelBox star = size.Star(edge, edge - notch), team = size.Team(2, numbers, edge, edge - notch);
-                Check(star.Y - PanelTab.Rim >= PanelTab.NumberBottom, "the count of evidence above the tab can be read");
-                Check(team.Bottom + PanelTab.Rim < PanelGrid.Pitch + star.Y - PanelTab.Rim, "tabs of two rows do not touch");
-                Check(team.Bottom + PanelTab.Rim <= PanelGrid.Pitch, "a tab stays beside its own card");
-                Check(Math.Abs(team.Y - star.Bottom - PanelTab.Rim) < .01f, "one line lies between the two cells");
-                Check(star.X + PanelTab.Corner < edge - notch && star.Right > edge, "the tab hangs at the edge of the screen");
-                Check(Math.Abs(star.Right - size.Star(edge, edge).Right) < .01f && star.Right == team.Right, "and ends in the same place on every screen");
-                float x = size.LetterX(edge), across = size.Letters * .5f;
-                Check(x - across > edge && x + across < team.Right - PanelTab.Line, "no letter is cut off or on the outline");
-                Check(x - size.StarHalf > edge && x + size.StarHalf < star.Right && 2f * size.StarHalf < star.H, "and the star is not either");
-                float last = 0f;
-                for (int i = 0; i < 2; i++)
-                {
-                    float y = size.LetterY(team, i);
-                    Check(y - across > team.Y && y + across < team.Bottom && (i == 0 || y - last >= size.Letters), "the letters stand below each other");
-                    last = y;
-                }
-                PanelBox plate = size.Numbers(team, 2, edge);
-                Check(!numbers || plate.Y >= last + across * .9f && plate.Bottom < team.Bottom && plate.X > edge && plate.Right < team.Right, "the numbers have a place of their own");
-                PanelBox reach = size.Reach(new PanelBox(star.X, star.Y, star.W, team.Bottom - star.Y), edge, edge - notch, phone);
-                Check(reach.X == edge - notch && reach.Right >= team.Right && reach.Bottom >= team.Bottom, "all of it can be pointed at");
-                Check(!phone || reach.Right - edge >= 52f && reach.H >= 52f, "and is large enough for a finger");
-                foreach (PanelBox alone in new[] { star, team })
-                {
-                    PanelBox small = size.Reach(alone, edge, edge - notch, phone);
-                    Check(small.Bottom >= alone.Bottom && small.Bottom <= PanelGrid.Pitch && (!phone || small.H >= 52f), "and so is one cell alone");
-                }
-            }
-        // The number of the player and the hit points begin there.
-        Check(PanelTab.Desk.Star(-60f, -60f).Right + PanelTab.Rim <= -30f && PanelTab.Phone.Star(-60f, -60f).Right + PanelTab.Rim <= -30f, "a tab leaves the numbers of the card alone");
-        Check(PanelTab.Phone.Letters > PanelTab.Desk.Letters && PanelTab.Phone.StarHalf > PanelTab.Desk.StarHalf, "a phone gets larger letters");
         PanelBox tape = PanelOffline.Tape(2f * PanelOffline.FontSize);
         Check(PanelOffline.MiddleX + tape.X > 0f && PanelOffline.MiddleX + tape.Right + PanelOffline.Tear < PanelName.X, "the tape stays on the portrait");
         Check(Math.Abs(tape.X + tape.Right) < .01f && Math.Abs(tape.Y + tape.Bottom) < .01f, "and turns around its middle");

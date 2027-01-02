@@ -1092,7 +1092,7 @@ namespace XingShuRuntime.Utilities
             if (pr.ToolKind == PartyDetectorMath.ClientToolKind.Unknown) return null;
 
             bool battle = scene == PlayerCardScene.Battle;
-            // What a match shows of XingShu itself is on the tab.
+            // What a match shows of XingShu itself is beside the card.
             if (battle && pr.ToolKind != PartyDetectorMath.ClientToolKind.OtherMod) return null;
             string label = battle ? pr.ToolBattleBadge : pr.ToolBadge;
             if (string.IsNullOrEmpty(label)) return null;
@@ -1132,9 +1132,7 @@ namespace XingShuRuntime.Utilities
             };
         }
 
-        private static readonly string[] Places = { "1st", "2nd", "3rd", "4th" };
-
-        // What the tab at the left edge of a match shows about a player.
+        // What the signs at the left edge of a match show about a player.
         internal static PanelMark Mark(PanelRow row)
         {
             var mark = new PanelMark();
@@ -1149,51 +1147,42 @@ namespace XingShuRuntime.Utilities
             if (string.IsNullOrEmpty(pr.GroupId))
             {
                 if (!self._showSoloTag) return mark;
-                mark.Team = PartyDetectorMath.SoloBadge;
-                mark.Color = PickInk.Quiet;
+                mark.Team = PanelTeam.Alone;
                 return mark;
             }
-            mark.Color = PickInk.Group[GroupColorIndex(pr.GroupId)];
+            mark.Team = PanelTeam.Together;
+            mark.Color = PickInk.GroupLine[GroupColorIndex(pr.GroupId)];
             mark.Sure = pr.Evidence == PartyDetectorMath.PartyEvidence.Queued;
-            int with = 0;
-            for (int i = 0; i < PlayerPanelRows.All.Length; i++)
-            {
-                if (!PlayerPanelRows.All[i].Shown || !pr.PartnerUids.Contains(PlayerPanelRows.All[i].Id)) continue;
-                with++;
-                if (with == 1) mark.First = i + 1;
-                else if (with == 2) mark.Second = i + 1;
-            }
-            bool guild = pr.Evidence == PartyDetectorMath.PartyEvidence.SameGuild;
-            mark.Team = guild ? "星社" : with >= 3 ? "全队" : "组队";
-            // All of them: there is nobody to tell apart.
-            if (with >= 3) mark.First = mark.Second = 0;
             return mark;
         }
 
-        // The same in words, for whoever points at it. Null if there is nothing to say.
-        internal static string Say(PanelRow row)
+        // The same in words, for whoever points at the figure (star) or at the team. Null if there is nothing to say.
+        internal static string Say(PanelRow row, bool star)
         {
             PanelMark mark = Mark(row);
             if (mark.Empty || !_instance._snapshot.PlayersByUid.TryGetValue(row.Id, out PartyDetectorMath.PlayerResult pr)) return null;
-            var words = new StringBuilder();
-            if (mark.Team == PartyDetectorMath.SoloBadge) words.Append(PanelTip.Compose("没有发现他和别人组队", PanelInk.Text, null, null));
-            else if (mark.Team != null)
-            {
-                bool guild = pr.Evidence == PartyDetectorMath.PartyEvidence.SameGuild;
-                string title = guild ? "和 " + Partners(pr) + " 在同一个星社"
-                    : mark.Team == "全队" ? (mark.Sure ? "四个人是一队" : "四个人可能是一队")
-                    : (mark.Sure ? "和 " : "可能和 ") + Partners(pr) + " 组队";
-                words.Append(PanelTip.Compose(title, PanelInk.Text, guild ? "不一定组队" : PartyDetectorMath.Why(pr), null));
-            }
-            if (mark.Star == PanelStar.None) return words.ToString();
-            if (words.Length > 0) words.Append('\n');
-            words.Append(mark.Star == PanelStar.Live
-                ? PanelTip.Compose("正在用星枢", PanelInk.Text, PartyDetectorMath.Platform(pr), null)
-                : PanelTip.Compose("用过星枢", PanelInk.Text, PartyDetectorMath.NotHeard, null));
-            return words.ToString();
+            if (star)
+                return mark.Star == PanelStar.Live ? PanelTip.Compose("正在用星枢", PanelInk.Text, PartyDetectorMath.Platform(pr), null)
+                    : mark.Star == PanelStar.Used ? PanelTip.Compose("用过星枢", PanelInk.Text, PartyDetectorMath.NotHeard, null) : null;
+            if (mark.Team == PanelTeam.None) return null;
+            if (mark.Team == PanelTeam.Alone) return PanelTip.Compose("没有发现他和别人组队", PanelInk.Text, null, null);
+            bool guild = pr.Evidence == PartyDetectorMath.PartyEvidence.SameGuild;
+            string title = guild ? "和 " + Partners(pr) + " 在同一个星社"
+                : Everybody(pr) ? (mark.Sure ? "四个人是一队" : "四个人可能是一队")
+                : (mark.Sure ? "和 " : "可能和 ") + Partners(pr) + " 组队";
+            return PanelTip.Compose(title, PanelInk.Text, guild ? "不一定组队" : PartyDetectorMath.Why(pr), null);
         }
 
-        // With their places in the column, in the colors they have there.
+        // All four of them: there is nobody to tell apart.
+        private static bool Everybody(PartyDetectorMath.PlayerResult pr)
+        {
+            int with = 0;
+            foreach (PanelRow row in PlayerPanelRows.All)
+                if (row.Shown && pr.PartnerUids.Contains(row.Id)) with++;
+            return with >= 3;
+        }
+
+        // By name, in the colors they have in the column.
         private static string Partners(PartyDetectorMath.PlayerResult pr)
         {
             var names = new StringBuilder();
@@ -1202,7 +1191,7 @@ namespace XingShuRuntime.Utilities
                 PanelRow row = PlayerPanelRows.All[i];
                 if (!row.Shown || !pr.PartnerUids.Contains(row.Id)) continue;
                 if (names.Length > 0) names.Append("、");
-                names.Append(PanelTip.Ink(Places[i] + " " + PanelTip.Plain(ColorNamePolicy.StripRichTags(row.Player.player.GetNick())), StatsInk.Seat[i]));
+                names.Append(PanelTip.Ink(PanelTip.Plain(ColorNamePolicy.StripRichTags(row.Player.player.GetNick())), StatsInk.Seat[i]));
             }
             return names.Length > 0 ? names.ToString() : "别人";
         }

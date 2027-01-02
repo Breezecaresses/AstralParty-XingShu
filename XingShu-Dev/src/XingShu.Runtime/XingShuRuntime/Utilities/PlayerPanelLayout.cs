@@ -7,7 +7,7 @@ namespace XingShuRuntime.Utilities;
 // units. The parts belong to different modules, any of which can be off, so this
 // is the one place that keeps them out of each other's way.
 //
-//   edge    tab with the star of XingShu and the team, at the left edge of the screen
+//   edge    signs for XingShu and the team, at the left edge of the screen (PlayerPanelSigns)
 //   line 1  name, buffs; more buffs on a line above them
 //   card    native portrait with the offline mark, coins, hand card
 //   line 3  strip with cooldown, attack, defense and move; tags of plugins
@@ -65,58 +65,11 @@ internal static class PanelGrid
     internal static int Font(float size) => Math.Max(1, (int)Math.Round(size));
 }
 
-// The tab at the left edge of the screen, in two cells: a star for whoever uses XingShu, and
-// below it the team in letters from top to bottom, with the numbers of the others. Each cell
-// is in the same place in every row, so one look down the edge is enough. A finger needs more
-// room than a mouse, and a phone shows a unit much smaller than a monitor does.
-internal sealed class PanelTab
-{
-    // Out: how far it goes on beyond the edge, which makes it look fastened there. Line: around
-    // a cell that is only an outline.
-    internal const float Out = 12f, Rim = 2.6f, Corner = 8f, Line = 2.2f, DotStep = 5.4f, DotRadius = 2f;
-    // The game counts evidence right above, down to NumberBottom.
-    internal const float NumberBottom = 35f;
-    // As far as a finger may go: the hit points beside it take no clicks, the portrait does.
-    internal const float Touch = 56f;
-
-    internal static readonly PanelTab
-        Desk = new PanelTab { Width = 25f, Top = 40f, StarHigh = 25f, StarHalf = 10.5f, Pad = 5f, Step = 18f, NumberHigh = 19f, Letters = 17, Digits = 16, Pair = 14 },
-        Phone = new PanelTab { Width = 27f, Top = 37.8f, StarHigh = 27f, StarHalf = 11.8f, Pad = 4f, Step = 20f, NumberHigh = 20.5f, Letters = 20, Digits = 19, Pair = 16 };
-
-    internal static PanelTab Of(bool phone) => phone ? Phone : Desk;
-
-    internal float Width, Top, StarHigh, StarHalf, Pad, Step, NumberHigh;
-    // Pair: of two numbers beside each other.
-    internal int Letters, Digits, Pair;
-
-    // edge: the left edge of the game, seen from the card. The letters stay inside it.
-    // screen: that of the screen, which is further out on a phone with a notch.
-    internal PanelBox Star(float edge, float screen) => new PanelBox(screen - Out, Top, edge - screen + Out + Width, StarHigh);
-
-    internal PanelBox Team(int letters, bool numbers, float edge, float screen) =>
-        new PanelBox(screen - Out, Top + StarHigh + Rim, edge - screen + Out + Width, letters * Step + (numbers ? NumberHigh + 2f : 0f) + 2f * Pad);
-
-    // The middle of a letter.
-    internal float LetterX(float edge) => edge + Width * .5f - .5f;
-    internal float LetterY(PanelBox team, int index) => team.Y + Pad + (index + .5f) * Step;
-
-    // The dark plate with the numbers, below the letters.
-    internal PanelBox Numbers(PanelBox team, int letters, float edge) =>
-        new PanelBox(edge + 2.6f, team.Y + Pad + letters * Step + 2f, Width - 5.8f, NumberHigh);
-
-    // What can be pointed at. Nothing beyond the edge of the screen can. A star alone is too low for a finger.
-    internal PanelBox Reach(PanelBox seen, float edge, float screen, bool phone)
-    {
-        PanelBox all = seen.Grow(Rim);
-        return new PanelBox(screen, all.Y, (phone ? edge + Touch : all.Right) - screen, phone ? Math.Max(Touch, all.H) : all.H);
-    }
-}
-
 // The tape across the portrait of a player who is offline. It lies on the hair, so that
 // the face can still be seen, and turns with the head it is a part of.
 internal static class PanelOffline
 {
-    internal const float MiddleX = 73f, MiddleY = 21f, Turn = -8f, Height = 23f, Pad = 9f, Rim = 2.6f, Tear = 3.6f;
+    internal const float MiddleX = 73f, MiddleY = 21f, Turn = -8f, Height = 23f, Pad = 9f, Rim = 2.6f, Tear = 3.6f, DotStep = 5.4f, DotRadius = 2f;
     internal const int FontSize = 18, Teeth = 3;
     // How bright the gray portrait is.
     internal const float Light = .72f;

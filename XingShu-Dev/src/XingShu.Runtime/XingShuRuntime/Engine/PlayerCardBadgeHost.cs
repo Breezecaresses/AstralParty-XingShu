@@ -53,10 +53,10 @@ namespace XingShuRuntime.Engine
 
         private readonly Dictionary<string, PillVisual> _bannerVisuals = new Dictionary<string, PillVisual>(StringComparer.Ordinal);
         private readonly PanelTagLine[] _battleTags = { new PanelTagLine(), new PanelTagLine(), new PanelTagLine(), new PanelTagLine() };
-        private readonly PanelEdgeTab[] _battleTabs =
+        private readonly PanelEdgeSigns[] _battleSigns =
         {
-            new PanelEdgeTab(PartyDetectorRuntime.Say), new PanelEdgeTab(PartyDetectorRuntime.Say),
-            new PanelEdgeTab(PartyDetectorRuntime.Say), new PanelEdgeTab(PartyDetectorRuntime.Say)
+            new PanelEdgeSigns(PartyDetectorRuntime.Say), new PanelEdgeSigns(PartyDetectorRuntime.Say),
+            new PanelEdgeSigns(PartyDetectorRuntime.Say), new PanelEdgeSigns(PartyDetectorRuntime.Say)
         };
         private readonly HashSet<string> _seenBanners = new HashSet<string>(StringComparer.Ordinal);
         private readonly List<string> _removeKeys = new List<string>();
@@ -316,8 +316,8 @@ namespace XingShuRuntime.Engine
                 }
                 any |= line.End(row);
                 PanelMark mark = row.Shown && row.Id > 0L ? PartyDetectorRuntime.Mark(row) : default;
-                if (mark.Empty) _battleTabs[i].Hide();
-                else _battleTabs[i].Show(row, mark);
+                if (mark.Empty) _battleSigns[i].Hide();
+                else _battleSigns[i].Show(row, mark);
                 any |= !mark.Empty;
             }
             // Makes room for them beside the native parts of the cards.
@@ -327,7 +327,7 @@ namespace XingShuRuntime.Engine
         private void ClearBattleTags()
         {
             foreach (PanelTagLine line in _battleTags) line.Clear();
-            foreach (PanelEdgeTab tab in _battleTabs) tab.Clear();
+            foreach (PanelEdgeSigns signs in _battleSigns) signs.Clear();
         }
 
         private void RenderBannerStack(GComponent panelUi, PlayerCardScene scene, BannerProviderEntry[] providers)

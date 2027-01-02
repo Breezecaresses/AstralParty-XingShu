@@ -53,7 +53,7 @@ internal static class CenterPictures
         ["hero-tools/emma"] = Moment(240, 132, 480, EmmaCardPeek, true),
         ["hero-tools/hiro"] = Fight(HiroCourse),
         ["auto-praise"] = Moment(10, 104, 400, AutoPraise, true),
-        ["party-detector"] = Match(-7, 116, 230, PartyDetector),
+        ["party-detector"] = Match(-34, 110, 290, PartyDetector),
         ["battle-profile"] = Moment(240, 110, 480, BattleProfile, true),
         ["battle-stats"] = Match(660, 20, 300, BattleStats),
         ["shop-tracker"] = Moment(0, 62, 330, ShopTracker),
@@ -446,12 +446,10 @@ internal static class CenterPictures
         for (int i = 0; i < 4; i++)
         {
             float y = Row(i) - 12f;
-            int color = i % 2 == 0 ? 0x0E9C96 : 0xC2459B;
-            s.Box(-16f, y, 32f, 16f, 0x1C73E0, 4f, 2f);
-            s.Star(5f, y + 8f, 6f, White);
-            s.Box(-16f, y + 17f, 32f, 34f, color, 4f, 2f);
-            s.Words("组", 5f, y + 32f, 12f, White);
-            s.Words("队", 5f, y + 46f, 12f, White);
+            // The two in the middle are the ones to be seen.
+            bool first = i == 1 || i == 2;
+            s.Head(107, -23f, y - 4f, 28f);
+            Figure(s, Pair, -9.5f, y + 48f, 2f, 0xA5A5A5, 0xC6C6CE, 1.6f, first ? 0x19B8AE : 0xEE5A9E);
         }
     }
 
@@ -802,18 +800,26 @@ internal static class CenterPictures
         new[] { ".##......##.", "####....####", "####....####", ".##########.", "############", "##ffffffff##", "##feffffef##", "##feffffef##", ".#ffffffff#.", "...######...", "..########..", "..########..", "...##..##..." },
     };
 
-    private static void Figure(CenterSketch s, string[] rows, float x, float foot, float cell, int color, int face)
+    // Two mice: these came together. f is the one behind, d their feet.
+    private static readonly string[] Pair =
+    {
+        ".ee...ee......", "effe.effe.....", "effeeeffe.....", ".eefffee...ee.",
+        ".efefe##e.e##e", ".efffe##eee##e", ".edfffee###ee.", "..eeeee#e#e#e.",
+        "......e#####e.", "......ed###de.", ".......eeeee.."
+    };
+
+    private static void Figure(CenterSketch s, string[] rows, float x, float foot, float cell, int color, int face, float line = 3f, int edge = Ink)
     {
         float left = x - 6f * cell, top = foot - rows.Length * cell;
         for (int pass = 0; pass < 2; pass++)
         {
-            float rim = pass == 0 ? 3f : 0f;
+            float rim = pass == 0 ? line : 0f;
             for (int row = 0; row < rows.Length; row++)
                 for (int from = 0, to; from < rows[row].Length; from = to)
                 {
                     char kind = rows[row][from];
                     for (to = from + 1; to < rows[row].Length && rows[row][to] == kind; to++) { }
-                    if (kind != '.') s.Rect(left + from * cell - rim, top + row * cell - rim, (to - from) * cell + 2f * rim, cell + 2f * rim, 0f, pass == 0 || kind == 'e' ? Ink : kind == 'f' ? face : color);
+                    if (kind != '.') s.Rect(left + from * cell - rim, top + row * cell - rim, (to - from) * cell + 2f * rim, cell + 2f * rim, 0f, pass == 0 ? edge : kind == 'e' ? Ink : kind == 'f' ? face : kind == 'd' ? 0x6E6C78 : color);
                 }
         }
     }

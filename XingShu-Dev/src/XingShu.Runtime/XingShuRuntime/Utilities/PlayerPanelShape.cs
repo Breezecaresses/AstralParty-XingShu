@@ -435,32 +435,6 @@ internal static class PanelDraw
         mesh.RoundRect(pill, pill.H * .5f, face);
     }
 
-    // One cell of the tab at the edge of the screen. sure: filled, with the same printed dots as
-    // the chips have. Otherwise only an outline is in its color. edge: from where on it can be seen.
-    internal static void Cell(PanelMesh mesh, PanelBox at, float edge, int face, bool sure)
-    {
-        const float corner = PanelTab.Corner, line = PanelTab.Line;
-        mesh.RoundRect(at, corner, face);
-        if (!sure)
-        {
-            mesh.RoundRect(new PanelBox(at.X, at.Y + line, at.W - line, at.H - 2f * line), corner - line, PanelInk.Plate);
-            return;
-        }
-        int dots = PanelInk.Shade(face, .78f);
-        const float step = PanelTab.DotStep;
-        for (int row = 0; row < 3; row++)
-        {
-            float radius = PanelTab.DotRadius * (1f - row * .22f), y = at.Bottom - 3.2f - row * step * .5f;
-            for (float x = at.Right - 3.2f - (row % 2) * step * .5f; x > edge - radius; x -= step)
-            {
-                // Only the ones that are not cut off by the round corner.
-                float right = x - (at.Right - corner), down = y - (at.Bottom - corner), room = corner - radius;
-                if (right > 0f && down > 0f && right * right + down * down > room * room) continue;
-                mesh.Disc(x, y, radius, dots);
-            }
-        }
-    }
-
     // A large dark plate with a thick ink outline, and a fine light line within it.
     internal static void Sheet(PanelMesh mesh, PanelBox at, float corner, float rim)
     {
@@ -511,10 +485,10 @@ internal static class PanelDraw
             }
         }
         int dots = PanelInk.Shade(face, .74f);
-        const float step = PanelTab.DotStep;
+        const float step = PanelOffline.DotStep;
         for (int line = 0; line < 3; line++)
         {
-            float radius = PanelTab.DotRadius * (.95f - line * .22f), y = bottom - 2.6f - line * step * .5f;
+            float radius = PanelOffline.DotRadius * (.95f - line * .22f), y = bottom - 2.6f - line * step * .5f;
             for (float x = right - 1.5f - (line % 2) * step * .5f; x > -right; x -= step) mesh.Disc(x, y, radius, dots);
         }
     }
