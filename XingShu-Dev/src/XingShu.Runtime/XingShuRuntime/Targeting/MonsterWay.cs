@@ -5,17 +5,18 @@ namespace XingShuRuntime.Targeting;
 
 // Which monster the pointer asks about. It has to rest on one for a moment, so that nothing flashes while it only
 // passes by, and it may leave for a moment: between two figures there is often a gap of a few pixels.
+// now, here and below: of a clock that goes on as usual while the game is made faster.
 internal sealed class WayFocus
 {
     internal const float Begin = .2f, Change = .1f, End = .15f;
 
     private long _next;
-    private float _since;
+    private double _since;
 
     // 0: none.
     internal long Shown { get; private set; }
 
-    internal void Point(long who, float now)
+    internal void Point(long who, double now)
     {
         if (who != _next)
         {
@@ -36,14 +37,14 @@ internal sealed class WayTaps
 {
     internal const float Stay = 6f;
 
-    private float _until;
+    private double _until;
 
     // -1: none.
     internal int Tile { get; private set; } = -1;
     internal int Group { get; private set; }
 
     // groups: how many different ways there are on this tile. 0: nothing to see there.
-    internal void Tap(int tile, int groups, float now)
+    internal void Tap(int tile, int groups, double now)
     {
         if (tile < 0 || groups <= 0 || tile == Tile && Group + 1 >= groups)
         {
@@ -56,7 +57,7 @@ internal sealed class WayTaps
     }
 
     // groups: as above, for the tile that is shown. The monsters may have moved on since.
-    internal void Keep(int groups, float now)
+    internal void Keep(int groups, double now)
     {
         if (Tile >= 0 && (now >= _until || Group >= groups)) Clear();
     }
