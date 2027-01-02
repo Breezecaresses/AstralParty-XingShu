@@ -98,66 +98,6 @@ internal struct PanelSigns
     }
 }
 
-// What they say on a phone. There one tap tells about both, so each has its own part with its picture
-// beside it, in the same order, and a line between the two. In the units of the tip.
-internal struct PanelSignNote
-{
-    internal const float MostWide = 480f;
-    private const float PadX = 12f, PadY = 9f, Away = 12f, Apart = 9f, RuleHigh = 2f, Cells = 3f;
-
-    // Where the pictures go.
-    internal PanelSigns Signs;
-    internal float WordsX, StarY, TeamY, Wide, High;
-    // Only there if both have something to say.
-    internal PanelBox Rule;
-
-    // How wide a text may be.
-    internal static float Room(float pixel) => MostWide - 2f * PadX - Column(Sized(pixel)) - Away;
-
-    private static PanelSigns Sized(float pixel)
-    {
-        if (!(pixel > 0f)) pixel = 1f;
-        PanelSigns at = PanelSigns.Lines(pixel);
-        at.Cell = Math.Max(1, (int)Math.Round(Cells / pixel)) * pixel;
-        return at;
-    }
-
-    private static float Column(in PanelSigns at) => PanelSigns.Side * at.Cell + 2f * at.Around;
-
-    // The size of each text. One that is not there has no height.
-    internal static PanelSignNote Lay(float starWide, float starHigh, float teamWide, float teamHigh, float pixel)
-    {
-        if (!(pixel > 0f)) pixel = 1f;
-        PanelSigns at = Sized(pixel);
-        float column = Column(at), y = PadY, left = PanelGrid.Snap(PadX, pixel);
-        var note = new PanelSignNote { WordsX = PanelGrid.Snap(PadX + column + Away, pixel) };
-        note.Wide = note.WordsX + Math.Max(starHigh > 0f ? starWide : 0f, teamHigh > 0f ? teamWide : 0f) + PadX;
-        if (starHigh > 0f)
-        {
-            float side = PanelSigns.Side * at.Cell, high = Math.Max(column, starHigh);
-            at.Figure = new PanelBox(left + at.Around, PanelGrid.Snap(y + (high - side) * .5f, pixel), side, side);
-            note.StarY = y + (high - starHigh) * .5f;
-            y += high;
-        }
-        if (starHigh > 0f && teamHigh > 0f)
-        {
-            y = PanelGrid.Snap(y + Apart, pixel);
-            note.Rule = new PanelBox(left, y, note.Wide - PadX - left, PanelGrid.Thick(RuleHigh, pixel));
-            y = note.Rule.Bottom + Apart;
-        }
-        if (teamHigh > 0f)
-        {
-            float wide = PanelSigns.TeamWide * at.Cell, tall = PanelSigns.TeamHigh * at.Cell, high = Math.Max(tall + 2f * at.Around, teamHigh);
-            at.Team = new PanelBox(PanelGrid.Snap(left + (column - wide) * .5f, pixel), PanelGrid.Snap(y + (high - tall) * .5f, pixel), wide, tall);
-            note.TeamY = y + (high - teamHigh) * .5f;
-            y += high;
-        }
-        note.High = y + PadY;
-        note.Signs = at;
-        return note;
-    }
-}
-
 // Draws them like stickers: cells, a line in white or in the color of the team, and a dark one around it.
 internal static class PanelSignDraw
 {
@@ -232,12 +172,28 @@ internal static class PanelSignDraw
         }
     }
 
-    // The pictures of a note, and the line between its two parts.
-    internal static void Note(PanelMesh mesh, in PanelSignNote note, in PanelMark mark, int[] figure)
+    // One of them in the middle of a box, for the screens before a match. cell: how large one should be.
+    internal static void Stamp(PanelMesh mesh, StatsMark sign, PanelBox box, float cell)
     {
-        if (note.Rule.W > 0f) mesh.RoundRect(note.Rule, 0f, PanelInk.Mark);
-        Draw(mesh, note.Signs, mark, figure);
+        var kind = (StatsSign)sign.More;
+        PanelSigns at = PanelSigns.Lines(mesh.Pixel);
+        at.Cell = Math.Max(1, (int)Math.Round(cell / mesh.Pixel)) * mesh.Pixel;
+        var mark = new PanelMark { Color = sign.Color, Sure = kind == StatsSign.Team };
+        if (kind == StatsSign.Live || kind == StatsSign.Used)
+        {
+            mark.Star = kind == StatsSign.Live ? PanelStar.Live : PanelStar.Used;
+            at.Figure = Middle(box, PanelSigns.Side * at.Cell, PanelSigns.Side * at.Cell, mesh.Pixel);
+        }
+        else
+        {
+            mark.Team = kind == StatsSign.Alone ? PanelTeam.Alone : PanelTeam.Together;
+            at.Team = Middle(box, PanelSigns.TeamWide * at.Cell, (kind == StatsSign.Alone ? Alone : Pair).Length * at.Cell, mesh.Pixel);
+        }
+        Draw(mesh, at, mark, sign.B > 0f ? HeroPickDraw.Mascot?.Invoke() : null);
     }
+
+    private static PanelBox Middle(PanelBox box, float wide, float high, float pixel) =>
+        new PanelBox(PanelGrid.Snap(box.MiddleX - wide * .5f, pixel), PanelGrid.Snap(box.MiddleY - high * .5f, pixel), wide, high);
 
     private static void Piece(PanelMesh mesh, in PanelSigns at, PanelBox box, int[] ink, int edge, int step)
     {

@@ -1157,23 +1157,28 @@ namespace XingShuRuntime.Utilities
         }
 
         // The same in words, for whoever points at the figure (star) or at the team. Null if there is nothing to say.
-        internal static string Say(PanelRow row, bool star)
+        internal static PersonRow Say(PanelRow row, bool star)
         {
             PartyDetectorRuntime self = _instance;
             PartyDetectorMath.RoomSnapshot snap = self?._snapshot;
             PanelMark mark = Mark(row);
             if (mark.Empty || snap == null || !snap.PlayersByUid.TryGetValue(row.Id, out PartyDetectorMath.PlayerResult pr) || pr == null) return null;
-            if (star)
-                return mark.Star == PanelStar.Live ? PanelTip.Compose("正在用星枢", PanelInk.Text, PartyDetectorMath.Platform(pr), null)
-                    : mark.Star == PanelStar.Used ? PanelTip.Compose("用过星枢", PanelInk.Text, PartyDetectorMath.NotHeard, null) : null;
+            if (star) return mark.Star == PanelStar.None ? null : PersonRow.Star(mark.Star == PanelStar.Live, PartyDetectorMath.Platform(pr));
             if (mark.Team == PanelTeam.None) return null;
-            if (mark.Team == PanelTeam.Alone) return PanelTip.Compose("没有发现他和别人组队", PanelInk.Text, null, null);
-            bool guild = pr.Evidence == PartyDetectorMath.PartyEvidence.SameGuild;
-            string title = guild ? "和 " + Partners(pr) + " 在同一个星社"
-                : Everybody(pr) ? (mark.Sure ? "四个人是一队" : "四个人可能是一队")
-                : (mark.Sure ? "和 " : "可能和 ") + Partners(pr) + " 组队";
-            return PanelTip.Compose(title, PanelInk.Text, guild ? "不一定组队" : PartyDetectorMath.Why(pr), null);
+            if (mark.Team == PanelTeam.Alone) return PersonRow.Alone();
+            PersonRow team = Team(pr);
+            if (Everybody(pr)) return team.Everybody();
+            // By name, in the colors they have in the column.
+            for (int i = 0; i < PlayerPanelRows.All.Length; i++)
+            {
+                PanelRow other = PlayerPanelRows.All[i];
+                if (other.Shown && pr.PartnerUids.Contains(other.Id)) team.Name(ColorNamePolicy.StripRichTags(other.Player.player.GetNick()), StatsInk.Seat[i]);
+            }
+            return team.Runs.Count > 0 ? team : team.Name("别人");
         }
+
+        private static PersonRow Team(PartyDetectorMath.PlayerResult pr) => PersonRow.Team(pr.Evidence == PartyDetectorMath.PartyEvidence.Queued,
+            pr.Evidence == PartyDetectorMath.PartyEvidence.SameGuild, PickInk.GroupLine[GroupColorIndex(pr.GroupId)]);
 
         // All four of them: there is nobody to tell apart.
         private static bool Everybody(PartyDetectorMath.PlayerResult pr)
@@ -1184,39 +1189,34 @@ namespace XingShuRuntime.Utilities
             return with >= 3;
         }
 
-        // By name, in the colors they have in the column.
-        private static string Partners(PartyDetectorMath.PlayerResult pr)
-        {
-            var names = new StringBuilder();
-            for (int i = 0; i < PlayerPanelRows.All.Length; i++)
-            {
-                PanelRow row = PlayerPanelRows.All[i];
-                if (!row.Shown || !pr.PartnerUids.Contains(row.Id)) continue;
-                if (names.Length > 0) names.Append("、");
-                names.Append(PanelTip.Ink(PanelTip.Plain(ColorNamePolicy.StripRichTags(row.Player.player.GetNick())), StatsInk.Seat[i]));
-            }
-            return names.Length > 0 ? names.ToString() : "别人";
-        }
-
         // What HeroPickView shows about a player. seatOf: from 1 on, 0 for somebody who is not there.
         internal static void Tell(PickPlayer player, long playerId, Func<long, int> seatOf)
         {
             PartyDetectorRuntime self = _instance;
             if (self == null || !self._enabled || !self._showInRoom || self._snapshot == null) return;
             if (!self._snapshot.PlayersByUid.TryGetValue(playerId, out PartyDetectorMath.PlayerResult pr) || pr == null) return;
-            bool isGrouped = !string.IsNullOrEmpty(pr.GroupId);
-            if (isGrouped || self._showSoloTag)
+            if (!string.IsNullOrEmpty(pr.GroupId))
             {
-                player.Party = isGrouped ? pr.Badge : PartyDetectorMath.SoloBadge;
-                player.PartySay = PartyDetectorMath.Describe(self._snapshot, pr);
-                player.Sure = isGrouped && pr.Evidence == PartyDetectorMath.PartyEvidence.Queued;
-                player.Group = isGrouped ? GroupColorIndex(pr.GroupId) : -1;
+                // By name and in the order of their seats. Whoever has left is not among them, even if the group does not know yet.
                 for (int i = 0; i < pr.PartnerUids.Count; i++)
                 {
                     int seat = seatOf(pr.PartnerUids[i]);
                     if (seat > 0) player.With.Add(seat);
                 }
                 player.With.Sort();
+                if (player.With.Count > 0)
+                {
+                    player.Party = Team(pr);
+                    if (player.With.Count >= 3) player.Party.Everybody();
+                    else AddNames(player.Party, self._snapshot, pr, player.With, seatOf);
+                    player.Sure = pr.Evidence == PartyDetectorMath.PartyEvidence.Queued;
+                    player.Group = GroupColorIndex(pr.GroupId);
+                }
+            }
+            else if (self._showSoloTag)
+            {
+                player.Party = PersonRow.Alone();
+                player.Group = -1;
             }
             if (!self._showToolTag || pr.ToolKind == PartyDetectorMath.ClientToolKind.Unknown) return;
             bool other = pr.ToolKind == PartyDetectorMath.ClientToolKind.OtherMod;
@@ -1224,8 +1224,19 @@ namespace XingShuRuntime.Utilities
             player.ToolName = string.IsNullOrEmpty(pr.ToolName) ? pr.ToolBadge : pr.ToolName;
             // There is no name for it. Here it stands on its own, without the others beside it.
             player.ToolShort = pr.ToolBattleBadge == "他端" ? "插件" : pr.ToolBattleBadge;
-            player.ToolSay = other ? string.Join("；", pr.ToolReasons.ToArray())
-                : pr.ToolPlatform == "ANDROID_PE" ? "手机端" : pr.ToolPlatform == "PC" ? "电脑端" : null;
+            player.Platform = PartyDetectorMath.Platform(pr);
+        }
+
+        private static void AddNames(PersonRow team, PartyDetectorMath.RoomSnapshot snap, PartyDetectorMath.PlayerResult pr, List<int> seats, Func<long, int> seatOf)
+        {
+            foreach (int seat in seats)
+                foreach (long id in pr.PartnerUids)
+                {
+                    if (seatOf(id) != seat) continue;
+                    string nick = snap.PlayersByUid.TryGetValue(id, out PartyDetectorMath.PlayerResult with) ? ColorNamePolicy.StripRichTags(with.Nick) : null;
+                    team.Name(string.IsNullOrEmpty(nick) ? "UID " + id : nick);
+                    break;
+                }
         }
 
         private RoomBannerSpec ProvideRoomBanner(PlayerCardScene scene)

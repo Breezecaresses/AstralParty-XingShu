@@ -10,8 +10,8 @@ namespace XingShuRuntime.Utilities;
 // places:
 //
 //   192   credit: score, level and how often somebody gives up. Red for somebody to look out for
-//         a star in its corner: plays with XingShu; or a chip below it: plays with something else
-//   355   ribbon: who came together, in letters from top to bottom
+//   below the figure of XingShu: plays with it; or a chip: plays with something else
+//   below two mice: who came together. As in a match, pointing at them tells with whom
 //     8   what other plugins have to say, beside the button in the corner of the column
 //
 // Units are those of the screen, which is 1080 high. Independent of Unity, so tests can check
@@ -60,16 +60,16 @@ internal sealed class PickPlayer
     // Which of the three dots is lit while it is being asked for.
     internal int Beat;
 
-    // Party: what it is called, null for none. Sure: the game itself says so. Group: which color,
-    // below 0 for somebody on their own. With: the seats of the others, from 1 on.
-    internal string Party, PartySay;
+    // Party: who they came with, null for nothing to say. Sure: the game itself says so.
+    // Group: which color, below 0 for somebody on their own. With: the seats of the others, from 1 on.
+    internal PersonRow Party;
     internal bool Sure;
     internal int Group;
     internal readonly List<int> With = new List<int>();
 
     internal PickTool Tool;
-    // Short: fits on the chip.
-    internal string ToolName, ToolShort, ToolSay;
+    // Short: fits on the chip. Platform: where XingShu runs, if that is known.
+    internal string ToolName, ToolShort, Platform;
 
     internal readonly List<PickTag> Tags = new List<PickTag>();
 
@@ -82,15 +82,13 @@ internal sealed class PickPlayer
         : Blacklisted ? PickReason.Blacklisted : Barred ? PickReason.Barred
         : TooLow ? PickReason.LowScore : TooMany ? PickReason.Quits : PickReason.None;
 
-    // Two groups of one kind end in a letter. The seats beside it tell them apart as well.
-    internal string PartyName => string.IsNullOrEmpty(Party) || With.Count == 0 ? Party : Party.TrimEnd('A', 'B');
-
     internal void Clear()
     {
         There = Me = Rated = Asking = Failed = Observed = Blacklisted = Barred = Sure = false;
         Score = Matches = LeastScore = MostQuits = Beat = Group = 0;
         QuitRate = 0.0;
-        Level = Note = Party = PartySay = ToolName = ToolShort = ToolSay = null;
+        Level = Note = ToolName = ToolShort = Platform = null;
+        Party = null;
         Parts = null;
         Tool = PickTool.None;
         With.Clear();
@@ -160,7 +158,7 @@ internal sealed class PickPiece
 // The pieces of one column.
 internal sealed class PickColumn
 {
-    internal const int Credit = 0, Star = 1, Chip = 2, Ribbon = 3, FirstTag = 4, SecondTag = 5, Slots = 6;
+    internal const int Credit = 0, Star = 1, Chip = 2, Team = 3, FirstTag = 4, SecondTag = 5, Slots = 6;
     internal const float Width = 399f, Height = 708f, Top = 192f, Tall = 146f, Party = Top + 163f;
     internal const float TagX = 74f, TagTop = 8f, TagStep = 36f, TagWidth = 126f;
 
@@ -190,7 +188,7 @@ internal sealed class PickColumn
             if (player.Reason != PickReason.None) HeroPickDraw.Alarm(Pieces[Credit], player, room);
             else HeroPickDraw.Credit(Pieces[Credit], player, room);
             // Also while nothing is known, so that nothing jumps when the answer comes.
-            next = Top + size.Tall + 17f;
+            next = Top + size.Tall + 8f;
         }
         if (player.Tool == PickTool.Other)
         {
@@ -201,15 +199,10 @@ internal sealed class PickColumn
         }
         else if (player.Tool != PickTool.None)
         {
-            bool live = player.Tool == PickTool.Live;
-            if (player.Rated) HeroPickDraw.Star(Pieces[Star], room.Phone ? Pieces[Credit].Box.X + Pieces[Credit].Box.W * .5f - PickSize.StarOut : 60f - size.Wide, Top + size.Tall + (room.Phone ? 2f : -1f), size.Star, live);
-            else
-            {
-                HeroPickDraw.Star(Pieces[Star], 31f, Top + 10f, size.StarAlone, live, size.Finger);
-                next = Top + 25f + size.StarAlone;
-            }
+            HeroPickDraw.Star(Pieces[Star], size.SignX, next + size.Figure * .5f, player.Tool == PickTool.Live, room.Phone);
+            next += size.Figure + PickSize.Between;
         }
-        if (!string.IsNullOrEmpty(player.Party)) HeroPickDraw.Ribbon(Pieces[Ribbon], 53f - size.Ribbon, next, player, room.Phone);
+        if (player.Party != null) HeroPickDraw.Mice(Pieces[Team], size.SignX, next, player.Group, player.Sure, room.Phone);
         Tabs = Around(room.Aside);
         // The details have the whole column.
         if (room.Details) return;
@@ -440,87 +433,69 @@ internal sealed class PickSay
     // The others are as wide as they need to be, but no wider than up to the tabs of the next player.
     internal bool Wide;
 
-    internal string Key => Title + "\n" + Body + "\n" + Small + "\n" + Ink;
+    // Instead of words, for what we know ourselves.
+    internal PersonSay Person;
+
+    internal string Key => Person != null ? Person.Key : Title + "\n" + Body + "\n" + Small + "\n" + Ink;
 }
 
 // What a tap on a phone opens: everything about a player at once, so that nobody has to hit the
-// small signs one by one.
+// small signs one by one. Or what plugins have said about the room, a line for each.
 internal sealed class PickNote
 {
-    internal readonly List<PickSay> Parts = new List<PickSay>();
-    // Which place it is about, and what the button below does. Null for none.
-    internal string Place, Button;
-    // The part with a line for each of several things.
+    internal PersonSay Person;
     internal PickSay Lines;
     private int _cut;
 
-    // Says less, for a screen on which it does not fit: a number instead of the last lines, then nothing
-    // about how something was guessed. False if there is nothing left that one can do without.
+    internal bool Empty => Person != null ? Person.Empty : string.IsNullOrEmpty(Lines?.Title);
+
+    // For a screen on which it does not fit: a number instead of the last lines. False if only one is left.
     internal bool Shorten()
     {
         string[] lines = Lines?.Body?.Split('\n');
         int whole = lines == null ? 0 : _cut > 0 ? lines.Length - 1 : lines.Length;
-        if (whole > 1)
-        {
-            _cut++;
-            Lines.Body = string.Join("\n", lines, 0, whole - 1) + "\n还有 " + _cut.ToString(CultureInfo.InvariantCulture) + " 条";
-            return true;
-        }
-        for (int i = Parts.Count - 1; i >= 0; i--)
-        {
-            if (string.IsNullOrEmpty(Parts[i].Small)) continue;
-            Parts[i].Small = null;
-            return true;
-        }
-        return false;
+        if (whole <= 1) return false;
+        _cut++;
+        Lines.Body = string.Join("\n", lines, 0, whole - 1) + "\n还有 " + _cut.ToString(CultureInfo.InvariantCulture) + " 条";
+        return true;
     }
 
-    internal string Key
-    {
-        get
-        {
-            string all = Place + "\n" + Button;
-            foreach (PickSay part in Parts) all += "\n\n" + part.Key;
-            return all;
-        }
-    }
-
-    internal void Add(PickSay say)
-    {
-        if (say != null && !string.IsNullOrEmpty(say.Title)) Parts.Add(say);
-    }
+    internal string Key => Person != null ? Person.Key : Lines?.Key;
 }
 
 internal static class PickWords
 {
-    // party: who they came with, null for nothing to say. more: what else the page behind the button can do.
-    internal static PickNote Note(PickPlayer player, string place, PickSay party, string more = "")
+    // All about somebody, and what can be done. removes: the player is the host.
+    internal static PersonSay Person(PickPlayer player, bool removes)
     {
-        var note = new PickNote { Place = place };
-        if (player.Rated)
+        PersonSay say = Credit(player);
+        if (say.Rated && !player.Me)
         {
-            PickSay credit = Credit(player);
-            // What it says there is on the button.
-            if (!player.Me && !player.Asking) credit.Small = null;
-            note.Add(credit);
-            if (!player.Me) note.Button = more + (player.Blacklisted ? "解除拉黑、反馈" : "点赞、拉黑、反馈");
+            if (!player.Blacklisted) say.Deeds.Add(PersonDeed.Like);
+            say.Deeds.Add(player.Blacklisted ? PersonDeed.Free : PersonDeed.Block);
+            say.Deeds.Add(PersonDeed.Report);
+            if (removes) say.Deeds.Add(PersonDeed.Remove);
         }
-        note.Add(party);
-        if (player.Tool != PickTool.None) note.Add(Tool(player));
-        note.Add(note.Lines = Others(player.Tags));
-        return note;
+        if (player.Tool != PickTool.None) say.Rows.Add(Tool(player));
+        if (player.Party != null) say.Rows.Add(player.Party);
+        say.Tags.AddRange(player.Tags);
+        return say;
     }
 
-    // What other plugins show about somebody, a line for each.
-    private static PickSay Others(List<PickTag> tags)
+    private static PersonSay Only(PersonRow row)
     {
-        if (tags.Count == 0) return null;
-        var lines = new List<string>();
-        foreach (PickTag tag in tags) lines.Add(OneLine(tag.Words) + (string.IsNullOrEmpty(tag.Say) ? "" : "：" + OneLine(tag.Say)));
-        return new PickSay { Title = "其他插件的信息", Ink = PanelInk.Text, Body = string.Join("\n", lines.ToArray()) };
+        var say = new PersonSay();
+        if (row != null) say.Rows.Add(row);
+        return say;
     }
 
-    private static string OneLine(string words) => HeroPickDraw.Plain(words).Replace("\r", "").Replace('\n', ' ').Trim();
+    // What is said about one piece while the pointer rests on it.
+    internal static PickSay About(PickPlayer player, int slot)
+    {
+        PersonSay say = slot == PickColumn.Credit ? Credit(player) : slot == PickColumn.Team ? Only(player.Party)
+            : slot == PickColumn.Star || slot == PickColumn.Chip ? Only(Tool(player)) : null;
+        return say == null ? Tag(player, slot) : new PickSay { Person = say };
+    }
 
     private static PickSay One(PickTag tag) => new PickSay
     {
@@ -555,17 +530,6 @@ internal static class PickWords
 
     internal static string Signed(int number) => number > 0 ? "+" + Number(number) : number < 0 ? "−" + Number(-number) : "0";
 
-    // What has cost somebody points, null for nothing.
-    private static string Costs(PickParts parts)
-    {
-        if (parts == null) return null;
-        var costs = new List<string>();
-        if (parts.Quits < 0) costs.Add("拔线 " + Signed(parts.Quits));
-        if (parts.Risk < 0) costs.Add("社区风险 " + Signed(parts.Risk));
-        if (parts.Staff < 0) costs.Add("管理员 " + Signed(parts.Staff));
-        return costs.Count == 0 ? null : "扣分：" + string.Join("，", costs.ToArray());
-    }
-
     // Everything that speaks against a player, a line for each.
     internal static List<string> Against(PickPlayer player)
     {
@@ -578,45 +542,35 @@ internal static class PickWords
         return lines;
     }
 
-    internal static PickSay Credit(PickPlayer player)
+    // The score, and below it in a few words each what is behind it.
+    internal static PersonSay Credit(PickPlayer player)
     {
-        if (player.Asking)
-            return new PickSay { Title = "星枢信誉", Ink = PanelInk.Text, Body = player.Failed ? "上次没有查到，正在重试" : "正在查询" };
-        List<string> lines = Against(player);
-        bool many = player.TooMany && !player.Me;
-        if (player.Observed) lines.Add("记录的对局还少，先放在观察期");
-        lines.Add("记录了 " + Number(player.Matches) + " 局" + (many ? "" : "，拔线率 " + Percent(player.QuitRate)));
-        string costs = Costs(player.Parts);
-        if (costs != null) lines.Add(costs);
-        return new PickSay
+        var say = new PersonSay
         {
-            Title = "信誉 " + Number(player.Score) + " 分" + (string.IsNullOrEmpty(player.Level) ? "" : "，" + player.Level),
-            Ink = player.Reason != PickReason.None ? PickInk.AlarmSoft : PickInk.Soft(player.Score),
-            Body = string.Join("\n", lines.ToArray()),
-            Small = player.Me ? "这是你自己的信誉" : player.Blacklisted ? "点开可以解除拉黑或反馈" : "点开可以点赞、拉黑或反馈"
+            Rated = player.Rated, Asking = player.Asking, Failed = player.Failed, Alarm = player.Reason != PickReason.None, TooMany = player.TooMany && !player.Me,
+            Score = player.Score, Matches = player.Matches, Level = player.Level, Rate = Percent(player.QuitRate)
         };
+        if (!player.Rated || player.Asking) return say;
+        if (!player.Me)
+        {
+            if (player.Blacklisted) say.Marks.Add("拉黑过" + (string.IsNullOrEmpty(player.Note) ? "" : "：" + HeroPickDraw.OneLine(player.Note)));
+            if (player.Barred) say.Marks.Add("被限制进车队");
+            if (player.Parts != null)
+            {
+                if (player.Parts.Quits < 0) say.Marks.Add("拔线 " + Number(player.Parts.Quits));
+                if (player.Parts.Risk < 0) say.Marks.Add("社区风险 " + Number(player.Parts.Risk));
+                if (player.Parts.Staff < 0) say.Marks.Add("管理员 " + Number(player.Parts.Staff));
+            }
+            // Only if nothing else says why it is red. The score and the rate are right above.
+            if (say.Marks.Count == 0 && player.TooLow) say.Marks.Add("低于 " + Number(player.LeastScore) + " 分");
+            if (say.Marks.Count == 0 && player.TooMany) say.Marks.Add("拔线超过 " + Number(player.MostQuits) + "%");
+        }
+        // A good score says so in place of its word already.
+        if (player.Observed) say.Marks.Add(player.Level == "观察期" ? "局数少" : "局数少，观察期");
+        return say;
     }
 
-    // The reason comes on a line of its own.
-    internal static PickSay Party(PickPlayer player)
-    {
-        string say = player.PartySay ?? "";
-        int cut = say.IndexOf('\n');
-        return new PickSay
-        {
-            Title = player.PartyName, Ink = PanelInk.Text,
-            Body = cut < 0 ? say : say.Substring(0, cut), Small = cut < 0 ? null : say.Substring(cut + 1)
-        };
-    }
-
-    internal static PickSay Tool(PickPlayer player) => new PickSay
-    {
-        Title = player.Tool == PickTool.Live ? "正在用星枢" : player.Tool == PickTool.Used ? "用过星枢" : player.ToolName,
-        Ink = PanelInk.Text,
-        Body = player.Tool == PickTool.Used ? "还没收到他的信号" : player.ToolSay,
-        Small = player.Tool == PickTool.Other ? "这是推测，可能不准"
-            : player.Tool == PickTool.Used ? "版本旧、没开组队查询也会这样，不等于他没在用" : null
-    };
+    internal static PersonRow Tool(PickPlayer player) => player.Tool == PickTool.Other ? PersonRow.Tool(player.ToolName) : PersonRow.Star(player.Tool == PickTool.Live, player.Platform);
 
     internal static PickSay Tag(PickPlayer player, int slot)
     {
@@ -647,11 +601,9 @@ internal static class PickWords
 
     internal static PickNote MailNote(List<string> words)
     {
-        var note = new PickNote();
         PickSay say = Mail(words);
         say.Small = null;
-        note.Add(note.Lines = say);
-        return note;
+        return new PickNote { Lines = say };
     }
 
     // Whether there is something new in what a plugin says. Numbers that go on counting are not.

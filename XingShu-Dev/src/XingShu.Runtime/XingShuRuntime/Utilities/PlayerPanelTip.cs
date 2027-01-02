@@ -59,9 +59,10 @@ internal static class PanelTip
 
     // say: what there is to say, asked again while it is open. Nothing keeps it closed.
     // side: beside it instead of below, where the next button is.
-    internal static void Attach(GObject part, Func<string> say, Side side = Side.Below)
+    // fill: as for Rest.
+    internal static void Attach(GObject part, Func<string> say, Side side = Side.Below, Func<GComponent, Vector2> fill = null)
     {
-        part.onRollOver.Add((EventCallback0)(() => Over(part, say, side)));
+        part.onRollOver.Add((EventCallback0)(() => Over(part, say, side, fill)));
         part.onRollOut.Add((EventCallback0)(() => Out(part)));
     }
 
@@ -129,10 +130,11 @@ internal static class PanelTip
 
     private static string Small(string text, int color) => "[size=" + SmallSize + "]" + Ink(text, color) + "[/size]";
 
-    private static void Over(GObject part, Func<string> say, Side side)
+    private static void Over(GObject part, Func<string> say, Side side, Func<GComponent, Vector2> fill)
     {
         Begin(say);
         _part = part;
+        _fill = fill;
         _side = side;
     }
 

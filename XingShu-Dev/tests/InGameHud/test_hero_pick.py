@@ -41,7 +41,7 @@ class HeroPickContracts(unittest.TestCase):
             self.assertEqual(number(DRAW, ours), number(chrome, theirs), ours)
         self.assertEqual([number(DRAW, "Other")], colors(PARTY.split("OtherModBattle =", 1)[1].split(";", 1)[0]))
         # A match takes the colors of a team and of XingShu itself from here.
-        mark = PARTY.split("PanelMark Mark(PanelRow", 1)[1].split("internal static string Say(", 1)[0]
+        mark = PARTY.split("PanelMark Mark(PanelRow", 1)[1].split("internal static PersonRow Say(", 1)[0]
         self.assertIn("PickInk.GroupLine[GroupColorIndex(", mark)
         self.assertNotIn("new Color(", mark)
         self.assertIn("PickInk.Live", read("Utilities/PlayerPanelSigns.cs"))

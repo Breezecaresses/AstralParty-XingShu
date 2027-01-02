@@ -31,7 +31,7 @@ class RoomSeatContracts(unittest.TestCase):
 
     def test_the_chip_can_be_pointed_at(self):
         # It lies below the card. In the layer below the list of the game it would never hear of the pointer.
-        self.assertIn("IsSideTab(int slot) => slot == PickColumn.Credit || slot == PickColumn.Star;", VIEW)
+        self.assertIn("IsSideTab(int slot) => slot == PickColumn.Credit || slot == PickColumn.Star || slot == PickColumn.Team;", VIEW)
         self.assertIn("IsSideTab(slot) ? _tabsIn : _tagsIn", VIEW)
 
     def test_it_runs_and_ends_with_the_host(self):

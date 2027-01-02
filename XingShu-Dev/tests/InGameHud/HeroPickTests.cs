@@ -15,6 +15,7 @@ internal static class HeroPickTests
         {
             // About as wide as the two fonts are. Tests that need the real width say so.
             HeroPickDraw.Measure = (words, digits, size) => words.Sum(c => c < 128 ? digits ? .62f : .56f : 1f) * size;
+            StatsDraw.Sign = PanelSignDraw.Stamp;
             Reasons();
             AlwaysThere();
             Free();
@@ -28,6 +29,8 @@ internal static class HeroPickTests
         WhoIsRemoved();
             Sizes();
             Notes();
+        Cards();
+            Signs();
             Console.WriteLine("Hero pick: " + _done + " checks passed");
             return 0;
         }
@@ -78,7 +81,7 @@ internal static class HeroPickTests
             player.ToolShort = "工具";
             if (with >= 0)
             {
-                player.Party = with == 0 ? "单排" : with == 1 ? "可能组队A" : "同星社";
+                player.Party = with == 0 ? PersonRow.Alone() : with == 1 ? PersonRow.Team(false, false, 1).Name("早睡") : PersonRow.Team(false, true, 1).Name("早睡").Name("晚起");
                 player.Group = with == 0 ? -1 : 1;
                 player.Sure = with == 3;
                 for (int i = 0; i < with; i++) player.With.Add(i + 2);
@@ -181,8 +184,8 @@ internal static class HeroPickTests
                     Check(!box.Grow(-3f).Meets(part.Value), "slot " + slot + " (" + box.X + "," + box.Y + " " + box.W + "x" + box.H + ") lies on: " + part.Key);
                 for (int other = slot + 1; other < PickColumn.Slots; other++)
                 {
-                    // The star and the chip are fastened to the tab.
-                    bool fastened = slot == PickColumn.Credit && (other == PickColumn.Star || other == PickColumn.Chip) || slot == PickColumn.Star && other == PickColumn.Ribbon;
+                    // The figure and the chip are fastened to the tab.
+                    bool fastened = slot == PickColumn.Credit && (other == PickColumn.Star || other == PickColumn.Chip);
                     if (fastened || plan.Pieces[other].Part.Empty) continue;
                     Check(!box.Grow(-1f).Meets(At(plan, other, room)), "slots " + slot + " and " + other + " lie on each other");
                 }
@@ -199,13 +202,12 @@ internal static class HeroPickTests
         }
     }
 
-    // Its star lies on the corner of the tab, and one can still read how often somebody gives up.
+    // The figure is clear of the tab, and one can still read how often somebody gives up.
     private static bool Clear(PickPiece tab, PickPiece star)
     {
         StatsText rate = tab.Part.Texts.Last(text => text.Words.EndsWith("%"));
-        float half = HeroPickDraw.Measure(rate.Words, true, rate.Size) * .5f, x = tab.Box.X + rate.X, y = tab.Box.Y + rate.Middle, high = rate.Size * .37f;
-        float dx = Math.Max(0f, x - half - (star.Box.X + star.Box.W * .5f)), dy = Math.Max(0f, star.Box.Y + star.Box.H * .5f - y - high);
-        return dx * dx + dy * dy >= star.Box.W * star.Box.W * .25f - 6f;
+        float half = HeroPickDraw.Measure(rate.Words, true, rate.Size) * .5f, high = rate.Size * .37f;
+        return !star.Box.Grow(-.5f).Meets(new PanelBox(tab.Box.X + rate.X - half, tab.Box.Y + rate.Middle - high, 2f * half, 2f * high));
     }
 
     // The plate with the map may have been left anywhere.
@@ -222,7 +224,7 @@ internal static class HeroPickTests
         PickPlayer full = Player(41, 62.0, 40, "较差");
         full.Tool = PickTool.Other;
         full.ToolShort = "APX";
-        full.Party = "可能组队";
+        full.Party = PersonRow.Team(false, false, 1).Name("早睡");
         full.With.Add(1);
         foreach (PickRoom room in Rooms())
         foreach (float width in new[] { 1920f, 2090f, 2560f })
@@ -388,62 +390,235 @@ internal static class HeroPickTests
         PickSize desk = PickSize.Of(false), hand = PickSize.Of(true);
         Check(desk != hand && desk.Finger == 0f && desk.Wide == 62f && desk.Tall == 146f && desk.Score == 38f && desk.RedTall == 152f, "for a mouse");
         foreach (FieldInfo field in typeof(PickSize).GetFields(BindingFlags.Instance | BindingFlags.NonPublic))
-            Check((float)field.GetValue(hand) >= (float)field.GetValue(desk), "nothing is smaller for a finger: " + field.Name);
+            if (field.Name != "SignX") Check((float)field.GetValue(hand) >= (float)field.GetValue(desk), "nothing is smaller for a finger: " + field.Name);
         var plan = new PickColumn();
         foreach (PickPlayer player in Everybody())
         foreach (PickRoom room in Rooms())
         {
             if (!room.Phone) continue;
             plan.Lay(player, room);
-            if (!plan.Pieces[PickColumn.Star].Part.Empty && player.Rated && !player.Asking) Check(Clear(plan.Pieces[PickColumn.Credit], plan.Pieces[PickColumn.Star]), "the star is clear of the rate: " + player.Level + " " + player.QuitRate);
+            if (!plan.Pieces[PickColumn.Star].Part.Empty && player.Rated && !player.Asking) Check(Clear(plan.Pieces[PickColumn.Credit], plan.Pieces[PickColumn.Star]), "the figure is clear of the rate: " + player.Level + " " + player.QuitRate);
             for (int slot = 0; slot < PickColumn.Slots; slot++)
             {
                 PickPiece piece = plan.Pieces[slot];
-                // The star on a tab only belongs to it: a tap on either opens the same.
-                if (piece.Part.Empty || slot == PickColumn.Star && player.Rated) continue;
+                if (piece.Part.Empty) continue;
                 Check(piece.Reach.W >= 50f && piece.Reach.H >= 44f, "a finger can hit slot " + slot + ": " + piece.Reach.W + "x" + piece.Reach.H);
                 foreach (StatsText text in piece.Part.Texts) Check(text.Digits || text.Size >= 21.9f, "and it can be read: " + text.Words + " " + text.Size);
             }
         }
     }
 
+    // The same figures as at the left edge of a match.
+    private static void Signs()
+    {
+        StatsMark Of(PickPiece piece) => piece.Part.Under.Single(mark => mark.Shape == StatsShape.Sign);
+        var plan = new PickColumn();
+        PickPlayer player = Player();
+        player.Tool = PickTool.Live;
+        player.Party = PersonRow.Team(false, false, 1).Name("早睡");
+        player.Group = 1;
+        player.With.Add(3);
+        int[] figure = Enumerable.Repeat(0x123456, PanelSigns.Side * PanelSigns.Side).ToArray();
+        int Has(PickPiece piece, int color)
+        {
+            var mesh = new PanelMesh();
+            StatsDraw.Paint(mesh, piece.Part.Under, 1f, 1f);
+            return mesh.Vertices.Count(vertex => vertex.Color == color);
+        }
+        plan.Lay(player, default);
+        StatsMark before = Of(plan.Pieces[PickColumn.Star]);
+        Check(before.More == (int)StatsSign.Live && Has(plan.Pieces[PickColumn.Star], PickInk.Live) > 0, "something stands in for the figure");
+        HeroPickDraw.Mascot = () => figure;
+        plan.Lay(player, default);
+        Check(!before.Same(Of(plan.Pieces[PickColumn.Star])) && Has(plan.Pieces[PickColumn.Star], 0x123456) > 0, "it is drawn again as soon as the picture is there");
+        StatsMark mice = Of(plan.Pieces[PickColumn.Team]);
+        PanelBox upper = plan.Pieces[PickColumn.Star].Box, lower = plan.Pieces[PickColumn.Team].Box;
+        Check(upper.Y > plan.Pieces[PickColumn.Credit].Box.Bottom && lower.Y > upper.Bottom && Math.Abs(upper.MiddleX - lower.MiddleX) < .01f, "below each other and below the tab, like in a match");
+        Check(mice.More == (int)StatsSign.Guess && mice.Color == PickInk.GroupLine[1] && Texts(plan.Pieces[PickColumn.Team]) == "", "white mice for a guess, in the color of the group. With whom is told to whoever points at them");
+        player.Sure = true;
+        player.Tool = PickTool.Used;
+        plan.Lay(player, default);
+        Check(Of(plan.Pieces[PickColumn.Team]).More == (int)StatsSign.Team && Of(plan.Pieces[PickColumn.Star]).More == (int)StatsSign.Used, "gray ones if the game says so");
+        Check(Has(plan.Pieces[PickColumn.Star], 0x123456) == 0, "no color for somebody who was not heard of");
+        player.Group = -1;
+        player.With.Clear();
+        player.Party = PersonRow.Alone();
+        plan.Lay(player, default);
+        Check(Of(plan.Pieces[PickColumn.Team]).More == (int)StatsSign.Alone, "one mouse for somebody on their own");
+        foreach (float pixel in new[] { .5f, .75f, 1f, 1.2f, 1.40625f })
+        foreach (bool phone in new[] { false, true })
+        {
+            plan.Lay(player, new PickRoom { Phone = phone });
+            foreach (int slot in new[] { PickColumn.Star, PickColumn.Team })
+            {
+                PanelBox box = Of(plan.Pieces[slot]).Box, seen = StatsDraw.Paint(new PanelMesh(), plan.Pieces[slot].Part.Under, 1f, pixel);
+                Check(box.Grow(5f).X <= seen.X && seen.Right <= box.Grow(5f).Right && seen.Y >= box.Y - 5f && seen.Bottom <= box.Bottom + 5f, "about as large on every screen: " + pixel + " " + seen.W + "x" + seen.H);
+                Check(seen.H >= box.H * .55f, "and never tiny: " + pixel + " " + seen.H);
+            }
+        }
+        HeroPickDraw.Mascot = null;
+    }
+
+    private static PickPlayer Much()
+    {
+        PickPlayer low = Player(41, 62.0, 40, "较差");
+        low.Parts = new PickParts { Base = 90, Quits = -40, Risk = -5, Staff = -4 };
+        low.Tool = PickTool.Other;
+        low.ToolName = "疑似其他工具";
+        low.Tags.Add(new PickTag { Words = "[color=#ff0000]胜率 62%[/color]" });
+        low.Tags.Add(new PickTag { Words = "常玩\n三个角色", Say = "近一个月\r\n" });
+        low.Party = PersonRow.Team(false, false, 1).Name("早睡").Name("名字很长很长的一位玩家");
+        return low;
+    }
+
+    private static string Words(PersonPlan plan) => string.Join("|", plan.Part.Texts.Select(text => text.Words).ToArray());
+
     // What a tap on a phone opens has all of it at once.
     private static void Notes()
     {
-        PickPlayer low = Player(41, 62.0, 40, "较差");
-        low.Tool = PickTool.Other;
-        low.ToolName = "疑似其他工具";
-        low.ToolSay = "战绩里带着别的标记";
-        low.Tags.Add(new PickTag { Words = "[color=#ff0000]胜率 62%[/color]" });
-        low.Tags.Add(new PickTag { Words = "常玩\n三个角色", Say = "近一个月\r\n" });
-        PickNote note = PickWords.Note(low, "第 2 位", new PickSay { Title = "组队" }, "移出、");
-        Check(string.Join("|", note.Parts.Select(part => part.Title).ToArray()) == "信誉 41 分，较差|组队|疑似其他工具|其他插件的信息", "all of it");
-        Check(note.Parts[3].Body == "胜率 62%\n常玩 三个角色：近一个月" && note.Place == "第 2 位", "what plugins say is one part: " + note.Parts[3].Body);
-        Check(note.Button == "移出、点赞、拉黑、反馈" && note.Parts[0].Small == null, "what the page can do is on the button only");
-        string key = note.Key;
-        // Too much for the screen: the lines of the plugins first, and one can see that there were more.
-        low.Tags.Add(new PickTag { Words = "丙" });
-        note = PickWords.Note(low, null, new PickSay { Title = "可能组队", Body = "乙", Small = "推测依据" }, null);
-        Check(note.Shorten() && note.Parts[3].Body == "胜率 62%\n常玩 三个角色：近一个月\n还有 1 条", "the last one: " + note.Parts[3].Body);
-        Check(note.Shorten() && note.Parts[3].Body == "胜率 62%\n还有 2 条", "and the next: " + note.Parts[3].Body);
-        int left = 0;
-        while (note.Shorten()) left++;
-        Check(left == note.Parts.Count(part => part.Title == "可能组队" || part.Title == "疑似其他工具") && note.Parts.Count == 4 && note.Parts.All(part => part.Small == null && part.Body != null), "then the reasons, and everything else stays: " + left);
-        low.Tags.RemoveAt(2);
+        PickPlayer low = Much();
+        PersonSay say = PickWords.Person(low, true);
+        Check(say.Rated && say.Alarm && say.TooMany && say.Score == 41 && say.Level == "较差" && say.Matches == 40 && say.Rate == "62%", "the credit");
+        Check(string.Join("|", say.Marks.ToArray()) == "拔线 -40|社区风险 -5|管理员 -4", "what speaks against them, in a few words: " + string.Join("|", say.Marks.ToArray()));
+        Check(say.Rows.Count == 2 && !say.Rows[0].Sign.HasValue && say.Rows[0].Runs[0].Words == "疑似其他工具" && say.Rows[1].Label == "可能组队" && say.Rows[1].Sign == StatsSign.Guess, "the tool and who they came with");
+        Check(string.Join("", say.Rows[1].Runs.Select(run => run.Words).ToArray()) == "早睡、名字很长很长的一位玩家", "by name");
+        Check(say.Deeds.SequenceEqual(new[] { PersonDeed.Like, PersonDeed.Block, PersonDeed.Report, PersonDeed.Remove }), "a button for each thing");
+        Check(!PickWords.Person(low, false).Deeds.Contains(PersonDeed.Remove), "only the host removes");
+        string key = say.Key;
+        Check(PickWords.Person(low, true).Key == key && PickWords.Person(low, false).Key != key, "tells when it has to be written again");
         low.Score = 40;
-        Check(PickWords.Note(low, "第 2 位", null).Key != key, "tells when it has to be written again");
+        Check(PickWords.Person(low, true).Key != key, "and when the score changes");
         low.Blacklisted = true;
-        Check(PickWords.Note(low, null, null).Button == "解除拉黑、反馈", "the way back");
-        PickPlayer asking = Player();
+        low.Note = "经常[b]拔线[/b]";
+        say = PickWords.Person(low, false);
+        Check(say.Deeds.SequenceEqual(new[] { PersonDeed.Free, PersonDeed.Report }) && say.Marks[0] == "拉黑过：经常拔线", "the way back, and why: " + say.Marks[0]);
+        PickPlayer asking = Player(0);
         asking.Asking = true;
-        note = PickWords.Note(asking, null, null);
-        Check(note.Parts.Count == 1 && note.Parts[0].Body == "正在查询" && note.Button != null, "while it is being asked for");
-        PickPlayer me = Player();
+        say = PickWords.Person(asking, false);
+        Check(say.Marks.Count == 0 && !say.Alarm && Words(Card(say)) == "正在查询信誉" && say.Deeds.Count == 3, "while it is being asked for");
+        asking.Failed = true;
+        Check(Words(Card(PickWords.Person(asking, false))) == "没查到，正在重试", "and after it did not work");
+        PickPlayer me = Player(41, 80.0);
         me.Me = true;
-        Check(PickWords.Note(me, null, null).Button == null && PickWords.Note(me, null, null).Parts[0].Small == "这是你自己的信誉", "nothing to do about oneself");
+        say = PickWords.Person(me, true);
+        Check(say.Deeds.Count == 0 && say.Marks.Count == 0 && !say.Alarm && !say.TooMany, "nothing against oneself, and nothing to do");
         me.Rated = false;
-        Check(PickWords.Note(me, null, null).Parts.Count == 0, "nothing at all, and nothing opens");
-        Check(PickWords.MailNote(new List<string> { "甲", "乙" }).Parts[0].Body == "1. 甲\n2. 乙" && PickWords.MailNote(new List<string> { "甲" }).Parts[0].Small == null, "the messages, and nothing about a click");
+        Check(PickWords.Person(me, true).Empty, "nothing at all, and nothing opens");
+        var mail = new PickNote { Lines = PickWords.MailNote(new List<string> { "甲", "乙", "丙" }).Lines };
+        Check(mail.Lines.Body == "1. 甲\n2. 乙\n3. 丙" && !mail.Empty && mail.Lines.Small == null, "the messages, and nothing about a click");
+        Check(mail.Shorten() && mail.Lines.Body == "1. 甲\n2. 乙\n还有 1 条" && mail.Shorten() && mail.Lines.Body == "1. 甲\n还有 2 条" && !mail.Shorten(), "too many for the screen: " + mail.Lines.Body);
+    }
+
+    private static PersonPlan Card(PersonSay say, float most = 400f, float room = 2000f, float pixel = 1f) => PersonCard.Card(say, most, Math.Max(most, 520f), room, pixel);
+
+    // Nothing may hang over the edge or lie on something else, no matter how much there is to say.
+    private static void Within(PersonPlan plan, string where)
+    {
+        var text = new List<PanelBox>();
+        foreach (StatsText one in plan.Part.Texts)
+        {
+            float wide = HeroPickDraw.Measure(one.Words, one.Digits, one.Size), x = one.X - (one.Align == StatsAlign.Middle ? wide * .5f : 0f);
+            text.Add(new PanelBox(x, one.Middle - one.Size * .36f, wide, one.Size * .72f));
+        }
+        foreach (PanelBox one in text) Check(one.X >= 7.9f && one.Right <= plan.W - 7.9f && one.Y >= 3f && one.Bottom <= plan.H - 3f, "words leave the plate" + where);
+        for (int i = 0; i < text.Count; i++)
+        for (int k = 0; k < i; k++)
+            Check(text[i].X >= text[k].Right - .6f || text[k].X >= text[i].Right - .6f || text[i].Y >= text[k].Bottom || text[k].Y >= text[i].Bottom, "words lie on each other" + where + ": " + plan.Part.Texts[i].Words + " and " + plan.Part.Texts[k].Words);
+        foreach (StatsMark mark in plan.Part.Under) Check(mark.Box.X >= -.1f && mark.Box.Right <= plan.W + .1f && mark.Box.Y >= -.1f && mark.Box.Bottom <= plan.H + .6f, "a shape leaves the plate" + where);
+        foreach (PersonButton button in plan.Buttons)
+        {
+            Check(button.Box.W >= 70f && button.Box.H >= 52f, "large enough for a finger" + where + ": " + button.Box.W);
+            Check(button.Box.X >= 8f && button.Box.Right <= plan.W - 8f && button.Box.Bottom <= plan.H - 8f && text.All(one => one.Bottom <= button.Box.Y), "a button is clear of everything" + where);
+        }
+        for (int i = 1; i < plan.Buttons.Count; i++) Check(plan.Buttons[i].Box.X >= plan.Buttons[i - 1].Box.Right + 6f, "and of the next one" + where);
+        var mesh = new PanelMesh();
+        StatsDraw.Paint(mesh, plan.Part.Under, 1f, 1f);
+        Check(mesh.Vertices.All(v => v.X >= -.6f && v.X <= plan.W + .6f && v.Y >= -.6f && v.Y <= plan.H + .6f), "what is drawn leaves the plate" + where);
+    }
+
+    private static void Cards()
+    {
+        string[] names = { "早", "早睡", "名字很长很长的一位玩家", "WWWWWWWWWWWWWWWWWWWW", "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀" };
+        int seen = 0;
+        foreach (PickPlayer player in Everybody().Where((one, i) => i % 53 == 0).Concat(new[] { Much() }))
+        foreach (string name in names)
+        foreach (int count in new[] { 0, 1, 2, 3 })
+        foreach (bool live in new[] { false, true })
+        {
+            player.Platform = live ? "手机端" : null;
+            player.Note = name + name + name + name;
+            player.Party = count == 0 ? null : count == 3 ? PersonRow.Team(true, false, 1).Everybody() : PersonRow.Team(count == 1, live, 1).Name(name);
+            if (count == 2) player.Party.Name("晚起");
+            string where = " (" + name + ", " + count + ", " + player.Tool + ", " + player.Reason + ")";
+            PersonSay say = PickWords.Person(player, true);
+            if (!say.Empty)
+            {
+                // Beside the tabs there is less room when they are wide.
+                foreach (float most in new[] { 318f, 344f, 560f })
+                {
+                    // Only where there is more room somebody can be removed.
+                    PersonPlan plan = Card(PickWords.Person(player, most > 500f), most, 2000f, live ? 1f : .703125f);
+                    Check(plan.W <= 400.5f && plan.W <= most + .5f, "as wide as it may be" + where);
+                    Within(plan, where + " " + most);
+                }
+                foreach (bool phone in new[] { false, true })
+                    foreach (int slot in new[] { PickColumn.Credit, PickColumn.Star, PickColumn.Team })
+                    {
+                        PersonSay one = PickWords.About(player, slot).Person;
+                        if (one.Empty || slot == PickColumn.Star && player.Tool == PickTool.None) continue;
+                        PersonPlan plan = PersonCard.Tip(one, phone, 1f);
+                        Check(plan.W <= (phone ? 480.5f : 430.5f) && plan.Buttons.Count == 0, "a tip is not too wide: " + plan.W + where);
+                        Within(plan, where + " tip " + slot);
+                    }
+            }
+            seen++;
+        }
+        Check(seen > 200, "all kinds: " + seen);
+        PersonRow both = PersonRow.Team(true, false, 1).Name("早睡").Name(names[2] + names[2]);
+        var two = new PersonSay();
+        two.Rows.Add(both);
+        string all = Words(PersonCard.Tip(two, false, 1f));
+        Check(all.StartsWith("早睡|、|名字", StringComparison.Ordinal) && all.Contains("…") && all.EndsWith("|组队", StringComparison.Ordinal), "the long one is cut and the short one stays: " + all);
+        two.Rows.Insert(0, PersonRow.Star(true, "手机端"));
+        PersonPlan pair = PersonCard.Tip(two, true, 1f);
+        Check(Words(pair).StartsWith("在用星枢|手机端|早睡", StringComparison.Ordinal) && pair.Part.Under.Count(mark => mark.Shape == StatsShape.Sign) == 2, "in a match a tap tells about both: " + Words(pair));
+        Within(pair, " (both)");
+        Check(Words(PersonCard.Tip(Only(PersonRow.Star(false, "手机端")), false, 1f)) == "用过星枢|没信号", "nobody says more than is known");
+        Check(Words(PersonCard.Tip(Only(PersonRow.Alone()), false, 1f)) == "没发现组队", "on their own");
+        Check(PersonRow.Team(false, true, 1).Label == "同星社" && PersonRow.Team(false, true, 1).Sign == StatsSign.Guess && PersonRow.Team(true, false, 1).Sign == StatsSign.Team, "a guild is no party");
+        // On a phone it cannot be read anywhere else, so all of it is there as long as there is room.
+        const string tale = "近一个月常玩三个角色，胜率都在六成以上，喜欢先去抢首领，再回头帮队友清小怪";
+        PickPlayer told = Player();
+        told.Tags.Add(new PickTag { Words = "插件", Say = tale });
+        Check(Words(Card(PickWords.Person(told, false), 344f, 560f)).Replace("|", "").Contains(tale), "what a plugin says is cut: " + Words(Card(PickWords.Person(told, false), 344f, 560f)));
+        // Above the button that confirms. What plugins say has to go first.
+        PickPlayer much = Much();
+        for (int i = 0; i < 6; i++) much.Tags.Add(new PickTag { Words = "插件" + i, Say = "一句很长很长的说明，一行写不下，要写成两行才行" });
+        PersonSay full = PickWords.Person(much, false);
+        float last = float.MaxValue;
+        foreach (float room in new[] { 900f, 700f, 560f, 460f })
+        {
+            PersonPlan plan = Card(full, 344f, room);
+            Check(plan.H <= room && plan.H <= last && plan.Buttons.Count == 3, "it fits: " + plan.H + " in " + room);
+            Within(plan, " (" + room + ")");
+            last = plan.H;
+        }
+        Check(Words(Card(full, 344f, 560f)).Contains(" 条"), "and one can see that there was more: " + Words(Card(full, 344f, 560f)));
+        foreach (PersonDeed deed in new[] { PersonDeed.Like, PersonDeed.Block, PersonDeed.Free, PersonDeed.Report, PersonDeed.Remove })
+        {
+            var part = new StatsPart();
+            PersonCard.Button(part, deed, 74f, 64f);
+            var mesh = new PanelMesh();
+            StatsDraw.Paint(mesh, part.Under, 1f, 1f);
+            Check(part.Texts.Count == 1 && part.Texts[0].Words == PersonCard.Name(deed) && mesh.Vertices.Any(v => v.Color != StatsInk.Button) && mesh.Vertices.All(v => v.X >= -.1f && v.X <= 74.1f && v.Y >= -.1f && v.Y <= 46f || v.Color == StatsInk.Button), "a picture above its name: " + deed);
+        }
+    }
+
+    private static PersonSay Only(PersonRow row)
+    {
+        var say = new PersonSay();
+        say.Rows.Add(row);
+        return say;
     }
 
     private static void Moves()
@@ -506,9 +681,9 @@ internal static class HeroPickTests
         foreach (PickPlayer player in new[] { asking, me, unknown }) Check(PickWords.Removed(player, 0, false) == null, "not as long as nothing is known, and never oneself");
 
         low.Parts = new PickParts { Base = 90, Quits = -40, Finished = 5 };
-        Check(PickWords.Credit(low).Body.EndsWith("扣分：拔线 −40", StringComparison.Ordinal), "what has cost points: " + PickWords.Credit(low).Body);
+        Check(PickWords.Credit(low).Marks.Last() == "拔线 -40", "what has cost points: " + PickWords.Credit(low).Marks.Last());
         fine.Parts = new PickParts { Base = 90, Finished = 5 };
-        Check(!PickWords.Credit(fine).Body.Contains("扣分"), "nothing has");
+        Check(PickWords.Credit(fine).Marks.Count == 0, "nothing has");
         Check(PickWords.Signed(5) == "+5" && PickWords.Signed(-5) == "−5" && PickWords.Signed(0) == "0", "signs");
     }
 
@@ -524,7 +699,7 @@ internal static class HeroPickTests
         Check(PickWords.Alarm(new[] { me, Player(), bare }, out title, out _) && title == "P3 信誉 41 分，低于设定的 60 分", "only what speaks against them: " + title);
         Check(PickWords.Alarm(new[] { me, Player(), Player(), often }, out title, out _) && title == "P4 信誉 90 分，拔线 70%", "quits: " + title);
         Check(PickWords.Alarm(new[] { listed }, out title, out line) && title == "你拉黑过 P1" && line == "点 P1 旁边的红色标签，可以解除拉黑或反馈", "own list: " + title);
-        Check(PickWords.Credit(listed).Small.Contains("解除拉黑") && !PickWords.Credit(low).Small.Contains("解除"), "the way back");
+        Check(PickWords.Credit(listed).Marks[0] == "拉黑过", "on the own list");
         Check(PickWords.Alarm(new[] { me, barred }, out title, out _) && title == "P2 被限制进车队", "barred: " + title);
         Check(PickWords.Alarm(new[] { me, low, listed, often }, out title, out line) && title == "P2 低信誉，P3 已拉黑，P4 常拔线" && line.Contains("各自"), "several: " + title);
         PickPlayer good = Player(84, 2.0, 50, "良好");
@@ -535,23 +710,16 @@ internal static class HeroPickTests
         Check(!PickWords.News("还有 12:03", "还有 9:59") && !PickWords.News("甲", "[color=#ff0000]甲[/color]") && !PickWords.News(null, ""), "nothing new");
         Check(PickWords.News("组队：甲、乙", "组队：甲、乙、丙") && PickWords.News("甲", "乙") && PickWords.News("甲乙", "甲"), "something new");
         Check(PickWords.Mail(new List<string> { "甲" }).Body == "甲" && PickWords.Mail(new List<string> { "甲", "乙" }).Body == "1. 甲\n2. 乙", "one or several messages");
-        PickSay say = PickWords.Credit(low);
-        Check(say.Title == "信誉 41 分，较差" && say.Body.Contains("低于设定的 60 分") && say.Body.Contains("拔线率 62%，超过设定的 30%") && say.Body.Contains("记录了 40 局"), "all reasons: " + say.Body);
-        Check(PickWords.Credit(me).Small == "这是你自己的信誉" && !PickWords.Credit(me).Body.Contains("低于"), "nothing against oneself");
-        Check(PickWords.Credit(Player()).Body == "记录了 60 局，拔线率 4%", "the plain case");
+        Check(PickWords.Credit(Player()).Marks.Count == 0, "the plain case");
+        Check(PickWords.Credit(good).Alarm && PickWords.Credit(good).Marks.Single() == "低于 85 分" && PickWords.Credit(often).Marks.Single() == "拔线超过 30%", "why it is red if nothing else says so");
+        PickPlayer few = Player();
+        few.Observed = true;
+        Check(PickWords.Credit(few).Marks.Single() == "局数少，观察期" && !PickWords.Credit(few).Alarm, "nothing against somebody new");
+        few.Level = "观察期";
+        Check(PickWords.Credit(few).Marks.Single() == "局数少", "the word beside the score has said the rest");
+        List<string> lines = PersonCard.Wrap("一二三四五，六七八九十", 10f, 5f * 10f + 1f, 4);
+        Check(lines.All(line => line[0] != '，') && string.Concat(lines) == "一二三四五，六七八九十", "a line does not start with a comma");
         var party = Player();
-        party.Party = "可能组队B";
-        party.With.Add(3);
-        party.PartySay = "和 早睡 可能组队\n在同一个星社";
-        Check(party.PartyName == "可能组队" && PickWords.Party(party).Body == "和 早睡 可能组队" && PickWords.Party(party).Small == "在同一个星社", "the reason on its own line");
-        party.With.Clear();
-        Check(party.PartyName == "可能组队B", "the letter stays when nobody else can be shown");
-        foreach (PickTool tool in new[] { PickTool.Live, PickTool.Used, PickTool.Other })
-        {
-            party.Tool = tool;
-            party.ToolName = "疑似其他工具";
-            Check(!string.IsNullOrEmpty(PickWords.Tool(party).Title) && (PickWords.Tool(party).Small != null) == (tool != PickTool.Live), "whatever is not sure says so");
-        }
         for (int i = 0; i < 4; i++) party.Tags.Add(new PickTag { Words = "[b]牌" + i + "[/b]", Say = i == 0 ? null : "说" + i });
         Check(PickWords.Tag(party, PickColumn.FirstTag).Title == "牌0" && PickWords.Tag(party, PickColumn.FirstTag).Body.Length > 0, "a tag without a word of its own");
         Check(PickWords.Tag(party, PickColumn.SecondTag).Body == "牌1\n牌2\n牌3", "the rest of them");

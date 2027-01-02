@@ -958,40 +958,6 @@ namespace XingShuRuntime.Utilities
             snap.DetailText = detailSb.ToString();
         }
 
-        /// <summary>What is behind the tag of a player, for whoever points at it. In a match there are
-        /// names and no seats.</summary>
-        internal static string Describe(RoomSnapshot snap, PlayerResult pr)
-        {
-            if (snap == null || pr == null) return string.Empty;
-            var names = new StringBuilder();
-            for (int k = 0; k < pr.PartnerUids.Count; k++)
-            {
-                if (!snap.PlayersByUid.TryGetValue(pr.PartnerUids[k], out PlayerResult partner)) continue;
-                if (names.Length > 0) names.Append('、');
-                names.Append(string.IsNullOrEmpty(partner.Nick) ? "UID " + partner.Uid : partner.Nick);
-            }
-            if (names.Length == 0) return "没有发现与其他玩家组队";
-            if (pr.Evidence == PartyEvidence.Queued) return "与 " + names + " 组队\n依据：游戏数据显示，" + QueuedReason;
-            if (pr.Evidence == PartyEvidence.SameGuild) return "与 " + names + " 在同一个星社，不一定组队";
-            return "可能与 " + names + " 组队\n推测依据：" + Why(pr);
-        }
-
-        // Why we think that somebody belongs to a team.
-        internal static string Why(PlayerResult pr)
-        {
-            if (pr.Evidence == PartyEvidence.Queued) return QueuedReason;
-            string why = string.Empty;
-            for (int r = 0; r < pr.Reasons.Count; r++)
-            {
-                if (pr.Reasons[r] == QueuedReason || pr.Reasons[r] == GuildReason) continue;
-                why = why.Length > 0 ? why + "；" + pr.Reasons[r] : pr.Reasons[r];
-            }
-            return why.Length > 0 ? why : "近期战绩";
-        }
-
-        // We only know whom the server has heard from. That says nothing about the others.
-        internal const string NotHeard = "这局还没收到他的信号。版本旧、没开组队查询也会这样，不等于他没在用。";
-
         internal static string Platform(PlayerResult pr) => pr.ToolPlatform == "ANDROID_PE" ? "手机端" : pr.ToolPlatform == "PC" ? "电脑端" : null;
 
         // The members who are linked to the group in this way, by seat or by name, always in ascending floor order.

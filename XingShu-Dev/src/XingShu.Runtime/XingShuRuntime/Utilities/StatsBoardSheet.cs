@@ -8,7 +8,7 @@ internal static class StatsInk
 {
     // By seat, as the game has them everywhere: red, green, blue, orange. Deep: in the shade.
     internal static readonly int[] Seat = { 0xFF4646, 0x94FF46, 0x4386F4, 0xFFB346 }, Deep = { 0xA81F28, 0x4E9A18, 0x1F4FA8, 0xB56A12 };
-    internal const int Chosen = 0x544C74, Mine = 0x5A5278, Button = 0x4A4460, Quiet = 0x9089A8, Bad = 0xFF7A7A, Faint = 0x9DB9F0;
+    internal const int Chosen = 0x544C74, Mine = 0x5A5278, Button = 0x4A4460, Quiet = 0x9089A8, Bad = 0xFF7A7A;
     internal const int LaneLight = 0x5B556E, LaneDark = 0x423D52, Stripe = 0x35304A, Nobody = 0x8F8AA0, NobodyDeep = 0x5F5A70;
     internal const int Paper = 0x221E30, Mvp = 0xE62980, Heal = 0x35D6B4, Coin = 0xFFC21E, CoinMark = 0x8A5A00;
 
@@ -39,7 +39,16 @@ internal enum StatsShape
     Icon,
     // The frame of a button at the edge of the screen, around the origin. A: its scale. More: 1
     // if it is switched on.
-    Frame
+    Frame,
+    // A figure in cells, in the middle of the box. A: a cell, More: which one, Color: of the line around it.
+    // B: 1 as soon as the game has loaded the picture for it.
+    Sign
+}
+
+// The signs for who uses XingShu and who came together, the same as at the left edge of a match.
+internal enum StatsSign
+{
+    Live, Used, Team, Guess, Alone
 }
 
 internal enum StatsIcon
@@ -49,9 +58,9 @@ internal enum StatsIcon
     // Drawn here.
     Heart, Skull, Cross, Give, Coin, Grave, Crown, Gear, Close, Left, Right,
     // For the screen on which characters are picked.
-    Star, Warning, Talk,
-    // The star of somebody nobody has heard from.
-    Faint
+    Warning, Talk,
+    // What one can do about somebody.
+    Like, Ban, Leave
 }
 
 // One shape, in the units of the design. Two sheets with the same marks look the same, so
@@ -208,6 +217,9 @@ internal static class StatsDraw
     }
 
     // unit: how large a unit of the design is. Returns the space all of it takes.
+    // PanelSignDraw.Stamp, set by whoever shows such signs: most sheets have none.
+    internal static Action<PanelMesh, StatsMark, PanelBox, float> Sign;
+
     internal static PanelBox Paint(PanelMesh mesh, List<StatsMark> marks, float unit, float pixel)
     {
         mesh.Clear(pixel);
@@ -256,6 +268,9 @@ internal static class StatsDraw
                 break;
             case StatsShape.Frame:
                 SideColumnDraw.Frame(mesh, a, mark.More == 1);
+                break;
+            case StatsShape.Sign:
+                Sign?.Invoke(mesh, mark, box, a);
                 break;
         }
     }
@@ -414,12 +429,6 @@ internal static class StatsIcons
                     Stroke(mesh, box, to, .5f, from, .76f, half, color);
                 }
                 break;
-            case StatsIcon.Star:
-                Sparkle(mesh, box, .5f, .5f, .5f, .19f, PanelInk.Edge);
-                break;
-            case StatsIcon.Faint:
-                Sparkle(mesh, box, .5f, .5f, .5f, .19f, StatsInk.Faint);
-                break;
             case StatsIcon.Warning:
                 for (int layer = 0; layer < 2; layer++)
                     Shape(mesh, box, box.W * (layer == 0 ? .135f : .06f), layer == 0 ? PanelInk.Ink : PanelInk.Lit, .5f, .17f, .86f, .79f, .14f, .79f);
@@ -430,6 +439,29 @@ internal static class StatsIcons
                 Bubble(mesh, box, Line, PanelInk.Ink);
                 Bubble(mesh, box, 0f, PanelInk.Edge);
                 for (int i = -1; i <= 1; i++) Disc(mesh, box, .5f + i * .19f, .42f, .06f, PanelInk.Ink);
+                break;
+            case StatsIcon.Like:
+                Thumb(mesh, box, Line, PanelInk.Ink);
+                Thumb(mesh, box, 0f, PanelInk.Lit);
+                Rect(mesh, box, .29f, .44f, .06f, .44f, 0f, 0f, PanelInk.Ink);
+                break;
+            case StatsIcon.Ban:
+                Disc(mesh, box, .5f, .5f, .38f + Line, PanelInk.Ink);
+                Disc(mesh, box, .5f, .5f, .38f, PanelInk.Edge);
+                Disc(mesh, box, .5f, .5f, .25f, PanelInk.Ink);
+                Stroke(mesh, box, .29f, .29f, .71f, .71f, .07f * box.W, PanelInk.Edge);
+                break;
+            case StatsIcon.Leave:
+                for (int layer = 0; layer < 2; layer++)
+                {
+                    float grow = layer == 0 ? Line : 0f;
+                    int color = layer == 0 ? PanelInk.Ink : PanelInk.Edge;
+                    Rect(mesh, box, .1f, .14f, .42f, .13f, grow, .03f, color);
+                    Rect(mesh, box, .1f, .14f, .13f, .72f, grow, .03f, color);
+                    Rect(mesh, box, .1f, .73f, .42f, .13f, grow, .03f, color);
+                    Rect(mesh, box, .36f, .435f, .32f, .13f, grow, 0f, color);
+                    Shape(mesh, box, grow * box.W, color, .64f, .28f, .9f, .5f, .64f, .72f);
+                }
                 break;
         }
     }
@@ -490,6 +522,14 @@ internal static class StatsIcons
     {
         Poly(mesh, box, color, x, y - far, x + near, y, x, y + far, x - near, y);
         Poly(mesh, box, color, x - far, y, x, y - near, x + far, y, x, y + near);
+    }
+
+    // The cuff, the hand and the thumb.
+    private static void Thumb(PanelMesh mesh, PanelBox box, float grow, int color)
+    {
+        Rect(mesh, box, .1f, .44f, .2f, .44f, grow, .04f, color);
+        Rect(mesh, box, .34f, .44f, .54f, .44f, grow, .1f, color);
+        Shape(mesh, box, grow * box.W, color, .5f, .1f, .64f, .14f, .62f, .56f, .36f, .56f, .36f, .46f);
     }
 
     private static void Bubble(PanelMesh mesh, PanelBox box, float grow, int color)
