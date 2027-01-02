@@ -15,6 +15,7 @@ $taskTests = [ordered]@{
     'InGameHud/StatsBoardTests' = 'Utilities/StepAside', 'Utilities/StatsBoardData', 'Utilities/StatsBoardSheet', 'Utilities/StatsBoardLook', 'Utilities/StatsReport', 'Utilities/SideColumnLayout', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
     'InGameHud/TeamPickTests' = 'Utilities/StepAside', 'Utilities/TeamPickLook', 'Utilities/TeamPickSettings', 'Utilities/StatsBoardData', 'Utilities/StatsBoardSheet', 'Utilities/StatsBoardLook', 'Utilities/SideColumnLayout', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
     'InGameHud/MissionPanelTests' = 'Utilities/MissionPanelRules', 'Utilities/MissionPanelLook', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
+    'InGameHud/FriendChatTests' = 'Utilities/FriendChatRules', 'Utilities/FriendChatLayout', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
     'InGameHud/BonnieStagesTests' = 'Utilities/BonnieTrail', 'Utilities/BonnieLook', 'Utilities/PlayerPanelLayout', 'Utilities/PlayerPanelShape'
     'InGameHud/EmmaCardPeekTests' = 'Utilities/EmmaCardPeekPolicy', 'Utilities/NativeHideUiPolicy'
     '../tools/MatchLifecycleTests/SelectionShowcaseStoreTests' = 'MatchPort/SelectionShowcaseStore', 'MatchPort/SelectionShowcaseLayoutPolicy'

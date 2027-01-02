@@ -130,7 +130,7 @@ public sealed class EscRoster : MonoBehaviour
             bool profile = ProfileOffered.Value > 0f, like = LikeOffered.Value > 0f;
             UISettingInBattleWindow pane = null;
             if ((profile || like) && PlayerPanelRows.InMatch && !PlayerPanelRows.Tutorial) pane = Menu()?.contentPane as UISettingInBattleWindow;
-            if (pane == null || pane.isDisposed) Clear();
+            if (pane == null || pane.isDisposed || FriendChatRuntime.Covers) Clear();
             else Tick(pane, profile, like);
         }
         catch (Exception ex)

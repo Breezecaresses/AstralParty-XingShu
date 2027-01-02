@@ -56,6 +56,12 @@ private static void BindRoom(CenterStore s)
     s.Switch("friend-watch/follow", () => WatchAssistantRuntime.AutoFollowFriend, WatchAssistantRuntime.SetAutoFollowFriend, XingShuConfigKeys.WatchAssistantAutoFollowDefault);
     s.Switch("friend-watch/bar", () => WatchAssistantRuntime.InBattleBarEnabled, WatchAssistantRuntime.SetInBattleBarEnabled, XingShuConfigKeys.WatchAssistantInBattleBarDefault);
 
+    // ── friend-chat ──
+    s.Switch("friend-chat/on", () => FriendChatRuntime.IsEnabled, on => FriendChatRuntime.IsEnabled = on, XingShuConfigKeys.FriendChatEnabledDefault);
+    s.Switch("friend-chat/notice", () => FriendChatRuntime.ShowNotice, on => FriendChatRuntime.ShowNotice = on, XingShuConfigKeys.FriendChatNoticeDefault);
+    s.Switch("friend-chat/discreet", () => FriendChatRuntime.Discreet, on => FriendChatRuntime.Discreet = on, XingShuConfigKeys.FriendChatDiscreetDefault)
+        .ShownIf(() => FriendChatRuntime.ShowNotice);
+
     // ── room-record-helper ──
     s.Switch("room-record-helper/on", () => RoomRecordRuntime.IsEnabled, RoomRecordRuntime.SetEnabled, XingShuConfigKeys.RoomRecordEnabledDefault);
     s.Switch("room-record-helper/start", () => RoomRecordRuntime.NoBotEnabled, on => RoomRecordRuntime.SetNoBotEnabled(on, showToast: true), XingShuConfigKeys.RoomRecordNoBotDefault);

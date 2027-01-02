@@ -79,6 +79,7 @@ internal static class PluginEngineIsolationTests
             Check(!LauncherModules.CanLoad("EmmaCardPeekRuntime"), "EmmaCardPeekRuntime blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("MutatorAidRuntime"), "MutatorAidRuntime blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("QuickPhraseRuntime"), "QuickPhraseRuntime blocked when 0 mods installed");
+            Check(!LauncherModules.CanLoad("FriendChatRuntime"), "FriendChatRuntime blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("CustomLobbyBackground"), "CustomLobbyBackground blocked when 0 mods installed");
             Check(!LauncherModules.CanLoad("ThinkingTime"), "ThinkingTime blocked when 0 mods installed");
         }

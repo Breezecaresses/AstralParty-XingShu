@@ -329,6 +329,7 @@ namespace XingShuRuntime.UI
             26, // 行动辅助 (action-assist)
             35, // 落点受击预警 (landing-threat-count)
             36, // 好友一键观战 (friend-watch)
+            52, // 好友聊天 (friend-chat)
             2,  // 击飞预测 (knockback-preview)
             11, // 怪物索敌路线 (monster-route)
             34, // 分叉路口箭头 (monster-fork-arrows)
@@ -427,7 +428,8 @@ namespace XingShuRuntime.UI
             "任务面板",        // 48
             "角色专属",        // 49
             "畸变辅助",        // 50
-            "快捷短语"         // 51
+            "快捷短语",        // 51
+            "好友聊天"         // 52
         };
 
         internal static void Install(GameObject host)
@@ -2241,6 +2243,7 @@ namespace XingShuRuntime.UI
                 case 49: return LauncherModules.CanLoad("BonnieStagesRuntime") || LauncherModules.CanLoad("EmmaCardPeekRuntime");
                 case 50: return LauncherModules.CanLoad("MutatorAidRuntime");
                 case 51: return LauncherModules.CanLoad("QuickPhraseRuntime");
+                case 52: return LauncherModules.CanLoad("FriendChatRuntime");
                 default: return true;
             }
         }

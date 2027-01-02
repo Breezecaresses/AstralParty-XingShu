@@ -565,6 +565,7 @@ namespace XingShuRuntime.Engine
             _slips.Clear();
             MutatorAidRuntime.Occupied(_slips);
             MonsterOrderRuntime.Occupied(_slips);
+            FriendChatRuntime.Occupied(_slips);
             foreach (PanelBox slip in _slips)
             {
                 Vector2 a = GRoot.inst.LocalToGlobal(new Vector2(slip.X, slip.Y)), b = GRoot.inst.LocalToGlobal(new Vector2(slip.Right, slip.Bottom));
