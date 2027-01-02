@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { isOld, Reopen } from '../app/missed.ts';
 import { movedTo, OLD_ADDRESSES } from '../app/oldAddresses.ts';
+import { placeOf } from '../xs/web/placeOf.ts';
 
 const at = (path: string) => `https://example.test${path}`;
 const target = (from: string) => {
@@ -35,7 +36,7 @@ for (const from of [
 assert.equal(target('replay'), '/player/replay');
 
 const router = readFileSync(new URL('../app/router.tsx', import.meta.url), 'utf8');
-for (const path of ['dashboard', 'extensions/mods', 'mod/:modId', 'author/:authorKey', 'extensions/creator', 'extensions/plugin-guide', 'stats', 'stats/me', 'player/replay', 'player/card', 'bot', 'account', 'platform-account', 'admin', '*']) {
+for (const path of ['dashboard', 'extensions/mods', 'mod/:modId', 'author/:authorKey', 'extensions/creator', 'extensions/plugin-guide', 'stats', 'stats/me', 'player/replay', 'player/card', 'wishes', 'feedback', 'bot-feedback', 'bot', 'account', 'platform-account', 'admin', '*']) {
   assert.ok(router.includes(`path: '${path}'`), `缺少页面 ${path}`);
 }
 assert.equal(new Set(OLD_ADDRESSES.map((entry) => entry[0])).size, OLD_ADDRESSES.length, '有重复的旧地址');
@@ -44,8 +45,13 @@ const files = new Map([...router.matchAll(/path: '([^']+)', lazy: \w+\(\(\) => i
 for (const [path, file] of [
   ['dashboard', 'home/HomePage'], ['extensions/mods', 'home/HomePage'], ['mod/:modId', 'mod/ModPage'], ['author/:authorKey', 'author/AuthorPage'],
   ['account', 'account/AccountPage'], ['platform-account', 'account/AccountPage'], ['player/card', 'account/record/CardPage'],
-  ['stats', 'stats/StatsPage'], ['stats/me', 'stats/me/MePage'], ['bot', 'bot/BotPage'], ['player/replay', 'replay/ReplayPage'],
+  ['stats', 'stats/StatsPage'], ['stats/me', 'stats/me/MePage'], ['wishes', 'wishes/WishesPage'], ['feedback', 'wishes/WishesPage'], ['bot-feedback', 'wishes/WishesPage'], ['bot', 'bot/BotPage'], ['player/replay', 'replay/ReplayPage'],
 ]) assert.equal(files.get(path), `../xs/web/${file}`, `/${path} 指着的不是重做过的那一页`);
+assert.ok(router.includes('botFeedbackRedirectOf') && router.includes('loader: botLoader'), '/bot 路由挂了 ?section=feedback 重定向 loader');
+assert.equal(placeOf('/wishes'), 'wishes');
+assert.equal(placeOf('/feedback'), 'wishes');
+assert.equal(placeOf('/bot-feedback'), 'wishes');
+assert.equal(placeOf('/bot'), 'bot');
 
 // 5. 去的都是真有的页面，不会再转一次，也不会落到“找不到这一页”。
 const pages = new Set([...router.matchAll(/path: '([^']+)'/gu)].map(([, path]) => `/${path}`));

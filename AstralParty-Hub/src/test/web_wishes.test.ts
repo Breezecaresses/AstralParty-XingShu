@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { feedbackSearch, readFeedbackSeed } from '../shared/feedbackLink.ts';
+import { placeOf } from '../xs/web/placeOf.ts';
 import {
   alikeQueries,
   EMPTY_FEEDBACK,
@@ -20,7 +22,7 @@ import {
   whoOf,
   withMine,
 } from '../xs/feedback/facts.ts';
-import { EMPTY_WISH, wishCategoryName, wishLeadOf, wishStatusName, wishTroublesOf } from '../xs/web/wishes/facts.ts';
+import { EMPTY_WISH, wishCategoryName, wishesTabOf, wishLeadOf, wishStatusName, wishTroublesOf } from '../xs/web/wishes/facts.ts';
 
 // 1. Wish validation
 {
@@ -187,6 +189,26 @@ assert.deepEqual(alikeQueries('？！。…'), ['？！。…']);
   assert.equal(known({ authorUid: 7 }, { ...at, uid: 7 }), 'a');
   assert.equal(known({ authorUid: 8, canManage: true }, { ...at, uid: 7 }), undefined, '管理员谁写的都能删，要对上 UID');
   assert.equal(known({ canManage: true }, { ...at, uid: 7 }), undefined, '没有登录的人写的，管理员也能删');
+}
+
+// 11. 许愿反馈三格路由与顶栏高亮：/wishes、/feedback、/bot-feedback
+{
+  assert.equal(wishesTabOf('/wishes', new URLSearchParams()), 'wishes');
+  assert.equal(wishesTabOf('/feedback', new URLSearchParams()), 'feedback');
+  assert.equal(wishesTabOf('/wishes', new URLSearchParams('tab=feedback')), 'feedback');
+  assert.equal(wishesTabOf('/bot-feedback', new URLSearchParams()), 'bot-feedback');
+  assert.equal(wishesTabOf('/wishes', new URLSearchParams('tab=bot-feedback')), 'bot-feedback');
+  assert.equal(wishesTabOf('/wishes', new URLSearchParams('tab=BOT-FEEDBACK')), 'bot-feedback');
+
+  assert.equal(placeOf('/wishes'), 'wishes');
+  assert.equal(placeOf('/feedback'), 'wishes');
+  assert.equal(placeOf('/bot-feedback'), 'wishes', '顶栏“许愿反馈”在 Bot 反馈页保持高亮');
+  assert.equal(placeOf('/bot'), 'bot');
+
+  const wishesPageSrc = readFileSync(new URL('../xs/web/wishes/WishesPage.tsx', import.meta.url), 'utf8');
+  assert.ok(wishesPageSrc.includes("id: 'bot-feedback'") && wishesPageSrc.includes("to: '/bot-feedback'"), 'WishesPage 必须包含 Bot 反馈格');
+  const pluginFbSrc = readFileSync(new URL('../xs/web/wishes/PluginFeedbackBoard.tsx', import.meta.url), 'utf8');
+  assert.ok(pluginFbSrc.includes('to="/bot-feedback"') && !pluginFbSrc.includes('section=feedback'), '问题反馈页右侧链接指向 /bot-feedback');
 }
 
 console.log('web wishes: ok');

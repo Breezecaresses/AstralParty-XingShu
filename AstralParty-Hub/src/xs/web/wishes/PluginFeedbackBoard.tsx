@@ -343,7 +343,7 @@ export function PluginFeedbackBoard({ box }: { box: RefObject<HTMLElement | null
                   <li>{zh ? '做了什么以后出现，有没有报错' : 'What you did before it happened, and any error shown'}</li>
                 </ul>
                 <p style={{ marginTop: 14 }}>
-                  <Link className="xs-link" to="/bot?section=feedback">
+                  <Link className="xs-link" to="/bot-feedback">
                     {zh ? 'QQ 机器人的问题，前往 Bot 反馈' : 'For the QQ bot, use Bot feedback'}
                     <Mark name="go" />
                   </Link>

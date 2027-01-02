@@ -3,6 +3,7 @@ import { createBrowserRouter, redirect, type LoaderFunctionArgs, type RouteObjec
 import { routerBasename } from '../shared/runtime';
 import { NotFound, PageFailure, PageLoading } from '../xs/web/states';
 import { ensureCatalog } from '../xs/web/mods/catalogStore';
+import { botFeedbackRedirectOf } from '../xs/web/bot/facts';
 import { WebShell } from '../xs/web/WebShell';
 import { Reopen } from './missed';
 import { movedTo, OLD_ADDRESSES } from './oldAddresses';
@@ -51,6 +52,12 @@ function statsLoader({ request }: LoaderFunctionArgs) {
   return null;
 }
 
+/** 旧链接 /bot?section=feedback（含 /bot-guide?section=feedback）统一转到许愿反馈下的 Bot 反馈页。 */
+function botLoader({ request }: LoaderFunctionArgs) {
+  const target = botFeedbackRedirectOf(new URL(request.url).search);
+  return target ? redirect(target) : null;
+}
+
 const routes: RouteObject[] = [
   {
     element: <WebShell />,
@@ -71,7 +78,8 @@ const routes: RouteObject[] = [
           { path: 'stats/me', lazy: page(() => import('../xs/web/stats/me/MePage'), 'MePage') },
           { path: 'wishes', lazy: page(() => import('../xs/web/wishes/WishesPage'), 'WishesPage') },
           { path: 'feedback', lazy: page(() => import('../xs/web/wishes/WishesPage'), 'WishesPage') },
-          { path: 'bot', lazy: page(() => import('../xs/web/bot/BotPage'), 'BotPage') },
+          { path: 'bot-feedback', lazy: page(() => import('../xs/web/wishes/WishesPage'), 'WishesPage') },
+          { path: 'bot', lazy: page(() => import('../xs/web/bot/BotPage'), 'BotPage'), loader: botLoader },
           { path: 'player/replay', lazy: page(() => import('../xs/web/replay/ReplayPage'), 'ReplayPage') },
           { path: 'extensions/creator', lazy: page(() => import('../xs/web/publish/PublishPage'), 'PublishPage') },
           { path: 'admin', lazy: page(() => import('../xs/web/admin/AdminPage'), 'AdminPage') },

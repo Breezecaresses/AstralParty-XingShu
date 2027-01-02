@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Link } from 'react-router-dom';
 import type { BotFeedbackItem, BotFeedbackStatus } from '../../../../shared/platformAccountClient';
 import { Mark } from '../../../launcher/Glyph';
 import { Head } from '../../account/Head';
@@ -15,7 +16,7 @@ import { Handle } from './Handle';
 import { useBoard } from './useBoard';
 import { Write } from './Write';
 
-const LINES = { zh: ['哪里不对，', '写下来。'], en: ['Something wrong?', 'Write it down.'] };
+const LINES = { zh: ['QQ 机器人，', '哪里不对写这里。'], en: ['QQ bot issue?', 'Report it here.'] };
 
 /** 处理到哪一步：空格是待处理，半格是排查中，满格是已解决，中间一道是已关闭。旁边都有字。 */
 const Step = ({ status }: { status: BotFeedbackStatus }) => <i className="xsbt-step" data-status={status} aria-hidden="true" />;
@@ -62,7 +63,7 @@ function HowTalk() {
       <p className="xsbt-asked">{zh ? '在哪里发的：群里还是私聊' : 'Where you sent it: a group or a private chat'}</p>
       <p className="xsbt-asked">{zh ? '发了什么：原样抄下来' : 'What you sent, word for word'}</p>
       <p className="xsbt-asked">{zh ? '它回了什么，应该回什么' : 'What came back, and what you expected'}</p>
-      <Answer><p>{zh ? '写的内容所有人都看得到，不要写密码和验证码。联系方式只有管理员看得到。' : 'Everyone can read what you write, so leave out passwords and codes. Only admins see your contact.'}</p></Answer>
+      <Answer><p>{zh ? '在 QQ 群或私聊里直接发「趴反馈 遇到的问题」也会同步到这里。写的内容所有人都看得到，不要写密码和验证码；联系方式只有管理员看得到。' : 'You can also send “趴反馈 <details>” in QQ to post here. Everyone can read what you write, so leave out passwords and codes. Only admins see your contact.'}</p></Answer>
     </>
   );
 }
@@ -104,7 +105,10 @@ export function Board({ box }: { box: RefObject<HTMLElement | null> }) {
         <div data-id="">
           <Head lines={LINES[zh ? 'zh' : 'en']}>
             <p className="xsa-lead"><Clauses text={leadOf(list?.counts, zh)} /></p>
-            <div className="xsw-acts"><button type="button" className="xs-btn xs-btn--primary" onClick={() => { setSent(false); setWriting(true); }}>{zh ? '写一条反馈' : 'Write feedback'}</button></div>
+            <div className="xsw-acts">
+              <button type="button" className="xs-btn xs-btn--primary" onClick={() => { setSent(false); setWriting(true); }}>{zh ? '写一条反馈' : 'Write feedback'}</button>
+              <Link className="xs-btn xs-btn--quiet" to="/bot">{zh ? '查看 Bot 指令教程' : 'Browse Bot guide'}</Link>
+            </div>
           </Head>
           <p className="xsbt-fine" role="status">{sent ? (zh ? '反馈已提交，回复会写在那一条里。' : 'Sent. The answer will show up there.') : ''}</p>
         </div>

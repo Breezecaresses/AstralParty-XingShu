@@ -137,7 +137,7 @@ for (const { categories, faqs, groups: qq } of guides) {
   assert.ok(ids.includes(at(null, '#cmd-matches-summary').item));
   for (const id of NEW_LINKS) assert.ok(ids.includes(at(null, `#cmd-${id}`).item), `#cmd-${id} 找不到`);
   assert.deepEqual(at('overview'), { section: '', all: true, item: '' }, '指令总览');
-  for (const [asked, section] of [[null, ''], ['start', ''], ['match', 'match'], [' FAQ ', 'faq'], ['feedback', 'feedback'], ['没有的', ''], ['toString', '']] as const) assert.equal(at(asked).section, section, String(asked));
+  for (const [asked, section] of [[null, ''], ['start', ''], ['match', 'match'], [' FAQ ', 'faq'], ['feedback', ''], ['没有的', ''], ['toString', '']] as const) assert.equal(at(asked).section, section, String(asked));
   for (const id of ['faq-login-safety', 'faq-mobile-bind', 'faq-slang', 'faq-no-reply', 'faq-noat', 'faq-join']) assert.ok(asked.some((faq) => faq.id === at(null, `#${id}`).item), `#${id} 找不到了`);
   assert.deepEqual(at('match', '#faq-没有了的'), { section: 'faq', all: false, item: '' }, '问题删掉了，也去常见问题');
   assert.equal(at('match', '#cmd-没有了的').section, 'match');
@@ -163,6 +163,21 @@ for (const { categories, faqs, groups: qq } of guides) {
   const contact = text('../shared/contact.ts');
   assert.deepEqual([...contact.matchAll(/value: '(\d+)'/gu)].map(([, value]) => value), qq.map((one) => one.qq), '两处的群号不一样');
   assert.ok(contact.includes(BOT_DISCORD_INVITE));
+}
+
+/* -- Bot 反馈迁至许愿反馈：旧链接重定向，Bot 页不再展示反馈格 -- */
+assert.equal(g.botFeedbackRedirectOf('?section=feedback'), '/bot-feedback');
+assert.equal(g.botFeedbackRedirectOf('?section=FEEDBACK&from=qq'), '/bot-feedback?from=qq');
+assert.equal(g.botFeedbackRedirectOf('?section=faq'), null);
+assert.equal(g.botFeedbackRedirectOf('?section=match'), null);
+assert.equal(g.botFeedbackRedirectOf(''), null);
+{
+  const botPageSrc = text('../xs/web/bot/BotPage.tsx');
+  assert.ok(!botPageSrc.includes("id: 'feedback'"), 'BotPage 不再列出问题反馈格');
+  assert.ok(!botPageSrc.includes('<Board'), 'BotPage 不再直接渲染 Bot 反馈板');
+  assert.ok(botPageSrc.includes('botFeedbackRedirectOf'), 'BotPage 保留 ?section=feedback 客户端兜底重定向');
+  const guideSrc = text('../xs/web/bot/Guide.tsx');
+  assert.ok(guideSrc.includes('to="/bot-feedback"') && !guideSrc.includes('section=feedback'), 'Bot FAQ 底部反馈链接指向 /bot-feedback');
 }
 
 /* -- 问题反馈 -- */

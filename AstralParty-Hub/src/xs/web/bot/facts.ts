@@ -289,13 +289,22 @@ export interface Spot {
  * overview 是旧教程里的“指令总览”，现在是开头那一页下面的全部指令。不认识的都停在开头；
  * 问题删掉了的，去常见问题那一格。
  */
+/** 旧链接 /bot?section=feedback 转到许愿反馈下的 Bot 反馈页，保留其他参数。 */
+export function botFeedbackRedirectOf(search: string): string | null {
+  const params = new URLSearchParams(search);
+  if ((params.get('section') ?? '').trim().toLowerCase() !== 'feedback') return null;
+  params.delete('section');
+  const query = params.toString();
+  return `/bot-feedback${query ? `?${query}` : ''}`;
+}
+
 export function spotOf(section: string | null, hash: string, groups: readonly Group[], faqs: readonly BotFaqItem[]): Spot {
   const mark = hash.replace(/^#/u, '');
   const command = mark.startsWith('cmd-') ? commandOf(groups, mark.slice(4)) : undefined;
   if (command) return { section: command.group.id, all: false, item: command.command.id };
   if (mark.startsWith('faq-')) return { section: 'faq', all: false, item: faqs.find(({ id }) => id === nowOf(mark))?.id ?? '' };
   const id = (section ?? '').trim().toLowerCase();
-  const known = id === 'faq' || id === 'feedback' || groups.some((group) => group.id === id);
+  const known = id === 'faq' || groups.some((group) => group.id === id);
   return { section: known ? id : '', all: id === 'overview', item: '' };
 }
 

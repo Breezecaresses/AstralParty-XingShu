@@ -10,6 +10,15 @@ export const WISH_PLATFORMS: readonly ModWishPlatform[] = ['both', 'pc', 'androi
 export const WISH_STATUSES: readonly ModWishStatus[] = ['open', 'planned', 'building', 'shipped', 'declined'];
 export const WISH_SORTS: readonly ModWishSort[] = ['hot', 'latest', 'shipped'];
 
+export type WishesTab = 'wishes' | 'feedback' | 'bot-feedback';
+
+export function wishesTabOf(pathname: string, params: URLSearchParams): WishesTab {
+  const tab = (params.get('tab') ?? '').trim().toLowerCase();
+  if (pathname === '/bot-feedback' || tab === 'bot-feedback') return 'bot-feedback';
+  if (pathname === '/feedback' || tab === 'feedback') return 'feedback';
+  return 'wishes';
+}
+
 export const LIMITS = {
   title: { least: 3, most: 80 },
   detail: { least: 6, most: 1500 },

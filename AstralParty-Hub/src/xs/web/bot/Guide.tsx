@@ -205,7 +205,7 @@ export function Guide({ spot: { section, all, item }, groups, box }: { spot: Spo
           )}
         </div>
         {asking && !searching && (
-          <p className="xsbt-more">{zh ? '还是没有解决？' : 'Still stuck?'}<Link to={{ search: '?section=feedback' }}>{zh ? '写一条反馈' : 'Send feedback'}</Link></p>
+          <p className="xsbt-more">{zh ? '还是没有解决？' : 'Still stuck?'}<Link to="/bot-feedback">{zh ? '写一条反馈' : 'Send feedback'}</Link></p>
         )}
         <p className="xs-sr" role="status">{tally}</p>
       </div>

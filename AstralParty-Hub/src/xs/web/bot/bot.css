@@ -5,7 +5,7 @@
    ========================================================================== */
 
 /* 气泡的颜色：--say 是清单里能发的话，聊天窗口里的换成黄的；--asked 是人平常说的话，--answer 是星枢说的。 */
-.xsbt {
+:is(.xsbt, .xsws--bot) {
   --side: #0d0a14;
   --say: #e2daf2;
   --say-f: #221e2e;
@@ -15,7 +15,7 @@
   --answer-f: #f4f1f9;
 }
 
-.xsbt[data-xs-scheme='dark'] {
+:is(.xsbt, .xsws--bot)[data-xs-scheme='dark'] {
   --side: #191524;
   --say: #3a3352;
   --say-f: #f4f1f9;
@@ -429,7 +429,7 @@
 }
 
 /* -- 聊天窗口 ------------------------------------------------------------------------------ */
-.xsbt .xsl-side {
+:is(.xsbt, .xsws--bot) .xsl-side {
   top: 24px;
 }
 
@@ -659,7 +659,7 @@
 }
 
 /* 处理到哪一步：空格、半格、满格，关闭了的中间一道。 */
-.xsbt .xsbt-step {
+:is(.xsbt, .xsws--bot) .xsbt-step {
   flex: 0 0 auto;
   width: 16px;
   height: 16px;
@@ -668,15 +668,15 @@
   background: none;
 }
 
-.xsbt .xsbt-step[data-status='investigating'] {
+:is(.xsbt, .xsws--bot) .xsbt-step[data-status='investigating'] {
   background: linear-gradient(90deg, currentColor 50%, transparent 50%);
 }
 
-.xsbt .xsbt-step[data-status='resolved'] {
+:is(.xsbt, .xsws--bot) .xsbt-step[data-status='resolved'] {
   background: currentColor;
 }
 
-.xsbt .xsbt-step[data-status='closed'] {
+:is(.xsbt, .xsws--bot) .xsbt-step[data-status='closed'] {
   background: linear-gradient(transparent 5px, currentColor 5px 7px, transparent 7px);
 }
 
@@ -924,17 +924,17 @@
     max-width: none;
   }
 
-  .xsbt .xsw-acts > .xs-btn {
+  :is(.xsbt, .xsws--bot) .xsw-acts > .xs-btn {
     max-width: 100%;
   }
 
   /* 换到下一行时和上面的按钮对齐。 */
-  .xsbt .xsw-acts > .xs-btn--quiet {
+  :is(.xsbt, .xsws--bot) .xsw-acts > .xs-btn--quiet {
     padding-inline: 6px;
   }
 
   /* 几个字的和一个字的排在一起，按字数分宽度，才不会折成两行。 */
-  .xsbt .xsw-seg {
+  :is(.xsbt, .xsws--bot) .xsw-seg {
     grid-auto-columns: auto;
   }
 
@@ -1024,7 +1024,7 @@
     forced-color-adjust: none;
   }
 
-  .xsw .xsbt .xsbt-step {
+  .xsw :is(.xsbt, .xsws--bot) .xsbt-step {
     color: CanvasText;
     forced-color-adjust: none;
   }

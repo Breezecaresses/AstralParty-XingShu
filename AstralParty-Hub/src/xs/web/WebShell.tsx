@@ -219,6 +219,7 @@ function Footer() {
       <ul>
         <li><Link to="/wishes">{zh ? 'Mod 许愿台' : 'Mod Wishlist'}</Link></li>
         <li><Link to="/feedback">{zh ? '问题反馈' : 'Feedback'}</Link></li>
+        <li><Link to="/bot-feedback">{zh ? 'Bot 反馈' : 'Bot Feedback'}</Link></li>
         <li><Link to="/extensions/creator">{zh ? '开发者投稿' : 'Creators'}</Link></li>
         <li><button type="button" onClick={openContact}>{zh ? 'QQ 群' : 'QQ groups'}</button></li>
         <li><a href={DISCORD_URL} target="_blank" rel="noreferrer">Discord</a></li>
