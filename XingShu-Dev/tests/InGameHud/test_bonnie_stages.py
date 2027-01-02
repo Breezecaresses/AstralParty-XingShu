@@ -45,7 +45,7 @@ class HeroToolsContracts(unittest.TestCase):
         order, names = (centre.split(" " + name + " = new", 1)[1].split("};", 1)[0] for name in ("DISPLAY_TAB_ORDER", "TAB_NAMES"))
         self.assertEqual(1, len(re.findall(r"^\s+49,", order, re.M)))
         self.assertEqual("角色专属", re.findall(r'^\s+"([^"]*)"', names, re.M)[49])
-        self.assertIn('case 49: return LauncherModules.CanLoad("BonnieStagesRuntime");', centre)
+        self.assertIn('case 49: return LauncherModules.CanLoad("BonnieStagesRuntime") || LauncherModules.CanLoad("EmmaCardPeekRuntime");', centre)
         for name in ("CenterGlyphs", "CenterPictures"):
             self.assertEqual(1, read("UI/Center/" + name + ".cs").count('["hero-tools"] = '), name)
 

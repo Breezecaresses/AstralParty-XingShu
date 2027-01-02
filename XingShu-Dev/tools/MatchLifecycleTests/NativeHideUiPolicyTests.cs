@@ -21,7 +21,7 @@ namespace XingShu.Tests
 
         private static int Main()
         {
-            // 1. All 8 standard Hide[0:show, 1:hide] windows
+            // 1. All 9 standard Hide[0:show, 1:hide] windows (including Emma card-select LoseCardWindow)
             string[] standardWindows =
             {
                 "UIRelicWindow",
@@ -31,7 +31,8 @@ namespace XingShu.Tests
                 "UILandRelicWindow",
                 "UILandPursuitWindow",
                 "UILandVendorWindow",
-                "UIATMWindow"
+                "UIATMWindow",
+                "UILoseCardWindow"
             };
             foreach (string w in standardWindows)
             {

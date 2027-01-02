@@ -119,6 +119,20 @@ internal static class CenterCatalog
         return items;
     }
 
+    private static CenterItem[] Join(params CenterItem[][] groups)
+    {
+        int total = 0;
+        for (int i = 0; i < groups.Length; i++) total += groups[i].Length;
+        var all = new CenterItem[total];
+        int at = 0;
+        for (int i = 0; i < groups.Length; i++)
+        {
+            Array.Copy(groups[i], 0, all, at, groups[i].Length);
+            at += groups[i].Length;
+        }
+        return all;
+    }
+
     private static CenterItem Twice(CenterItem item)
     {
         item.Twice = true;
@@ -468,12 +482,19 @@ internal static class CenterCatalog
         // Another character is one more line of Owners, with its settings in For; what it does is a switch, also in SumOf.
         new CenterFeature
         {
-            Group = "team", Id = "hero-tools", Tab = 49, Title = "角色|专属", Old = "隐匿调查 真相揭露 调查目标 阶段", SumOf = new[] { "bonnie" },
+            Group = "team", Id = "hero-tools", Tab = 49, Title = "角色|专属", Old = "隐匿调查 真相揭露 调查目标 阶段 艾玛 樱羽艾玛 发牌 小眼睛 隐藏 可能性 选牌", SumOf = new[] { "bonnie", "emma" },
             What = "为某一个角色单独做的功能，不玩那个角色时不会显示。选一个角色来设置。",
-            Owners = new[] { new CenterOwner { Id = "bonnie", Hero = 127, Name = "邦妮" } },
-            First = For("bonnie",
-                S("bonnie", "事件进度", "合作模式里显示“隐匿调查”到了哪个阶段，下次击倒调查目标会推进到哪里。鼠标停在上面，或在手机上点一下，可以看每个阶段的效果"),
-                Live(G("bonnie-style", "样式", null, "四瓣花", "旗子楼梯", "案件剪报")), R("bonnie-size", "大小", 60, 130, 5, hint: "会挡住手牌时自动缩小")),
+            Owners = new[]
+            {
+                new CenterOwner { Id = "bonnie", Hero = 127, Name = "邦妮" },
+                new CenterOwner { Id = "emma", Hero = 308, Name = "艾玛" },
+            },
+            First = Join(
+                For("bonnie",
+                    S("bonnie", "事件进度", "合作模式里显示“隐匿调查”到了哪个阶段，下次击倒调查目标会推进到哪里。鼠标停在上面，或在手机上点一下，可以看每个阶段的效果"),
+                    Live(G("bonnie-style", "样式", null, "四瓣花", "旗子楼梯", "案件剪报")), R("bonnie-size", "大小", 60, 130, 5, hint: "会挡住手牌时自动缩小")),
+                For("emma",
+                    S("emma", "发牌页面可隐藏", "艾玛发动技能选牌时，在右下角加上与商店、选筹码相同的小眼睛按钮；点击可收起页面查看棋盘、怪物分布和队友状态，再点恢复"))),
         },
 
         // ── 自动处理 ──
@@ -630,6 +651,7 @@ internal static class CenterCatalog
             {
                 N("state"),
                 G("times", "几倍", null, "1.5", "2", "3", "5", "自己调"), When("times", 4, R("own", "自己调", .1f, 10f, .05f, " 倍", false, "低于 0.8 倍时，要开着“超时保护”。用系统组件时，最慢是 0.25 倍。要超过 10 倍，请按加减按钮或快捷键，最高 100 倍")),
+                G("engine", "加速方式", "“游戏内”不用安装别的东西，电脑和手机都能用。“系统组件”直接加快整个游戏程序，只有电脑能用，要先在启动器的加速设置里安装", "游戏内", "系统组件"),
                 G("mine", "轮到我操作时", "掷骰、出牌、选牌、防御和投票时", "不变", "原速", "1.5 倍", "2 倍"),
                 G("replay", "看回放时", "回放自己也在加快时，取快的那个，不会相乘", "不变", "原速", "2 倍", "3 倍", "5 倍"),
                 S("match", "只在对局里加速", "在大厅和房间里保持原速"),
@@ -643,7 +665,6 @@ internal static class CenterCatalog
                 S("always", "原速时也多停"),
                 P("clocks", "按真实时间走的倒计时", "没有勾选的会和游戏一起变快。你自己选角色和操作的时间始终不变", "别人的操作", "结算", "房间等待", "剧情", "消息和弹窗"),
                 R("hold", "按住快捷键时加速到", 1.5f, 10f, .5f, " 倍", false, "先在下面设好“按住临时加速”的按键。没有开启加速时也能用"),
-                G("engine", "加速方式", "“游戏内”不用安装别的东西，电脑和手机都能用。“系统组件”直接加快整个游戏程序，只有电脑能用，要先在启动器的加速设置里安装", "游戏内", "系统组件"),
             },
             Keys = new[]
             {

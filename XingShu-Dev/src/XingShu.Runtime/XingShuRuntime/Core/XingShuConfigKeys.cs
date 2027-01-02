@@ -1243,4 +1243,8 @@ internal static class XingShuConfigKeys
 	internal const bool BonnieStagesEnabledDefault = true;
 	internal const string BonnieStagesStyle = "XINGSHU_BONNIE_STAGES_STYLE";
 	internal const string BonnieStagesSize = "XINGSHU_BONNIE_STAGES_SIZE";
+
+	// 角色专属模块（hero-tools）里的艾玛发牌隐藏：选牌弹窗右下角小眼睛收起查看棋盘
+	internal const string EmmaCardPeekEnabled = "XINGSHU_EMMA_CARD_PEEK_ENABLED";
+	internal const bool EmmaCardPeekEnabledDefault = true;
 }

@@ -107,6 +107,7 @@ private static void BindTeam(CenterStore s)
     s.Switch("hero-tools/bonnie", () => BonnieStagesRuntime.IsEnabled, on => BonnieStagesRuntime.IsEnabled = on, XingShuConfigKeys.BonnieStagesEnabledDefault);
     s.Choice("hero-tools/bonnie-style", () => (int)BonnieStagesRuntime.Style, i => BonnieStagesRuntime.Style = (BonnieStyle)i, 0);
     s.Percent("hero-tools/bonnie-size", () => BonnieStagesRuntime.Size, v => BonnieStagesRuntime.Size = v, 1f);
+    s.Switch("hero-tools/emma", () => EmmaCardPeekRuntime.IsEnabled, on => EmmaCardPeekRuntime.IsEnabled = on, XingShuConfigKeys.EmmaCardPeekEnabledDefault);
 
     // ── battle-stats ──
     s.Switch("battle-stats/on",

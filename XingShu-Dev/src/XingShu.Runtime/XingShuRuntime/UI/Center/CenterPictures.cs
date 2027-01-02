@@ -50,6 +50,7 @@ internal static class CenterPictures
         ["player-star-buffs"] = Match(0, 50, 260, StarBuffs),
         ["hero-tools"] = Moment(290, 130, 380, HeroTools, true),
         ["hero-tools/bonnie"] = Match(196, 296, 250, BonnieStages),
+        ["hero-tools/emma"] = Moment(240, 132, 480, EmmaCardPeek, true),
         ["auto-praise"] = Moment(10, 104, 400, AutoPraise, true),
         ["party-detector"] = Match(-7, 116, 230, PartyDetector),
         ["battle-profile"] = Moment(240, 110, 480, BattleProfile, true),
@@ -869,6 +870,30 @@ internal static class CenterPictures
         if (style == 2) s.Head(127, x + 10f, y + 8f, 36f);
         s.Words("阶段 2", x + (style == 2 ? 58f : 62f), y + 21f, 21f, style == 2 ? Ink : White, Left, style != 2);
         s.Words("击倒后 → 阶段 3", x + (style == 2 ? 121f : 124f), y + (style == 2 ? 43f : 44f), 14f, White);
+    }
+
+    // Three skill cards with the confirm button below, and the eye button at the lower right to fold them away.
+    private static void EmmaCardPeek(CenterSketch s)
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            float cx = 312f + i * 116f;
+            bool picked = i == 2;
+            s.Box(cx, 170f, 100f, 134f, 0x352E4A, 8f, 3f, picked ? Pink : Ink);
+            s.Rect(cx + 8f, 178f, 84f, 70f, 4f, picked ? 0x5B4A73 : 0x4A4163);
+            s.Rect(cx + 12f, 256f, 76f, 12f, 4f, 0x6A6087);
+            s.Rect(cx + 12f, 276f, 58f, 8f, 3f, 0x544C6D);
+        }
+        s.Box(434f, 316f, 92f, 28f, Pink, 14f, 2.5f);
+        s.Words("确认", 480f, 336f, 14f, White);
+        // The eye button added at the lower right.
+        const float ex = 668f, ey = 320f;
+        s.Coin(ex, ey, 26f, Yellow, 3.5f, Ink);
+        s.Oval(ex, ey, 16f, 10f, Ink);
+        s.Oval(ex, ey, 12.5f, 7f, White);
+        s.Circle(ex, ey, 5f, Ink);
+        s.Circle(ex + 1.5f, ey - 1.5f, 1.8f, White);
+        s.Words("隐藏", ex, ey + 38f, 12f, White, Middle, true);
     }
 
     // One square for every time: yellow what was there before, pink what this match has added.

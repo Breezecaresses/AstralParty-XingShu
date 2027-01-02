@@ -66,7 +66,8 @@ internal static class NativeHideUiPolicy
             || string.Equals(typeName, "UILandRelicWindow", StringComparison.Ordinal)
             || string.Equals(typeName, "UILandPursuitWindow", StringComparison.Ordinal)
             || string.Equals(typeName, "UILandVendorWindow", StringComparison.Ordinal)
-            || string.Equals(typeName, "UIATMWindow", StringComparison.Ordinal))
+            || string.Equals(typeName, "UIATMWindow", StringComparison.Ordinal)
+            || string.Equals(typeName, "UILoseCardWindow", StringComparison.Ordinal))
         {
             return hideIndex.HasValue && hideIndex.Value != 0;
         }

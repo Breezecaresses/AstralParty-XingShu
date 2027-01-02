@@ -18,7 +18,7 @@ const COPY: Record<string, { name?: string; brief: string }> = {
   'chip-tracker': { name: '筹码选择|追踪', brief: '显示全员的筹码三选一和刷新历史' },
   'party-detector': { name: '组队开黑|查询', brief: '识别其他玩家中谁与谁组队' },
   'battle-profile': { name: '局内查看|主页', brief: '对局与选人时直接查看真人玩家个人主页，加好友、拉黑与查战绩' },
-  'hero-tools': { brief: '为某个角色单独做的功能。邦妮：显示隐匿调查到了哪个阶段' },
+  'hero-tools': { brief: '为某个角色单独做的功能。邦妮：隐匿调查阶段；艾玛：发牌页面可点小眼睛隐藏' },
   'mission-panel': { brief: '在对局菜单、建房页和房间里查看活动任务还差多少' },
   'mutator-aid': { brief: '这一局的畸变会影响你当前的选择时，提前说明后果' },
   'skill-choice-showcase': { name: '技能选牌|透视', brief: '队友用技能选牌时，显示选项和结果' },

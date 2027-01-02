@@ -705,7 +705,8 @@ namespace XingShuRuntime.Utilities
             if (!SimpleSingletonProvider<UIManager>.hasInstance) return false;
             var ui = SimpleSingletonProvider<UIManager>.inst;
             if (ShownNativeWindows.Find<FightWindow>(ui) != null) return true;
-            if (ShownNativeWindows.Find<LoseCardWindow>(ui) != null) return true;
+            var loseWin = ShownNativeWindows.Find<LoseCardWindow>(ui);
+            if (loseWin != null && !NativeHideUiHelper.IsWindowInHideUi(loseWin)) return true;
             if (ShownNativeWindows.Find<LandEventWindow>(ui) != null) return true;
             if (ShownNativeWindows.Find<RelicWindow>(ui) != null) return true;
             if (ShownNativeWindows.Find<ChooseRoundCardWindow>(ui) != null) return true;
