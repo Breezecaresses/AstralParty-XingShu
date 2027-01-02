@@ -368,7 +368,8 @@ internal sealed partial class AssistBallGUI
 	private bool TellsMedal(double now)
 	{
 		if (now < _tellsAfter && _tellsAfter - now <= TellsAgain || !Case.Untold || !_onlookers.InFront) return false;
-		if (!CanGreet() || !_medalOn) return false;
+		// It hops out of the ball, so it waits while that is on the desk.
+		if (_away || !CanGreet() || !_medalOn) return false;
 		BallMedal medal = Case.Tell(out int others);
 		if (medal == null) return false;
 		// Before it is shown, so that it does not come again and again if something goes wrong.

@@ -39,8 +39,7 @@ pub fn bring(pid: u32) -> Outcome {
         }
         // Only the process that got the last input may set the foreground window. A mouse event that neither moves
         // nor clicks counts as input and does nothing else.
-        let nothing = Input { kind: INPUT_MOUSE, mouse: MouseInput::default() };
-        SendInput(1, &nothing, std::mem::size_of::<Input>() as i32);
+        nudge();
         SetForegroundWindow(window);
     }
     // The switch happens on the threads of the two windows; when restoring from minimized, re-try once un-minimized.
@@ -53,8 +52,7 @@ pub fn bring(pid: u32) -> Outcome {
             }
             if !retried_after_restore && pid_of(window) == pid && IsIconic(window) == 0 {
                 retried_after_restore = true;
-                let nothing = Input { kind: INPUT_MOUSE, mouse: MouseInput::default() };
-                SendInput(1, &nothing, std::mem::size_of::<Input>() as i32);
+                nudge();
                 SetForegroundWindow(window);
                 if pid_of(GetForegroundWindow()) == pid {
                     return Outcome::Front;
@@ -83,7 +81,7 @@ pub fn bring(_pid: u32) -> Outcome {
 
 /// Of the visible windows without an owner, the one Unity draws in; else the largest one.
 #[cfg(windows)]
-fn main_window(pid: u32) -> Option<win32::Window> {
+pub(crate) fn main_window(pid: u32) -> Option<win32::Window> {
     use win32::*;
     if pid == 0 {
         return None;
@@ -129,7 +127,7 @@ fn score(class: &str, width: i32, height: i32) -> i64 {
 }
 
 #[cfg(windows)]
-unsafe fn pid_of(window: win32::Window) -> u32 {
+pub(crate) unsafe fn pid_of(window: win32::Window) -> u32 {
     let mut pid = 0;
     if !window.is_null() {
         unsafe { win32::GetWindowThreadProcessId(window, &mut pid) };
@@ -138,7 +136,7 @@ unsafe fn pid_of(window: win32::Window) -> u32 {
 }
 
 #[cfg(windows)]
-mod win32 {
+pub(crate) mod win32 {
     use std::ffi::c_void;
 
     pub type Window = *mut c_void;
@@ -199,6 +197,11 @@ mod win32 {
         pub fn SetForegroundWindow(window: Window) -> i32;
         pub fn SendInput(count: u32, inputs: *const Input, size: i32) -> u32;
         pub fn FlashWindowEx(info: *const FlashInfo) -> i32;
+    }
+
+    pub unsafe fn nudge() {
+        let nothing = Input { kind: INPUT_MOUSE, mouse: MouseInput::default() };
+        unsafe { SendInput(1, &nothing, std::mem::size_of::<Input>() as i32) };
     }
 }
 

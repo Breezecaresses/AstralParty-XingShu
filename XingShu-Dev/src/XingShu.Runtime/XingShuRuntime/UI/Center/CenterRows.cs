@@ -626,6 +626,25 @@ internal sealed partial class CenterWindow
         return quick;
     }
 
+    /// <summary>What the small panel shows, for whoever shows the same elsewhere.</summary>
+    internal List<KeyValuePair<CenterFeature, bool>> QuickNow()
+    {
+        var now = new List<KeyValuePair<CenterFeature, bool>>();
+        foreach (string id in QuickOnes())
+        {
+            CenterFeature feature = Find(id);
+            now.Add(new KeyValuePair<CenterFeature, bool>(feature, IsOn(feature)));
+        }
+        return now;
+    }
+
+    /// <summary>The same as a click on its line, when it is not like that already.</summary>
+    internal void Turn(string id, bool on)
+    {
+        CenterFeature feature = Find(id);
+        if (feature != null && HasSwitch(feature) && IsOn(feature) != on) Flip(feature);
+    }
+
     private float DrawQuickPicks(CenterNode into, float x, float y, float w)
     {
         CenterNode line = into.Group(x, y, w, 0f, "quick");

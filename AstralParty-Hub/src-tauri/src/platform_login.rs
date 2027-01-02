@@ -18,7 +18,7 @@ const DISABLED: &str = "disabled";
 
 fn trusted_store(label: &str, url: &Url, probe: bool, dev: bool) -> Option<&'static str> {
     if label != "main" || probe || !url.username().is_empty() || url.password().is_some()
-        || url.query_pairs().any(|(key, value)| key == "window" && matches!(value.as_ref(), "splash" | "module-ball"))
+        || url.query_pairs().any(|(key, value)| key == "window" && matches!(value.as_ref(), "splash" | "desk-ball" | "desk-ball-panel"))
     {
         return None;
     }
@@ -229,7 +229,7 @@ mod tests {
         let origin = Url::parse("http://tauri.localhost/platform-account?tab=profile").unwrap();
         assert_eq!(trusted_store("main", &origin, false, false), Some("platform-login"));
         assert!(trusted_store("main", &origin, false, true).is_none());
-        for label in ["splash", "module-ball", "preview"] {
+        for label in ["splash", "desk-ball", "desk-ball-panel", "preview"] {
             assert!(trusted_store(label, &origin, false, false).is_none());
         }
         assert!(trusted_store("main", &origin, true, false).is_none());
@@ -237,7 +237,7 @@ mod tests {
             "https://example.org/", "http://tauri.localhost.evil.test/", "http://tauri.localhost:1420/",
             "http://game-art.localhost/", "http://lobby-media.localhost/", "file:///C:/test/index.html",
             "http://user@tauri.localhost/", "http://tauri.localhost/index.html?window=splash",
-            "http://tauri.localhost/?window=module-ball", "http://localhost:1421/",
+            "http://tauri.localhost/?window=desk-ball", "http://tauri.localhost/index.html?window=desk-ball-panel", "http://localhost:1421/",
         ] {
             for dev in [false, true] {
                 assert!(trusted_store("main", &Url::parse(url).unwrap(), false, dev).is_none(), "{url}");

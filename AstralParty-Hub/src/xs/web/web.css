@@ -453,16 +453,11 @@ html.xsw-html:has(dialog[open]) {
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
-  background: transparent;
-  color: var(--xs-text);
 }
 
 .xsw-mark > svg {
   display: block;
-  width: 100%;
-  height: 100%;
+  flex: none;
 }
 
 /* -- 顶栏 --------------------------------------------------------------------- */

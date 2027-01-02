@@ -116,17 +116,43 @@ internal sealed class AutoFrontRuntime : MonoBehaviour
     /// <summary>What the server asks of the players. From <see cref="MatchProtocolObserver"/>, once for each message.</summary>
     internal static void Observe(PredictActionS2C model)
     {
-        AutoFrontRuntime self = _instance;
-        if (self == null || !self._enabled || model?.Actions == null || !SimpleSingletonProvider<GameLogicManager>.hasInstance) return;
+        FrontAsks asks = _instance != null && _instance._enabled ? _instance._asks : null;
+        FrontWaiting waits = XingShuBridgeClient.Instance.HubHasDeskBall ? Waits : null;
+        if (asks == null && waits == null || model?.Actions == null || !SimpleSingletonProvider<GameLogicManager>.hasInstance) return;
         GameLogicManager game = SimpleSingletonProvider<GameLogicManager>.inst;
         RoomInfo room = game.room?.curRoomInfo;
         if (room == null || game.account == null || IsAside(game)) return;
         // In these the game sets no clock, see OperationTimer.ActionDownTime.
         bool clock = !room.IsCampaign() && room.MapType != 10 && !room.IsHeroTrial();
         double now = ThinkingClock.RealSeconds();
+        if (waits != null && room.Id != _waitsRoom)
+        {
+            waits.Clear();
+            _waitsRoom = room.Id;
+        }
         foreach (party.model.Action action in model.Actions)
-            // The others are told of some requests as well; the game itself passes over those.
-            if (action != null && !action.NotBro && game.account.IsSelf(action.PlayerId)) self._asks.Add(action.Sn, action.Id, clock, now);
+        {
+            if (!AsksMe(game, action)) continue;
+            asks?.Add(action.Sn, action.Id, clock, now);
+            waits?.Add(action.Sn, action.Id, clock, now);
+        }
+    }
+
+    // The others are told of some requests as well; the game itself passes over those.
+    private static bool AsksMe(GameLogicManager game, party.model.Action action) =>
+        action != null && !action.NotBro && game.account.IsSelf(action.PlayerId);
+
+    // The clocks of the requests, by their numbers.
+    private static Func<long, bool> Counting()
+    {
+        var clocks = Clocks?.GetValue(null) as IDictionary;
+        return sn => clocks != null && clocks.Contains(sn);
+    }
+
+    private static Func<long, bool> Finished(RoomInfo room)
+    {
+        List<long> done = room?._finishSn;
+        return sn => done != null && done.Contains(sn);
     }
 
     internal static void Answered(BridgeEnvelope message)
@@ -141,6 +167,35 @@ internal sealed class AutoFrontRuntime : MonoBehaviour
         }
         XingShuRuntimeHost.LogLifecycle("[AutoFront] " + _instance._lastWhy + ": " + outcome);
     }
+
+    // ── For the ball on the desk. That has nothing to do with this module being on, or there at all. ──
+
+    // The window is called to the front once for each request, when it is due. If the player left after that, or Windows did
+    // not allow it, the window stays away.
+    private const double ComesBack = 2;
+
+    private static readonly FrontWaiting Waits = new FrontWaiting();
+    private static long _waitsRoom;
+
+    /// <summary>Something waits for the player, and the window will not come back by itself for it. To be asked all the time.</summary>
+    internal static bool WaitsForPlayer()
+    {
+        if (Waits.Count == 0) return false;
+        GameLogicManager game = SimpleSingletonProvider<GameLogicManager>.hasInstance ? SimpleSingletonProvider<GameLogicManager>.inst : null;
+        RoomInfo room = game?.room?.curRoomInfo;
+        RoomController control = game?.room?.roomController;
+        if (room == null || room.Id != _waitsRoom || control == null || StageOf(control.roomStateType) != FrontStage.Running || IsAside(game))
+        {
+            Waits.Clear();
+            return false;
+        }
+        return Waits.Look(Counting(), Finished(room), ThinkingClock.RealSeconds(), (kind, waited) => waited >= ComesBack || !CallsFor(kind));
+    }
+
+    internal static void ForgetWaiting() => Waits.Clear();
+
+    private static bool CallsFor(FrontMoment moment) =>
+        _instance != null && _instance._enabled && Wants(moment) && XingShuBridgeClient.Instance.HubCanBringToFront;
 
     private void OnShortChat(long player, int message)
     {
@@ -208,12 +263,7 @@ internal sealed class AutoFrontRuntime : MonoBehaviour
             FrontSight sight = See(game);
             if (sight.Aside || sight.Stage != FrontStage.Running || _room != 0L && sight.Room != _room) _asks.Clear();
             _room = sight.Room;
-            if (_asks.Count > 0)
-            {
-                List<long> done = game.room?.curRoomInfo?._finishSn;
-                var clocks = Clocks?.GetValue(null) as IDictionary;
-                _asks.Look(sn => clocks != null && clocks.Contains(sn), sn => done != null && done.Contains(sn), now, _told);
-            }
+            if (_asks.Count > 0) _asks.Look(Counting(), Finished(game.room?.curRoomInfo), now, _told);
             _watch.Look(sight, now, _told);
             // Looked at while the player is here as well: what they have seen begin does not call them later.
             FrontMoment? moment = _gate.Pass(_told, _moments, !Application.isFocused, now);

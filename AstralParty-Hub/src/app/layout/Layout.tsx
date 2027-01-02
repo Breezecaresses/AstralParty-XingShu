@@ -22,6 +22,7 @@ import { Dock } from '../../xs/launcher/Dock';
 import { LaunchProvider } from '../../xs/launcher/launchController';
 import { ModsProvider } from '../../xs/launcher/modsController';
 import { LocationDialog } from '../../xs/launcher/LocationDialog';
+import { BallAsks } from '../../xs/launcher/ball/useBallAsks';
 import { FeedbackSpot } from '../../xs/launcher/feedback/FeedbackSpot';
 import { enqueueDroppedModPaths } from '../../shared/modDropBridge';
 import { isReplayDrop, REPLAY_DROP_HINT } from '../../shared/replayDrop';
@@ -365,6 +366,7 @@ export const DesktopLayout: React.FC = () => {
           <StartupSplash key={splashRunId} active={splashMounted} mode="overlay" onReveal={handleSplashReveal} onComplete={handleSplashComplete} onSkip={handleSplashSkip} />
         )}
         <WindowCloseController />
+        <BallAsks />
         <AccountDialogs />
       </div>
       </ModsProvider>

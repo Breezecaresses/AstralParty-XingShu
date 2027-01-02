@@ -62,7 +62,7 @@ FILES = [
     'AstralParty-Hub/docs/specs/qq-bot-profile-access.md',
     'AstralParty-Hub/docs/specs/replay-analysis-v2.md',
     'tools/export_game_catalog.py', 'tools/refresh_hub_catalog.py',
-    'tools/export_item_details.py', 'tools/export_status_names.py', 'tools/export_web_figures.py',
+    'tools/export_item_details.py', 'tools/export_status_names.py', 'tools/export_web_figures.py', 'tools/export_brand_icons.py',
     'tools/export_replay_boards.py', 'tools/export_replay_role_data.py',
     'tools/sync_releases_mirror.py', 'tools/test_desktop_installer_conflicts.py',
     'tools/research/check_shop_defense_runtime.cs',

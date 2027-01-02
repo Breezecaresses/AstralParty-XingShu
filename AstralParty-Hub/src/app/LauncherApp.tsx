@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { useEffect } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { createBrowserRouter, Navigate, RouterProvider, useNavigate } from 'react-router-dom';
 import { I18nProvider } from '../i18n';
@@ -19,28 +19,8 @@ import '../pages/player/library.css';
 import '../styles/aurora.css';
 import '../styles/desktop-shell.css';
 
-const isModulePanel = new URLSearchParams(window.location.search).get('window') === 'module-ball';
-const ModulePanel = lazy(async () => ({ default: (await import('../xs/launcher/ball/BallWindow')).BallWindow }));
-
-if (isModulePanel) document.documentElement.classList.add('xingshu-module-ball');
-
 function LauncherLayout() {
   const navigate = useNavigate();
-  useEffect(() => {
-    if (!isTauriRuntime()) return;
-    let active = true;
-    let stop: (() => void) | undefined;
-    void listen<string>('xingshu:manage-module', ({ payload }) => {
-      if (active && typeof payload === 'string' && /^[a-z0-9-]{2,64}$/.test(payload)) {
-        navigate(`/extensions/launcher?section=discover&module=${encodeURIComponent(payload)}`);
-      }
-    }).then((unlisten) => {
-      if (active) stop = unlisten;
-      else unlisten();
-    }).catch(() => {});
-    return () => { active = false; stop?.(); };
-  }, [navigate]);
-
   // 网页上的“用星枢启动器安装”、游戏里的“写反馈”和看不到队友手牌时的提示会用 xingshu:// 唤起启动器，后端把它换成启动器里的一个地址交过来。
   // 这里只负责转到那个地址，装不装由用户在页面上决定。
   // 启动器原本没开时，地址先存在后端，等页面准备好了来取；已经开着时，后端直接发事件。
@@ -74,7 +54,7 @@ function LauncherLayout() {
   );
 }
 
-const router = isModulePanel ? null : createBrowserRouter([{
+const router = createBrowserRouter([{
   path: '/',
   element: <LauncherLayout />,
   errorElement: <PageTrouble shell />,
@@ -122,7 +102,7 @@ const router = isModulePanel ? null : createBrowserRouter([{
 export default function LauncherApp() {
   return (
     <I18nProvider>
-      {router ? <RouterProvider router={router} /> : <Suspense fallback={null}><ModulePanel /></Suspense>}
+      <RouterProvider router={router} />
     </I18nProvider>
   );
 }

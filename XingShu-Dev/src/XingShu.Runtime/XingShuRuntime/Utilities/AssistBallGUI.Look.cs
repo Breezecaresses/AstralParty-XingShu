@@ -173,21 +173,35 @@ internal sealed partial class AssistBallGUI
 	private bool BallAway => AssistBallPolicy.ShouldHide(_autoHide, _autoHide && _dockSide != AssistDockSide.None, XingShuMobileUIHelper.IsMobile,
 		_isDragging, _isHoveringUGUI, BallOpen, Time.unscaledTime, _lastBallInteraction);
 
+	/// <summary>It is drawn, or would be if the player had not hidden it.</summary>
+	internal bool IsReady => _isUGUIMode ? _ballRootObj != null && _ballView != null && _ballView.Stands.width > 0f : _hasLoggedFallback;
+
+	internal float Size => _ballSize;
+
+	internal float Alpha => _ballAlpha;
+
+	internal BallLook LookNow => _ballLook ??= BallLook.Find(XingShuConfigService.GetString(XingShuConfigKeys.AssistLook, XingShuConfigKeys.AssistLookDefault));
+
+	/// <summary>The number on the ball, or nothing at the usual speed.</summary>
+	internal static string SpeedNow()
+	{
+		float speed = SpeedControls.Applied;
+		return SpeedRules.IsNormal(speed) ? "" : SpeedOnBall(speed);
+	}
+
 	private void DrawBall()
 	{
-		if (_ballLook == null) _ballLook = BallLook.Find(XingShuConfigService.GetString(XingShuConfigKeys.AssistLook, XingShuConfigKeys.AssistLookDefault));
 		if (_ballSpeedRead < 0f || Mathf.Abs(Time.unscaledTime - _ballSpeedRead) >= SpeedReadAgain)
 		{
 			_ballSpeedRead = Time.unscaledTime;
-			float speed = SpeedControls.Applied;
-			_ballSpeed = SpeedRules.IsNormal(speed) ? "" : SpeedOnBall(speed);
+			_ballSpeed = SpeedNow();
 		}
 		float scale = EffectiveScale;
 		Vector2 stands = _ballButtonRt.anchoredPosition;
 		bool docked = _autoHide && _dockSide != AssistDockSide.None;
 		_ballView.Tick(new BallMotion.State
 		{
-			Look = _ballLook,
+			Look = LookNow,
 			Open = BallOpen,
 			Press = _isDragging,
 			Drag = _isDragging && _hasMoved,

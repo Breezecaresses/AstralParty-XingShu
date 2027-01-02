@@ -15,7 +15,7 @@ async function hideToTray(): Promise<void> {
 }
 
 /** 窗口收在托盘里、或者最小化着时，要人看的东西叫出来才看得到。本来就在最前面的不受影响。 */
-const showWindow = () => invoke('module_panel_open_main').catch(() => {});
+const showWindow = () => invoke('desk_ball_open_hub').catch(() => {});
 
 /** 退出星枢；如果有下好的新版本安排在“退出时安装”，就顺便装上。 */
 async function quitApp(): Promise<void> {

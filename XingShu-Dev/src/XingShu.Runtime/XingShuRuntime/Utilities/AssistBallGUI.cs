@@ -184,6 +184,9 @@ internal sealed partial class AssistBallGUI : MonoBehaviour
 	}
 	private bool _visible = true;
 
+	// It is on the desk of the computer for now, drawn by the launcher. Never on a phone.
+	private bool _away;
+
 	private bool _menuOpen;
 
 	private int _currentTab;
@@ -400,6 +403,11 @@ internal sealed partial class AssistBallGUI : MonoBehaviour
 
 	public bool IsVisible => _visible;
 
+	internal bool IsAway => _away;
+
+	/// <summary>It can be seen in the game now.</summary>
+	internal bool IsHere => _visible && !_away;
+
 	public bool IsMenuOpen => _menuOpen;
 
 	internal static void NotifyOfficialModulesChanged()
@@ -525,8 +533,8 @@ internal sealed partial class AssistBallGUI : MonoBehaviour
 
 	private void Awake()
 	{
-		XingShuOverlayInput.Register(this, () => _visible, () => (!_isUGUIMode) ? XingShuOverlayInput.ScaledRect(_ballRect, EffectiveScale) : XingShuOverlayInput.ScreenRect(_ballTouchRt));
-		XingShuOverlayInput.Register(this, () => _visible && _menuOpen && !XingShuRuntime.UI.XingShuUICenter.BoardActive, () => (!_isUGUIMode) ? XingShuOverlayInput.ScaledRect(_menuRect, EffectiveScale) : XingShuOverlayInput.ScreenRect(_windowPanelRt));
+		XingShuOverlayInput.Register(this, () => IsHere, () => (!_isUGUIMode) ? XingShuOverlayInput.ScaledRect(_ballRect, EffectiveScale) : XingShuOverlayInput.ScreenRect(_ballTouchRt));
+		XingShuOverlayInput.Register(this, () => IsHere && _menuOpen && !XingShuRuntime.UI.XingShuUICenter.BoardActive, () => (!_isUGUIMode) ? XingShuOverlayInput.ScaledRect(_menuRect, EffectiveScale) : XingShuOverlayInput.ScreenRect(_windowPanelRt));
 		InitLogFile();
 		LogAssist("AssistBallGUI 插件唤醒 (Awake)");
 		Instance = this;
@@ -613,7 +621,6 @@ internal sealed partial class AssistBallGUI : MonoBehaviour
 		try
 		{
 			_autoHide = XingShuConfigService.GetBool(XingShuConfigKeys.AssistAutoHide, XingShuConfigKeys.AssistAutoHideDefault);
-			_visible = true;
 			float defaultSize = XingShuMobileUIHelper.IsMobile ? XingShuConfigKeys.AssistSizeMobileDefault : XingShuConfigKeys.AssistSizeDesktopDefault;
 			_ballSize = XingShuConfigService.GetFloat(XingShuConfigKeys.AssistSize, defaultSize);
 			bool migrateSize = XingShuMobileUIHelper.IsMobile && !XingShuConfigService.HasKey(XingShuConfigKeys.AssistMobileSizeV2Applied);
@@ -2186,6 +2193,12 @@ internal sealed partial class AssistBallGUI : MonoBehaviour
 			SetVisible(visible: true);
 			return;
 		}
+		// Whoever asks for it in the game gets it in the game.
+		if (_away)
+		{
+			SetAway(false);
+			_visible = false;
+		}
 		SetVisible(!_visible);
 		if (_visible)
 		{
@@ -2210,6 +2223,24 @@ internal sealed partial class AssistBallGUI : MonoBehaviour
 		{
 			SyncLayout(force: true);
 		}
+	}
+
+	/// <summary>Puts it away while the launcher shows it on the desk. What the player has chosen with the key stays as it is, and so does the centre.</summary>
+	internal void SetAway(bool away)
+	{
+		if (XingShuMobileUIHelper.IsMobile || _away == away) return;
+		if (away)
+		{
+			// The launcher needs to know where it stands, also when it was not seen here yet.
+			if (_ballView != null && _ballView.Stands.width <= 0f) DrawBall();
+			CancelPointer();
+			SetMenuOpen(open: false);
+			_uguiHoverTimer = 0f;
+			if (_uguiTooltipObj != null) _uguiTooltipObj.SetActive(false);
+		}
+		_away = away;
+		ApplyBallVisibility();
+		if (!away) SyncLayout(force: true);
 	}
 
 	public void ToggleMenu()
@@ -2246,14 +2277,15 @@ internal sealed partial class AssistBallGUI : MonoBehaviour
 			}
 		}
 		ApplyMenuVisibility();
-		XingShuRuntime.UI.XingShuUICenter.SetQuickOpen(_visible && _menuOpen, BallOnScreen);
+		XingShuRuntime.UI.XingShuUICenter.SetQuickOpen(IsHere && _menuOpen, BallOnScreen);
 	}
 
-	// The same for whoever has to stay out of its way. Empty while it is not there.
+	// The same for whoever has to stay out of its way. Empty while it is not there. On the desk it keeps its place here, or
+	// everything around it would move with every look at another window.
 	internal static Rect BallShare => Instance == null || !Instance._visible ? default(Rect) : Instance.BallOnScreen;
 
 	// In shares of the screen, from its upper left corner.
-	private Rect BallOnScreen
+	internal Rect BallOnScreen
 	{
 		get
 		{
@@ -2268,7 +2300,7 @@ internal sealed partial class AssistBallGUI : MonoBehaviour
 	{
 		if (_ballRootObj != null)
 		{
-			if (_ballRootObj.activeSelf != _visible) _ballRootObj.SetActive(_visible);
+			if (_ballRootObj.activeSelf != IsHere) _ballRootObj.SetActive(IsHere);
 		}
 	}
 
@@ -2276,7 +2308,7 @@ internal sealed partial class AssistBallGUI : MonoBehaviour
 	{
 		if (_menuRootObj != null)
 		{
-			_menuRootObj.SetActive(_visible && _menuOpen && !XingShuRuntime.UI.XingShuUICenter.BoardActive);
+			_menuRootObj.SetActive(IsHere && _menuOpen && !XingShuRuntime.UI.XingShuUICenter.BoardActive);
 		}
 	}
 
@@ -2416,7 +2448,7 @@ internal sealed partial class AssistBallGUI : MonoBehaviour
 
 	internal void PointerDown(PointerEventData e)
 	{
-		if (_visible && _pointerId == int.MinValue)
+		if (IsHere && _pointerId == int.MinValue)
 		{
 			if (e.button == PointerEventData.InputButton.Left)
 			{
@@ -2635,6 +2667,10 @@ internal sealed partial class AssistBallGUI : MonoBehaviour
 						return;
 					}
 					_visible = true;
+				}
+				if (_away)
+				{
+					return;
 				}
 				DrawModernBall();
 				if (_menuOpen && !XingShuRuntime.UI.XingShuUICenter.IsOpen && !XingShuRuntime.UI.XingShuUICenter.BoardActive)

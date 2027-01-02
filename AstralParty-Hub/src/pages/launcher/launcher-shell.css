@@ -1,11 +1,9 @@
 /* ==========================================================================
-   XingShu Launcher Shell — PCL2 Design Tokens, Titlebar, Splash & Motion
+   XingShu Launcher Shell — PCL2 Design Tokens, Titlebar & Motion
    ========================================================================== */
 
 .launcher-frame,
-.launcher-frame[data-pcl-theme='azure'],
-.pcl-splash-standalone,
-.pcl-splash-standalone[data-pcl-theme='azure'] {
+.launcher-frame[data-pcl-theme='azure'] {
   --pcl-1: #253042;
   --pcl-2: #0b5bcb;
   --pcl-3: #1370f3;
@@ -15,15 +13,6 @@
   --pcl-7: #e0eafd;
   --pcl-8: #eaf2fe;
   --pcl-3-rgb: 19, 112, 243;
-
-  --pcl-hex-bevel-top: #74c4ff;
-  --pcl-hex-bevel-mid: #1c7ef6;
-  --pcl-hex-bevel-bot: #0a46b8;
-  --pcl-hex-trench-top: #071e4b;
-  --pcl-hex-trench-bot: #0d3278;
-  --pcl-hex-core-top: #46a8ff;
-  --pcl-hex-core-mid: #1370f3;
-  --pcl-hex-core-bot: #0a49b8;
 
   --pcl-title-start: #1269e6;
   --pcl-title-end: #2b83f6;
@@ -73,8 +62,7 @@
   --glass-shadow: var(--pcl-card-shadow);
 }
 
-.launcher-frame[data-pcl-theme='rose'],
-.pcl-splash-standalone[data-pcl-theme='rose'] {
+.launcher-frame[data-pcl-theme='rose'] {
   --pcl-1: #432334;
   --pcl-2: #b93262;
   --pcl-3: #d9467a;
@@ -84,15 +72,6 @@
   --pcl-7: #feeaf2;
   --pcl-8: #fff3f8;
   --pcl-3-rgb: 217, 70, 122;
-
-  --pcl-hex-bevel-top: #ffa6cb;
-  --pcl-hex-bevel-mid: #e45187;
-  --pcl-hex-bevel-bot: #9d2451;
-  --pcl-hex-trench-top: #421226;
-  --pcl-hex-trench-bot: #661b3a;
-  --pcl-hex-core-top: #ff82b4;
-  --pcl-hex-core-mid: #d9467a;
-  --pcl-hex-core-bot: #a42856;
 
   --pcl-title-start: #cf3d71;
   --pcl-title-end: #ea6196;
@@ -109,8 +88,7 @@
   --bg-primary: #fdf4f8;
 }
 
-.launcher-frame[data-pcl-theme='amber'],
-.pcl-splash-standalone[data-pcl-theme='amber'] {
+.launcher-frame[data-pcl-theme='amber'] {
   --pcl-1: #422c18;
   --pcl-2: #a8540b;
   --pcl-3: #c96a12;
@@ -120,15 +98,6 @@
   --pcl-7: #fef1dc;
   --pcl-8: #fff7eb;
   --pcl-3-rgb: 201, 106, 18;
-
-  --pcl-hex-bevel-top: #ffd27d;
-  --pcl-hex-bevel-mid: #e88924;
-  --pcl-hex-bevel-bot: #9c4a08;
-  --pcl-hex-trench-top: #3c1f08;
-  --pcl-hex-trench-bot: #5e310c;
-  --pcl-hex-core-top: #ffaf47;
-  --pcl-hex-core-mid: #c96a12;
-  --pcl-hex-core-bot: #954709;
 
   --pcl-title-start: #bf610e;
   --pcl-title-end: #e58826;
@@ -145,8 +114,7 @@
   --bg-primary: #fdf6ec;
 }
 
-.launcher-frame[data-pcl-theme='mint'],
-.pcl-splash-standalone[data-pcl-theme='mint'] {
+.launcher-frame[data-pcl-theme='mint'] {
   --pcl-1: #1d3b37;
   --pcl-2: #0a7364;
   --pcl-3: #0f8c7a;
@@ -156,15 +124,6 @@
   --pcl-7: #e2f7f3;
   --pcl-8: #effbf8;
   --pcl-3-rgb: 15, 140, 122;
-
-  --pcl-hex-bevel-top: #74e0ce;
-  --pcl-hex-bevel-mid: #1aa692;
-  --pcl-hex-bevel-bot: #096659;
-  --pcl-hex-trench-top: #092c27;
-  --pcl-hex-trench-bot: #0e463e;
-  --pcl-hex-core-top: #41c9b4;
-  --pcl-hex-core-mid: #0f8c7a;
-  --pcl-hex-core-bot: #0a685a;
 
   --pcl-title-start: #0d8271;
   --pcl-title-end: #23a995;
@@ -181,8 +140,7 @@
   --bg-primary: #eef9f6;
 }
 
-.launcher-frame[data-pcl-theme='violet'],
-.pcl-splash-standalone[data-pcl-theme='violet'] {
+.launcher-frame[data-pcl-theme='violet'] {
   --pcl-1: #2b264d;
   --pcl-2: #4b39c2;
   --pcl-3: #5c4ad8;
@@ -192,15 +150,6 @@
   --pcl-7: #ece9fe;
   --pcl-8: #f5f3ff;
   --pcl-3-rgb: 92, 74, 216;
-
-  --pcl-hex-bevel-top: #afa4ff;
-  --pcl-hex-bevel-mid: #6957e3;
-  --pcl-hex-bevel-bot: #3f2fa8;
-  --pcl-hex-trench-top: #1a1540;
-  --pcl-hex-trench-bot: #2b2266;
-  --pcl-hex-core-top: #8f80f5;
-  --pcl-hex-core-mid: #5c4ad8;
-  --pcl-hex-core-bot: #4130b0;
 
   --pcl-title-start: #5342cc;
   --pcl-title-end: #7565e8;
@@ -217,8 +166,7 @@
   --bg-primary: #f2f0fe;
 }
 
-.launcher-frame[data-pcl-theme='obsidian'],
-.pcl-splash-standalone[data-pcl-theme='obsidian'] {
+.launcher-frame[data-pcl-theme='obsidian'] {
   --pcl-1: #e4ebf5;
   --pcl-2: #94a3b8;
   --pcl-3: #3b4758;
@@ -228,15 +176,6 @@
   --pcl-7: #29313e;
   --pcl-8: #212834;
   --pcl-3-rgb: 59, 71, 88;
-
-  --pcl-hex-bevel-top: #94a3b8;
-  --pcl-hex-bevel-mid: #475569;
-  --pcl-hex-bevel-bot: #273244;
-  --pcl-hex-trench-top: #0f141d;
-  --pcl-hex-trench-bot: #192130;
-  --pcl-hex-core-top: #64748b;
-  --pcl-hex-core-mid: #3b4758;
-  --pcl-hex-core-bot: #242d3b;
 
   --pcl-title-start: #1d232e;
   --pcl-title-end: #2b3444;
@@ -459,270 +398,6 @@
   100% {
     opacity: 1;
     transform: none;
-  }
-}
-
-/* --------------------------------------------------------------------------
-   Transparent Standalone Splash Window & Icon-Only PCL Hexagonal Animation
-   -------------------------------------------------------------------------- */
-html.xingshu-splash-window,
-html.xingshu-splash-window body,
-html.xingshu-splash-window #root {
-  background: transparent !important;
-  overflow: hidden !important;
-  margin: 0;
-  padding: 0;
-  width: 100vw;
-  height: 100vh;
-}
-
-.pcl-splash-standalone {
-  width: 100vw;
-  height: 100vh;
-  display: grid;
-  place-items: center;
-  background: transparent;
-  overflow: hidden;
-  --pcl-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --pcl-ease-back: cubic-bezier(0.34, 1.38, 0.64, 1);
-  --pcl-ease-in-out: cubic-bezier(0.42, 0, 0.2, 1);
-}
-
-.pcl-splash-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 9800;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  user-select: none;
-  opacity: 1;
-  transform: scale(1);
-  --pcl-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --pcl-ease-back: cubic-bezier(0.34, 1.38, 0.64, 1);
-  --pcl-ease-in-out: cubic-bezier(0.42, 0, 0.2, 1);
-  transition: opacity 260ms var(--pcl-ease-out), transform 260ms var(--pcl-ease-out);
-}
-
-.pcl-splash-overlay.is-floating {
-  background: transparent;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-
-.pcl-splash-overlay.is-overlay {
-  background: rgba(246, 250, 255, 0.78);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-}
-
-.launcher-frame[data-pcl-theme='obsidian'] .pcl-splash-overlay.is-overlay,
-.xs-shell[data-xs-scheme='dark'] .pcl-splash-overlay.is-overlay {
-  background: rgba(14, 18, 26, 0.56);
-}
-
-.pcl-splash-overlay.is-dissolving {
-  opacity: 0;
-  transform: scale(0.92);
-  pointer-events: none;
-}
-
-.pcl-splash-stage {
-  display: grid;
-  place-items: center;
-}
-
-.pcl-splash-emblem-wrap {
-  width: 236px;
-  height: 236px;
-  display: grid;
-  place-items: center;
-}
-
-.pcl-splash-svg {
-  display: block;
-  overflow: visible;
-}
-
-.pcl-hex-ripple {
-  opacity: 0;
-  transform-origin: 120px 120px;
-  animation: pcl-hex-ripple-wave 820ms var(--pcl-ease-out) 920ms forwards;
-}
-
-.pcl-hex-float {
-  transform-origin: 120px 120px;
-  animation: pcl-hex-float 1600ms ease-in-out 620ms infinite alternate;
-}
-
-.pcl-hex-body {
-  opacity: 0;
-  transform-origin: 120px 120px;
-  animation: pcl-hex-assemble 600ms var(--pcl-ease-back) 20ms forwards;
-}
-
-.pcl-hex-bracket {
-  opacity: 0;
-  transform-origin: 120px 120px;
-}
-
-.pcl-hex-bracket-a {
-  animation: pcl-hex-bracket-lock 560ms var(--pcl-ease-out) 160ms forwards;
-}
-
-.pcl-hex-bracket-b {
-  animation: pcl-hex-bracket-lock 560ms var(--pcl-ease-out) 220ms forwards;
-}
-
-.pcl-hex-bracket-c {
-  animation: pcl-hex-bracket-lock 560ms var(--pcl-ease-out) 280ms forwards;
-}
-
-.pcl-hex-compass {
-  opacity: 0;
-  transform-origin: 120px 120px;
-  animation: pcl-hex-compass-in 760ms var(--pcl-ease-out) 300ms forwards;
-}
-
-.pcl-hex-orbit-rear,
-.pcl-hex-orbit-front {
-  opacity: 0;
-  stroke-dasharray: 100;
-  stroke-dashoffset: 100;
-  animation: pcl-hex-orbit-trace 860ms var(--pcl-ease-out) 320ms forwards;
-}
-
-.pcl-hex-star-group {
-  opacity: 0;
-  transform-origin: 120px 120px;
-  animation: pcl-hex-star-bloom 720ms var(--pcl-ease-back) 420ms forwards;
-}
-
-.pcl-hex-orb-group {
-  opacity: 0;
-  transform-origin: 151.7px 92px;
-  animation: pcl-hex-orb-pop 420ms var(--pcl-ease-back) 900ms forwards;
-}
-
-.pcl-hex-spark {
-  opacity: 0;
-  transform-origin: 88.3px 148px;
-  animation: pcl-hex-orb-pop 380ms var(--pcl-ease-back) 980ms forwards;
-}
-
-.pcl-hex-sheen-bar {
-  opacity: 0;
-  transform-origin: 120px 120px;
-  transform: rotate(28deg) translateX(-160px);
-  animation: pcl-hex-sheen-sweep 780ms var(--pcl-ease-in-out) 1120ms forwards;
-}
-
-@keyframes pcl-hex-assemble {
-  0% {
-    opacity: 0;
-    transform: scale(0.58) rotate(-20deg);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1) rotate(0deg);
-  }
-}
-
-@keyframes pcl-hex-bracket-lock {
-  0% {
-    opacity: 0;
-    transform: translateY(-14px) scale(0.92);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes pcl-hex-compass-in {
-  0% {
-    opacity: 0;
-    transform: rotate(-18deg) scale(0.88);
-  }
-  100% {
-    opacity: 0.9;
-    transform: rotate(0deg) scale(1);
-  }
-}
-
-@keyframes pcl-hex-orbit-trace {
-  0% {
-    opacity: 0;
-    stroke-dashoffset: 100;
-  }
-  8% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 1;
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes pcl-hex-star-bloom {
-  0% {
-    opacity: 0;
-    transform: scale(0.32) rotate(-24deg);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1) rotate(0deg);
-  }
-}
-
-@keyframes pcl-hex-orb-pop {
-  0% {
-    opacity: 0;
-    transform: scale(0.1);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@keyframes pcl-hex-ripple-wave {
-  0% {
-    opacity: 0;
-    transform: scale(0.86);
-  }
-  20% {
-    opacity: 0.72;
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.18);
-  }
-}
-
-@keyframes pcl-hex-sheen-sweep {
-  0% {
-    opacity: 0;
-    transform: rotate(28deg) translateX(-150px);
-  }
-  25% {
-    opacity: 1;
-  }
-  80% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: rotate(28deg) translateX(170px);
-  }
-}
-
-@keyframes pcl-hex-float {
-  0% {
-    transform: translateY(0);
-  }
-  100% {
-    transform: translateY(-3.5px);
   }
 }
 
@@ -1357,10 +1032,7 @@ html.xingshu-splash-window #root {
 @media (prefers-reduced-motion: reduce) {
   .launcher-frame *,
   .launcher-frame *::before,
-  .launcher-frame *::after,
-  .pcl-splash-standalone *,
-  .pcl-splash-standalone *::before,
-  .pcl-splash-standalone *::after {
+  .launcher-frame *::after {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;

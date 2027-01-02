@@ -175,6 +175,29 @@ namespace XingShuRuntime.UI
             center.ShowBoard();
         }
 
+        private float _quickLooked;
+
+        /// <summary>The switches of the small panel, also while it is closed. Null without the new looks.</summary>
+        internal static List<KeyValuePair<CenterFeature, bool>> QuickSwitches()
+        {
+            if (!BoardActive) return null;
+            XingShuUICenter center = Instance;
+            // Every drawing does this. Without one it is not done for a long time.
+            if (Mathf.Abs(Time.unscaledTime - center._quickLooked) >= LookAgainSeconds)
+            {
+                center._quickLooked = Time.unscaledTime;
+                center._boardGame.Forget();
+            }
+            return center._board.QuickNow();
+        }
+
+        internal static void TurnSwitch(string id, bool on)
+        {
+            if (!BoardActive) return;
+            Instance._boardGame.Forget();
+            Instance._board.Turn(id, on);
+        }
+
         // The module stays in the game when it is turned off in the launcher meanwhile, but is not offered any more.
         private bool CanTune => VoiceSubtitle.VoiceSubtitleRuntime.Instance != null && _board.Find(CenterWindow.TuneOf) != null;
 

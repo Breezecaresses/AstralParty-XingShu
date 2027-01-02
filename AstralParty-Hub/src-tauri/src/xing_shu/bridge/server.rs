@@ -653,6 +653,8 @@ pub struct BridgeServer {
     game_front_in_flight: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(feature = "web-ui")]
     in_game_room: Arc<Mutex<Option<crate::in_game_room::InGameRoomStore>>>,
+    #[cfg(feature = "web-ui")]
+    desk_ball: Arc<Mutex<Option<crate::desk_ball::Desk>>>,
 }
 
 impl Default for BridgeServer {
@@ -696,6 +698,8 @@ impl BridgeServer {
             game_front_in_flight: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             #[cfg(feature = "web-ui")]
             in_game_room: Arc::new(Mutex::new(None)),
+            #[cfg(feature = "web-ui")]
+            desk_ball: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -715,6 +719,11 @@ impl BridgeServer {
     #[cfg(feature = "web-ui")]
     pub fn set_in_game_room_store(&self, store: crate::in_game_room::InGameRoomStore) {
         *self.in_game_room.lock().unwrap() = Some(store);
+    }
+    /// Games are only told of a ball on the desktop when somebody is there to draw it.
+    #[cfg(feature = "web-ui")]
+    pub(crate) fn set_desk_ball(&self, desk: crate::desk_ball::Desk) {
+        *self.desk_ball.lock().unwrap() = Some(desk);
     }
 
     pub fn connection_manager(&self) -> &super::connection::ConnectionManager {
@@ -2003,6 +2012,23 @@ impl BridgeServer {
         self.session_manager.insert(session.clone());
         self.emit_session_changed(&session);
 
+        #[allow(unused_mut)]
+        let mut capabilities = vec![
+            "spectator_hand_snapshot".to_string(),
+            "status".to_string(),
+            "events".to_string(),
+            // `xingshu://feedback` opens the form in this launcher; without it the game opens the website.
+            "feedback_form".to_string(),
+            // `xingshu://hands` opens the guide to teammate hands; without it the game opens the module page.
+            "hands_guide".to_string(),
+            crate::game_front::CAPABILITY.to_string(),
+        ];
+        #[cfg(feature = "web-ui")]
+        if let Some(desk) = self.desk_ball.lock().unwrap().as_ref() {
+            desk.connected(&connection_id, game_pid);
+            capabilities.push(crate::desk_ball::CAPABILITY.to_string());
+        }
+
         {
             let mut state = self.state.lock().unwrap();
             state.next_generation += 1;
@@ -2059,16 +2085,7 @@ impl BridgeServer {
             connection_id: Some(connection_id.clone()),
             platform_id: Some(platform_id.clone()),
             generation: Some(generation),
-            capabilities: Some(vec![
-                "spectator_hand_snapshot".to_string(),
-                "status".to_string(),
-                "events".to_string(),
-                // `xingshu://feedback` opens the form in this launcher; without it the game opens the website.
-                "feedback_form".to_string(),
-                // `xingshu://hands` opens the guide to teammate hands; without it the game opens the module page.
-                "hands_guide".to_string(),
-                crate::game_front::CAPABILITY.to_string(),
-            ]),
+            capabilities: Some(capabilities),
         };
         let ack_envelope = BridgeEnvelope::with_request_id(
             message_types::HELLO_ACK,
@@ -2131,6 +2148,10 @@ impl BridgeServer {
         #[cfg(feature = "web-ui")]
         if let Some(store) = self.in_game_room.lock().unwrap().as_ref() {
             store.remove_connection(&connection_id);
+        }
+        #[cfg(feature = "web-ui")]
+        if let Some(desk) = self.desk_ball.lock().unwrap().as_ref() {
+            desk.lost(&connection_id);
         }
         self.emit_session_disconnected(&connection_id);
 
@@ -2270,21 +2291,28 @@ impl BridgeServer {
 
         let now = Utc::now().timestamp_millis();
         let summary = format!("[{}] Type: {}, ReqId: {}", connection_id, envelope.message_type, envelope.request_id);
+        // The ball is heard from several times a second and would push everything else out of the list.
+        #[cfg(feature = "web-ui")]
+        let listed = envelope.message_type != crate::desk_ball::STATE;
+        #[cfg(not(feature = "web-ui"))]
+        let listed = true;
 
         {
             let mut state = self.state.lock().unwrap();
             state.total_messages_received += 1;
-            let entry = BridgeLogEntry {
-                id: Uuid::new_v4().to_string(),
-                direction: "IN".to_string(),
-                message_type: envelope.message_type.clone(),
-                summary,
-                raw_json: self.scrub_credentials(raw_json),
-                timestamp: now,
-            };
-            state.recent_messages.push_back(entry);
-            if state.recent_messages.len() > 100 {
-                state.recent_messages.pop_front();
+            if listed {
+                let entry = BridgeLogEntry {
+                    id: Uuid::new_v4().to_string(),
+                    direction: "IN".to_string(),
+                    message_type: envelope.message_type.clone(),
+                    summary,
+                    raw_json: self.scrub_credentials(raw_json),
+                    timestamp: now,
+                };
+                state.recent_messages.push_back(entry);
+                if state.recent_messages.len() > 100 {
+                    state.recent_messages.pop_front();
+                }
             }
         }
 
@@ -2367,6 +2395,14 @@ impl BridgeServer {
                         serde_json::json!({ "outcome": outcome }),
                     ));
                 });
+            }
+            #[cfg(feature = "web-ui")]
+            crate::desk_ball::STATE => {
+                let Some(connection) = self.connection_manager.get(connection_id) else { return; };
+                if connection.generation != generation || connection.platform_id != platform_id { return; }
+                if let Some(desk) = self.desk_ball.lock().unwrap().as_ref() {
+                    desk.accept(connection_id, connection.game_pid, envelope.payload);
+                }
             }
             "GAME_REPLAY_STATUS" => {
                 if self.connection_manager.get_generation(connection_id)!=Some(generation){return;}
@@ -5136,6 +5172,61 @@ mod tests {
         let answer: serde_json::Value = serde_json::from_str(&answer).unwrap();
         assert_eq!(answer["payload"]["outcome"], "no_window", "{answer}");
         server.stop();
+    }
+
+    #[cfg(feature = "web-ui")]
+    #[tokio::test]
+    async fn the_ball_of_a_connected_game_reaches_the_desktop() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        let temp = tempfile::tempdir().unwrap();
+        let desk = crate::desk_ball::Desk::new(temp.path());
+        for with in [false, true] {
+            let server = BridgeServer::new_test();
+            if with { server.set_desk_ball(desk.clone()); }
+            let address = server.start_tcp("127.0.0.1:0").await.expect("start_tcp succeeds");
+            let (r, mut w) = tokio::net::TcpStream::connect(address).await.unwrap().into_split();
+            let mut lines = BufReader::new(r).lines();
+            let hello = HelloPayload {
+                component: Some("XingShu_Runtime".into()),
+                runtime_version: Some("1.0.0".into()),
+                game_pid: Some(std::process::id()),
+                game_version: Some("1.3.8".into()),
+                capabilities: Some(vec!["status".into(), "events".into()]),
+                session_challenge: Some(server.session_challenge()),
+                ..Default::default()
+            };
+            let mut say = serde_json::to_string(&BridgeEnvelope::new(message_types::HELLO, serde_json::to_value(&hello).unwrap())).unwrap();
+            w.write_all(format!("{say}\n").as_bytes()).await.unwrap();
+            let ack: serde_json::Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+            let told = ack["payload"]["capabilities"].as_array().unwrap().iter().any(|one| one == crate::desk_ball::CAPABILITY);
+            assert_eq!(told, with, "without a ball on the desktop the game keeps its own: {ack}");
+
+            let connection = ack["payload"]["connectionId"].as_str().unwrap().to_owned();
+            let generation = ack["payload"]["generation"].as_u64().unwrap();
+            let of = |generation: u64, look: &str| serde_json::to_string(&BridgeEnvelope::new(crate::desk_ball::STATE,
+                serde_json::json!({ "ready": true, "look": look, "generation": generation }))).unwrap();
+            say = format!("{}\n{}\n", of(generation + 1, "carton"), of(generation, "ufo"));
+            w.write_all(say.as_bytes()).await.unwrap();
+            // From another platform, and from a connection that nobody knows.
+            server.process_incoming_message_for_connection(&of(generation, "mug"), &connection, "OTHER", generation).await;
+            server.process_incoming_message_for_connection(&of(generation, "sign"), "unknown", "STEAM_CN", generation).await;
+            tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
+            assert!(server.get_status().recent_messages.iter().all(|one| one.message_type != crate::desk_ball::STATE));
+            drop(w);
+            drop(lines);
+            tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
+            let notes = desk.noted();
+            if with {
+                assert_eq!(notes.len(), 3, "{notes:?}");
+                assert!(notes[0].starts_with("Link") && notes[1].contains("ufo") && notes[2].starts_with("Lose"), "{notes:?}");
+                assert!(notes.iter().all(|note| note.contains(&connection)), "{notes:?}");
+                assert!(notes[0].contains(&std::process::id().to_string()), "{notes:?}");
+            } else {
+                assert!(notes.is_empty(), "{notes:?}");
+            }
+            server.stop();
+        }
     }
 
     #[tokio::test]

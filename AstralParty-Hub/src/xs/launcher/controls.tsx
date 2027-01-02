@@ -172,6 +172,7 @@ export function Range({
   min,
   max,
   unit = '%',
+  text,
   disabled,
   live = false,
   onCommit,
@@ -181,6 +182,8 @@ export function Range({
   min: number;
   max: number;
   unit?: string;
+  /** 滑块上的数不是给人看的那个时，显示成什么。 */
+  text?: (value: number) => string;
   disabled?: boolean;
   /** 改动只影响本机界面、很便宜时，拖动过程中就生效。 */
   live?: boolean;
@@ -200,6 +203,7 @@ export function Range({
         min={min}
         max={max}
         value={draft}
+        aria-valuetext={text?.(draft)}
         disabled={disabled}
         style={{ '--xs-range-fill': `calc(9px + (100% - 18px) * ${max > min ? (draft - min) / (max - min) : 0})` } as CSSProperties}
         onChange={(event) => {
@@ -212,8 +216,7 @@ export function Range({
         onBlur={commit}
       />
       <span className="xs-range-value">
-        {draft}
-        {unit}
+        {text ? text(draft) : `${draft}${unit}`}
       </span>
     </span>
   );

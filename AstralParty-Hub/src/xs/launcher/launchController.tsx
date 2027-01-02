@@ -351,6 +351,13 @@ function useLaunchState(active: boolean) {
     setWatchers((count) => count + 1);
     return () => setWatchers((count) => count - 1);
   }, []);
+  /** 现在就问一次游戏在不在运行。别的页面平时不看，留着的可能还是上次的。 */
+  const confirmSession = async () => {
+    const id = here.current;
+    if (!id || launching.current) return;
+    const value = await invoke<LauncherSession>('launcher_session', { installationId: id }).catch(() => undefined);
+    if (value && mounted.current && here.current === id && !launching.current) noteLiveSession(id, value);
+  };
   // 启动中的连接检查由 launch 单独负责，不另开一条轮询。
   const polling = !busy && (active || watchers > 0);
   const confirmedLaunch = useRef<{ id: string; at: number } | null>(null);
@@ -570,13 +577,6 @@ function useLaunchState(active: boolean) {
     return scan;
   };
 
-  /** 打开悬浮球。没打开时返回原因，成功返回空串。 */
-  const openModulePanel = () =>
-    invoke('open_module_panel', { installationId: installationId || null }).then(
-      () => '',
-      (error) => errorText(error, zh),
-    );
-
   const channelShort = channelLabel(target.channel, zh);
   // 星枢插件现在装不上的原因，只看文件；已经装了、或者启动时会自动装的，是 null。
   const fileIssue = explainPluginIssue(disk, { id: target.channel, name: channelShort }, zh);
@@ -773,12 +773,12 @@ function useLaunchState(active: boolean) {
     nextTip: () => setTipIndex((index) => (index + 1) % tips.length),
     launch,
     watch,
+    confirmSession,
     refresh,
     /** 点了“重新检查”、还没出结果。 */
     rechecking,
     recheck,
     notePluginChange,
-    openModulePanel,
     channelShort,
     folderShort,
     action,

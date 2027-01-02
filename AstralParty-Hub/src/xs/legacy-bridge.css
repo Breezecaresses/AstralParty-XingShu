@@ -6,7 +6,7 @@
    Delete this file together with the old stylesheets once every page is rebuilt.
    ========================================================================== */
 
-:root :is(.launcher-frame, .pcl-splash-standalone, .xp-scope.is-desktop, .pcl-mod-modal)[data-pcl-theme='azure'] {
+:root :is(.launcher-frame, .xp-scope.is-desktop, .pcl-mod-modal)[data-pcl-theme='azure'] {
   --pcl-1: #221e2e;
   --pcl-2: #37324a;
   --pcl-3: #221e2e;
@@ -16,15 +16,6 @@
   --pcl-7: #ece7f5;
   --pcl-8: #f1eef6;
   --pcl-3-rgb: 34, 30, 46;
-
-  --pcl-hex-bevel-top: #ffd766;
-  --pcl-hex-bevel-mid: #ffc83d;
-  --pcl-hex-bevel-bot: #d99e12;
-  --pcl-hex-trench-top: #15121d;
-  --pcl-hex-trench-bot: #221e2e;
-  --pcl-hex-core-top: #3a3450;
-  --pcl-hex-core-mid: #221e2e;
-  --pcl-hex-core-bot: #15121d;
 
   --pcl-title-start: #221e2e;
   --pcl-title-end: #221e2e;
@@ -47,7 +38,7 @@
   --glass-highlight: none;
 }
 
-:root :is(.launcher-frame, .pcl-splash-standalone, .xp-scope.is-desktop, .pcl-mod-modal)[data-pcl-theme='obsidian'] {
+:root :is(.launcher-frame, .xp-scope.is-desktop, .pcl-mod-modal)[data-pcl-theme='obsidian'] {
   --pcl-1: #f4f1f9;
   --pcl-2: #b3acc6;
   --pcl-3: #4a4166;
@@ -57,15 +48,6 @@
   --pcl-7: #2a2539;
   --pcl-8: #221d2f;
   --pcl-3-rgb: 74, 65, 102;
-
-  --pcl-hex-bevel-top: #ffd766;
-  --pcl-hex-bevel-mid: #ffc83d;
-  --pcl-hex-bevel-bot: #d99e12;
-  --pcl-hex-trench-top: #0d0b13;
-  --pcl-hex-trench-bot: #14111c;
-  --pcl-hex-core-top: #4a4166;
-  --pcl-hex-core-mid: #2a2539;
-  --pcl-hex-core-bot: #1f1b2b;
 
   --pcl-title-start: #0d0b13;
   --pcl-title-end: #0d0b13;
@@ -112,7 +94,7 @@
 }
 
 /* Old pages get the serif headings too, so the two halves read as one product. */
-:root :is(.launcher-frame, .pcl-splash-standalone, .xp-scope.is-desktop, .pcl-mod-modal)[data-pcl-theme] :is(h1, h2, h3) {
+:root :is(.launcher-frame, .xp-scope.is-desktop, .pcl-mod-modal)[data-pcl-theme] :is(h1, h2, h3) {
   font-family: 'Noto Serif SC Variable', 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', serif;
   font-weight: 900;
   letter-spacing: 0.01em;
