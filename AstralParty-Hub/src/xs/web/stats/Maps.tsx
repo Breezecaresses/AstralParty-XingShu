@@ -22,10 +22,13 @@ function Cell({ map, level, at }: { map: GameMap; level: Level; at: At }) {
   if (!cell) return <span className="xst-cell" data-none="">{zh ? '没有' : 'None'}</span>;
   const few = cell.matchCount < FEW_MATCHES || cell.winRate === null;
   const rate = cell.winRate === null ? '—' : pct(cell.winRate);
+  const target = level === 'extreme'
+    ? at({ tab: 'extreme', map: map.arenaId })
+    : at({ tab: 'heroes', map: map.arenaId, level });
   return (
     <Link
       className="xst-cell"
-      to={{ search: at({ tab: 'heroes', map: map.arenaId, level }) }}
+      to={{ search: target }}
       data-few={few || undefined}
       data-heat={few ? undefined : shade(100 - (cell.winRate ?? 0), LOST_LINES)}
       aria-label={zh

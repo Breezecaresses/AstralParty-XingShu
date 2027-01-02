@@ -22,6 +22,7 @@ const SORT_GROUPS: readonly { zh: string; en: string; items: readonly Sort[] }[]
 ];
 import { counted, cutSaid, findHeroes, heroesTitle, heroSaid, isCount, isFight, matchesOf, notesOf, pct, ranked, rateWord, say, scaleOf, shortName, sortName, sortNoun, told, valueOf } from './facts';
 import { Frame, type Now } from './Frame';
+import { ActiveMutatorBanner } from './Mutators';
 import { Axis, Key, Order, SeatShares, Squares, Track, useMost } from './parts';
 import { PosterButton } from './poster/PosterButton';
 import type { Hero } from './types';
@@ -125,6 +126,13 @@ export function Heroes({ now, box }: { now: Now; box: RefObject<HTMLElement | nu
         </>
       )}
     >
+      {(wire.mutator ?? 0) > 0 && (
+        <ActiveMutatorBanner
+          mutatorId={wire.mutator!}
+          stat={stats.mutators?.find((m) => m.mutatorId === wire.mutator)}
+          onClear={() => go({ mutator: 0 })}
+        />
+      )}
       {rows.length > 0 && (
         <div className="xst-list" data-sort={sort} data-moved={pointed !== '' || undefined} style={{ '--of': of, '--more': !zh && (sort === 'careerFights' || sort === 'avgTaken' || sort === 'avgGold' || sort === 'avgMaxHp') ? '116px' : undefined } as CSSProperties} {...hear} onKeyDown={(event) => cross(event, on && String(on.heroId))} onClickCapture={leave}>
           <div className="xst-row xst-hero xst-head">

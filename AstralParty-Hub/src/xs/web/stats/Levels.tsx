@@ -123,7 +123,14 @@ export function Levels({ now, box }: { now: Now; box: RefObject<HTMLElement | nu
             <span className="xst-n xst-wide-only">{zh ? '平均伤害' : 'Damage'}</span>
             <span className="xst-n">{zh ? '中途离开' : 'Left early'}</span>
           </div>
-          <ul>{rows.map((row) => <Row key={row.key} row={row} on={row === on} to={at({ tab: 'heroes', level: row.key })} />)}</ul>
+          <ul>{rows.map((row) => (
+            <Row
+              key={row.key}
+              row={row}
+              on={row === on}
+              to={row.key === 'extreme' ? at({ tab: 'extreme', map: wire.arenaId || 82012 }) : at({ tab: 'heroes', level: row.key })}
+            />
+          ))}</ul>
         </div>
       )}
       {/* 一行都没有、又只有一种原因的，标题已经说了。 */}

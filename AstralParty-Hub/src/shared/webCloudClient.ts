@@ -47,6 +47,8 @@ export interface PublicPlayerMatch {
   index?: number;
   replayId?: string;
   version?: string;
+  mutators?: number[];
+  mapDifficultyId?: number;
 }
 
 export interface PublicPlayerSnapshot {
@@ -452,6 +454,8 @@ export interface ReplayAnalysisReport {
     startTime: number;
     finishTime: number;
     watchCode?: string;
+    mutators?: number[];
+    mapDifficultyId?: number;
   };
   players: ReplayPlayerReport[];
   transfers: ReplayTransferEvent[];

@@ -1211,6 +1211,369 @@ a.xst-cell {
   font-size: 13px;
 }
 
+/* -- 极限魔法学院与地图畸变 ------------------------------------------------------------- */
+.xst-ex-badge {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.xst-ex-badge > h3 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.3;
+}
+
+.xst-ex-seats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.xst-ex-seats > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.08);
+  font-variant-numeric: tabular-nums;
+}
+
+.xst-ex-seats > li > span {
+  font-size: 13px;
+  opacity: 0.78;
+}
+
+.xst-ex-seats > li > b {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.xst-ex-seats > li > small {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  opacity: 0.62;
+}
+
+.xst-ex-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 18px 0 28px;
+}
+
+.xst-ex-kpis > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--xs-line);
+  border-radius: 14px;
+  background: var(--xs-surface);
+  font-variant-numeric: tabular-nums;
+}
+
+.xst-ex-kpis > div > span {
+  color: var(--xs-text-3);
+  font-size: 13px;
+}
+
+.xst-ex-kpis > div > strong {
+  color: var(--xs-text);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.xst-ex-kpis > div > small {
+  color: var(--xs-text-2);
+  font-size: 12.5px;
+}
+
+.xst-ex-variants {
+  margin: 0 0 28px;
+}
+
+.xst-ex-variants > h2 {
+  margin-bottom: 10px;
+  font-size: 18px;
+}
+
+.xst-ex-variants > ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.xst-ex-variants > ul > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--xs-line);
+  border-radius: 12px;
+  background: var(--xs-surface);
+  font-variant-numeric: tabular-nums;
+}
+
+.xst-ex-variants > ul > li > strong {
+  margin-right: auto;
+  color: var(--xs-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.xst-ex-heroes {
+  margin-top: 28px;
+}
+
+/* 选中的地图畸变提示条 */
+.xst-mutator-banner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 16px;
+  margin: 14px 0 22px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--xs-pink) 42%, var(--xs-line));
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--xs-pink) 6%, var(--xs-surface));
+}
+
+.xst-mutator-banner-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.xst-mutator-banner-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.xst-mutator-banner-head > h3 {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.25;
+}
+
+.xst-mutator-banner-nums {
+  color: var(--xs-text-2);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.xst-mutator-banner-nums em,
+.xst-mutator-rate em {
+  font-style: normal;
+  font-weight: 600;
+}
+
+.xst-mutator-banner-nums em[data-dir='up'],
+.xst-mutator-rate em[data-dir='up'] {
+  color: #1f7f44;
+}
+
+.xst-mutator-banner-nums em[data-dir='down'],
+.xst-mutator-rate em[data-dir='down'] {
+  color: #c21d58;
+}
+
+[data-xs-scheme='dark'] .xst-mutator-banner-nums em[data-dir='up'],
+[data-xs-scheme='dark'] .xst-mutator-rate em[data-dir='up'] {
+  color: #6fe295;
+}
+
+[data-xs-scheme='dark'] .xst-mutator-banner-nums em[data-dir='down'],
+[data-xs-scheme='dark'] .xst-mutator-rate em[data-dir='down'] {
+  color: #ff8ab2;
+}
+
+.xst-mutator-banner-desc {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--xs-text-2);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.xst-mutator-hint {
+  margin: -4px 0 14px;
+  color: var(--xs-text-3);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* 地图畸变卡片架（3 列响应式，与 .xst-chips 保持节奏一致） */
+.xst-mutators {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 24px;
+}
+
+.xst-mutator {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--xs-line);
+  border-radius: 14px;
+  background: var(--xs-surface);
+  transition: border-color var(--xs-fast) ease, background-color var(--xs-fast) ease;
+}
+
+.xst-mutator[data-core] {
+  border-color: color-mix(in srgb, #d81f68 38%, var(--xs-line));
+}
+
+.xst-mutator[data-active] {
+  border-color: var(--xs-pink-text);
+  background: color-mix(in srgb, var(--xs-pink) 7%, var(--xs-surface));
+}
+
+.xst-mutator[data-empty] {
+  opacity: 0.84;
+}
+
+.xst-mutator-btn {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.xst-mutator-title {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.xst-mutator-title > strong {
+  overflow: hidden;
+  color: var(--xs-text);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xst-mutator-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.xst-mutator-rate {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.xst-mutator-rate > b {
+  color: var(--xs-text);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.xst-mutator-rate > em {
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.xst-mutator-rate--none > span {
+  color: var(--xs-text-3);
+  font-size: 12.5px;
+}
+
+.xst-mutator-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--xs-text-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.xst-mutator-desc {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--xs-text-2);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.xst-mutator-heroes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--xs-line);
+}
+
+.xst-mutator-heroes-label {
+  color: var(--xs-text-3);
+  font-size: 12px;
+}
+
+.xst-mutator-heroes > ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.xst-mutator-heroes li > a,
+.xst-mutator-hero-plain {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--xs-text);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+
+.xst-mutator-heroes li > a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.xst-mutator-heroes .xs-tile {
+  --room: 22px;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+}
+
+.xst-mutator-heroes small {
+  color: var(--xs-text-3);
+  font-size: 12px;
+}
+
 /* -- 只看一个角色 -------------------------------------------------------------------- */
 .xst-body > .xst-sec {
   margin-top: 28px;
@@ -1464,6 +1827,15 @@ a.xst-cell {
   .xst-chips {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 4px 36px;
+  }
+
+  .xst-mutators {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 18px;
+  }
+
+  .xst-ex-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .xst-hero {
@@ -1754,6 +2126,24 @@ a.xst-cell {
 
   .xst-chips {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .xst-mutators {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .xst-ex-kpis,
+  .xst-ex-variants > ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .xst-mutator-banner {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .xst-mutator-banner > button {
+    grid-column: 1 / -1;
+    justify-self: start;
   }
 
   .xst-halves {

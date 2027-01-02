@@ -1,0 +1,276 @@
+/* 地图畸变（词条）组件：兼容亮暗主题，零霓虹滤镜，复用于数据统计、回放页与战绩列表。 */
+
+.xsm-tile {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--xs-tile);
+  box-shadow: inset 0 0 0 1px var(--xs-line);
+}
+
+.xsm-tile--sm {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+}
+
+.xsm-tile--md {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+}
+
+.xsm-tile--lg {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+}
+
+.xsm-tile > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+}
+
+.xsm-tile[data-core] {
+  box-shadow: inset 0 0 0 1.5px #d81f68;
+}
+
+.xsm-tile[data-kind='buff']::after,
+.xsm-tile[data-kind='twist']::after,
+.xsm-tile[data-kind='hazard']::after {
+  content: '';
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  border: 1px solid var(--xs-surface);
+}
+
+.xsm-tile--sm::after {
+  display: none;
+}
+
+.xsm-tile[data-kind='buff']::after {
+  background: #2f9d57;
+}
+
+.xsm-tile[data-kind='twist']::after {
+  background: #e59a16;
+}
+
+.xsm-tile[data-kind='hazard']::after {
+  background: #d81f68;
+}
+
+.xsm-fallback {
+  color: var(--xs-text-3);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.xsm-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.xsm-strip--compact {
+  gap: 4px;
+}
+
+.xsm-strip-label {
+  margin-right: 2px;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.xsm-badge-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.xsm-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 30px;
+  padding: 0 10px 0 4px;
+  border: 1px solid var(--xs-line);
+  border-radius: 9px;
+  background: var(--xs-surface);
+  color: var(--xs-text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--xs-fast) ease, border-color var(--xs-fast) ease;
+}
+
+.xsm-badge--compact {
+  height: 24px;
+  gap: 4px;
+  padding: 0 7px 0 2px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+
+.xsm-badge:hover {
+  background: var(--xs-hover);
+  border-color: var(--xs-outline);
+}
+
+.xsm-badge[data-core] {
+  border-color: color-mix(in srgb, #d81f68 45%, var(--xs-line));
+}
+
+.xsm-badge[data-active] {
+  border-color: var(--xs-pink-text);
+  background: color-mix(in srgb, var(--xs-pink) 14%, var(--xs-surface));
+  color: var(--xs-text);
+  font-weight: 600;
+}
+
+.xsm-badge-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.xsm-core-tag {
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, #d81f68 14%, var(--xs-tile));
+  color: #b51555;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+[data-xs-scheme='dark'] .xsm-core-tag {
+  background: rgb(230 58 126 / 0.22);
+  color: #ff8fb8;
+}
+
+/* 弹层说明 */
+.xsm-pop {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: max-content;
+  min-width: 240px;
+  max-width: min(320px, calc(100vw - 32px));
+  padding: 12px 14px;
+  border: 1px solid var(--xs-line);
+  border-radius: 14px;
+  background: var(--xs-surface);
+  color: var(--xs-text);
+  box-shadow: 0 12px 30px rgb(13 10 20 / 0.18);
+  text-align: left;
+  white-space: normal;
+  pointer-events: none;
+}
+
+[data-xs-scheme='dark'] .xsm-pop {
+  box-shadow: 0 14px 36px rgb(0 0 0 / 0.52);
+}
+
+.xsm-pop-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.xsm-pop-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.xsm-pop-meta > strong {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.xsm-pop-meta > small {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 11px;
+}
+
+.xsm-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--xs-tile);
+  color: var(--xs-text-2);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.xsm-pill--core {
+  background: color-mix(in srgb, #d81f68 15%, var(--xs-tile));
+  color: #b51555;
+}
+
+.xsm-pill[data-kind='buff'] {
+  background: color-mix(in srgb, #2f9d57 14%, var(--xs-tile));
+  color: #1f743e;
+}
+
+.xsm-pill[data-kind='twist'] {
+  background: color-mix(in srgb, #e59a16 16%, var(--xs-tile));
+  color: #935f04;
+}
+
+.xsm-pill[data-kind='hazard'] {
+  background: color-mix(in srgb, #d81f68 14%, var(--xs-tile));
+  color: #b51555;
+}
+
+[data-xs-scheme='dark'] .xsm-pill--core,
+[data-xs-scheme='dark'] .xsm-pill[data-kind='hazard'] {
+  background: rgb(230 58 126 / 0.22);
+  color: #ff98be;
+}
+
+[data-xs-scheme='dark'] .xsm-pill[data-kind='buff'] {
+  background: rgb(53 199 89 / 0.18);
+  color: #7ee39b;
+}
+
+[data-xs-scheme='dark'] .xsm-pill[data-kind='twist'] {
+  background: rgb(255 200 61 / 0.18);
+  color: #ffd670;
+}
+
+.xsm-pop-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--xs-text-2);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.55;
+}

@@ -14,6 +14,42 @@ export interface Stats {
   chips: Chip[];
   synergies: Pair[];
   dailyTrend: Day[];
+  /** 地图畸变统计（与当前地图/难度/时间范围同步，不受 mutator 筛选收窄，便于切换）。旧接口没有。 */
+  mutators?: MutatorStat[];
+}
+
+export interface MapDifficultyVariant {
+  mapDifficultyId: number;
+  matches: number;
+  picks: number;
+  wins: number;
+  winRate: number | null;
+  avgTurns: number | null;
+  avgDeaths: number | null;
+}
+
+export interface MutatorHero {
+  heroId: number;
+  name: string;
+  picks: number;
+  winRate: number | null;
+}
+
+export interface MutatorStat {
+  mutatorId: number;
+  matches: number;
+  picks: number;
+  appearanceRate: number;
+  wins: number;
+  winRate: number | null;
+  winRateDelta: number | null;
+  giveUpRate: number | null;
+  deepSamples: number;
+  avgTurns: number | null;
+  avgDeaths: number | null;
+  avgDamage: number | null;
+  avgHealing: number | null;
+  topHeroes: MutatorHero[];
 }
 
 export interface Overview {
@@ -50,6 +86,11 @@ export interface Overview {
   slotTotals: Array<{ slot: number; picks: number; winRate: number | null }>;
   /** 出场次数到这个数，胜率才有参考价值。 */
   recommendedMinMatches: number;
+  /** 已提取地图畸变信息的对局数与人次（未应用 mutator 筛选前的范围）。旧接口没有。 */
+  mutatorSampleMatches?: number;
+  mutatorSamplePicks?: number;
+  /** 魔法学院等分变体地图的路线拆分（如 8201201 / 8201202）。旧接口没有。 */
+  mapDifficultyVariants?: MapDifficultyVariant[];
 }
 
 export interface LevelRow {

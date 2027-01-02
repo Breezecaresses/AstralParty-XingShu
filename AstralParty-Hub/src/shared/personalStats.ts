@@ -6,7 +6,7 @@ import { matchMillis, newestFirst } from './matchTime.ts';
  *
  * 注意：战绩接口里的 `mapId` 字段实际是「模式 ID」（与 matchResult / matchModeName 的用法一致）。
  */
-export type StatsMatch = { time: number; rank: number; heroId: number; mapId: number; replayId?: string };
+export type StatsMatch = { time: number; rank: number; heroId: number; mapId: number; replayId?: string; mutators?: number[]; mapDifficultyId?: number };
 type Mode = { id: number; group: number };
 
 export type Outcome = 'win' | 'loss';
