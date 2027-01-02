@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { gameCatalog, isPreviewCharacter } from '../../shared/gameLibrary';
 import { plainRichGameName } from '../../shared/richGameName';
@@ -9,6 +9,8 @@ import type { PageGlyph } from './glyphPaths';
 import { useLaunch, useWatchGame } from './launchController';
 import { STATS_WEB_URL, useCareer, useHotHeroes, type HotHeroes } from './useHomeStats';
 import './catalog.css';
+
+const SceneCell = lazy(() => import('./scenes/SceneCell'));
 
 /**
  * “数据”和“工具与记录”两页：都是目录，一格一件事，图形加名字，下面一句说点进去能做什么。
@@ -111,6 +113,10 @@ function Codex({ zh }: { zh: boolean }) {
           <Mark name="go" />
         </Link>
       ))}
+      {/* 小场景的画法是单独一包，先留好位置。 */}
+      <Suspense fallback={<span className="xs-chk-cell xs-chk-cell--wide" />}>
+        <SceneCell zh={zh} />
+      </Suspense>
     </div>
   );
 }

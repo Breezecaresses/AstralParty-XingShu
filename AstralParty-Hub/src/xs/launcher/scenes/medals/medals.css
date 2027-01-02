@@ -1,0 +1,375 @@
+/* The medals of the launch bar scenes: the page with the shelves, and what plays when one is won. */
+.xs-medal-cases {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* As dark as the launch bar in both schemes, with the squares of a board. */
+.xs-medal-case {
+  padding: 18px 16px 16px;
+  border-radius: var(--xs-r-card);
+  background: var(--xs-dock) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='%23fff' fill-opacity='.025'%3E%3Cpath d='M0 0h12v12H0zM12 12h12v12H12z'/%3E%3C/svg%3E");
+  color: var(--xs-on-raised);
+  --xs-pink-text: var(--xs-pink-on-raised);
+  --xs-shelf: color-mix(in srgb, var(--xs-dock) 62%, var(--xs-outline));
+}
+
+/* The outline is nearer to the launch bar there, so it takes more of it to tell an empty place. */
+[data-xs-scheme='dark'] .xs-medal-case {
+  --xs-shelf: color-mix(in srgb, var(--xs-dock) 25%, var(--xs-outline));
+}
+
+.xs-medal-case > h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin: 0 0 8px;
+}
+
+.xs-medal-case > h2 > span {
+  display: flex;
+  gap: 4px;
+}
+
+/* One for each medal, in the colour of its rank once it is there. */
+.xs-medal-case > h2 i {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--xs-shelf);
+}
+
+.xs-medal-case small {
+  color: var(--xs-on-raised-2);
+  font-family: var(--xs-font-sans);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.xs-medal-case > p {
+  margin: 4px 0 0;
+  color: var(--xs-on-raised-2);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+/* A capsule is 64 cells high and stands on its 61st, the large one 72 and on its 71st. --line is how
+   far down the plank is, --foot how much is empty under what stands on it. No gaps between the
+   places, so the plank runs on. */
+.xs-medal-shelf {
+  display: grid;
+  grid-auto-rows: 1fr;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  --line: calc(10px + 61 * var(--cell));
+  --foot: calc(-3 * var(--cell));
+}
+
+/* The large one has a place of its own, as high as all the rows, and stands level with the last. */
+[data-beside] .xs-medal-shelf:not(.xs-medal-shelf--next) {
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr)) auto;
+}
+
+.xs-medal-shelf > li {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+
+.xs-medal-shelf > .xs-medal-grand {
+  grid-column: span 2 / -1;
+  --foot: calc(-1 * var(--grand));
+}
+
+[data-beside] .xs-medal-shelf > .xs-medal-grand {
+  grid-row: 1 / span var(--rows);
+  grid-column: -2 / -1;
+  width: calc(72 * var(--grand));
+  margin-left: var(--gap);
+}
+
+.xs-medal-shelf--next > li {
+  padding-bottom: 14px;
+}
+
+/* The plank. The medals stand on it. */
+.xs-medal-shelf > li:not(.xs-medal-grand)::before,
+.xs-medal-grand .xs-medal-face::before {
+  position: absolute;
+  top: var(--line);
+  right: 0;
+  left: 0;
+  height: 6px;
+  background: var(--xs-shelf);
+  content: '';
+}
+
+.xs-medal {
+  position: relative;
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--xs-on-raised);
+  font: inherit;
+  cursor: pointer;
+}
+
+.xs-medal-shelf > li:not(.xs-medal-grand) > .xs-medal {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+/* Around the medal and its name. The large one reaches above the row it stands in, and so does this
+   where there is nothing above. */
+.xs-medal-spot {
+  position: relative;
+  grid-row: -2;
+  --top: 0px;
+}
+
+[data-beside] .xs-medal--large > .xs-medal-spot {
+  --top: calc(var(--line) - 71 * var(--grand) - 10px);
+}
+
+.xs-medal-spot::before {
+  position: absolute;
+  inset: var(--top) 0 0;
+  border-radius: 14px;
+  content: '';
+  transition: background-color var(--xs-fast) ease;
+}
+
+.xs-medal:hover > .xs-medal-spot::before {
+  background: color-mix(in srgb, transparent 92%, var(--xs-on-raised));
+}
+
+.xs-medal:active > .xs-medal-spot::before {
+  background: color-mix(in srgb, transparent 86%, var(--xs-on-raised));
+}
+
+.xs-medal[aria-pressed='true'] > .xs-medal-spot::before {
+  background: color-mix(in srgb, transparent 88%, var(--xs-on-raised));
+  box-shadow: inset 0 0 0 2px var(--xs-pink-on-raised);
+}
+
+.xs-medal-coin {
+  position: relative;
+  display: block;
+  flex: 0 0 auto;
+  image-rendering: pixelated;
+}
+
+.xs-medal-face {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: var(--line);
+}
+
+.xs-medal-face > .xs-medal-coin {
+  margin-bottom: var(--foot);
+}
+
+/* A new one rolls down onto its place. */
+.xs-medal-face[data-drop] > .xs-medal-coin {
+  animation: xs-medal-drop 520ms cubic-bezier(0.5, 0, 0.9, 0.6) backwards;
+}
+
+@keyframes xs-medal-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-90px) rotate(-360deg);
+  }
+
+  80% {
+    opacity: 1;
+    transform: none;
+  }
+
+  90% {
+    transform: translateY(-6px);
+  }
+}
+
+.xs-medal-label {
+  position: relative;
+  display: block;
+  padding: 16px 2px 8px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.xs-medal:not([data-got]) .xs-medal-label {
+  color: var(--xs-on-raised-2);
+  font-weight: 400;
+}
+
+.xs-medal-new {
+  position: absolute;
+  top: calc(var(--top) + 4px);
+  right: 4px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--xs-yellow);
+  color: var(--xs-on-yellow);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.xs-medal--large .xs-medal-label {
+  font-family: var(--xs-font-serif);
+  font-size: 16px;
+  font-weight: 900;
+}
+
+.xs-medal--large:not([data-got]) .xs-medal-label {
+  font-weight: 700;
+}
+
+.xs-medal--large small {
+  white-space: nowrap;
+}
+
+/* Room for five in a row and the large one at the usual window, and for four at the smallest. */
+.xs-page--pick.xs-medal-page {
+  gap: 24px;
+}
+
+@media (max-width: 1100px) {
+  .xs-page--pick.xs-medal-page {
+    gap: 16px;
+  }
+}
+
+/* The one that is picked, as large as it goes: wide enough for the next whole size at the usual
+   windows, and not too high for the others. It is measured to size what is in it, so that must not
+   keep it wide when the window gets smaller. */
+.xs-page--pick > .xs-medal-side {
+  min-width: 0;
+  flex-basis: clamp(228px, min(24.3vw, 100vh - 320px), 444px);
+  gap: 0;
+  max-width: none;
+  padding-top: 0;
+}
+
+.xs-medal-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 6px 18px;
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--xs-dock);
+  color: var(--xs-on-raised-2);
+  text-align: center;
+}
+
+/* As high for a capsule as for a large one, and they stand as low, so the name stays where it is. */
+.xs-medal-show {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+}
+
+.xs-medal-show > .xs-medal-coin {
+  margin-bottom: var(--foot);
+}
+
+.xs-medal-name {
+  margin: 8px 0 0;
+  font-family: var(--xs-font-serif);
+  font-size: 24px;
+  font-weight: 900;
+  line-height: 1.35;
+}
+
+.xs-medal-stage > p {
+  margin: 2px 0 0;
+  font-size: 14px;
+}
+
+.xs-medal-how {
+  margin: 16px 0 0;
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+.xs-medal-when,
+.xs-medal-way > p {
+  margin: 6px 0 0;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xs-medal-way > span {
+  display: flex;
+  gap: 5px;
+  margin-top: 12px;
+}
+
+.xs-medal-way i {
+  flex: 0 1 22px;
+  height: 14px;
+  border: 1.5px solid var(--xs-outline);
+  border-radius: 4px;
+}
+
+.xs-medal-way i[data-on] {
+  border-color: var(--xs-pink);
+  background: var(--xs-pink);
+}
+
+.xs-medal-side > .xs-btn {
+  margin-top: 20px;
+}
+
+/* Over the whole window, and never in the way of a click. */
+.xs-medal-sky {
+  position: fixed;
+  z-index: 900;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  font-family: var(--xs-font-serif);
+  pointer-events: none;
+}
+
+/* With less motion asked for: a quiet line above the launch bar. */
+.xs-medal-quiet {
+  position: fixed;
+  z-index: 50;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 20px 10px 12px;
+  border: 1.5px solid var(--xs-outline);
+  border-radius: var(--xs-r-launch);
+  background: var(--xs-dock);
+  color: var(--xs-on-raised-2);
+  font-family: var(--xs-font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.xs-medal-quiet strong {
+  display: block;
+  font-family: var(--xs-font-serif);
+  font-size: 18px;
+  font-weight: 900;
+}

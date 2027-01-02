@@ -780,7 +780,8 @@ function neighbour(from: HTMLElement, all: HTMLElement[], key: string): HTMLElem
   const x = origin.left + origin.width / 2, y = origin.top + origin.height / 2;
   const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
   const direction = key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1;
-  const limit = horizontal ? from.offsetHeight / 2 : Infinity;
+  // offsetHeight 取过整，屏幕缩放时会少算一点点，正好差半格的就够不到了，所以再按没取整的高放宽一点。
+  const limit = horizontal ? Math.max(from.offsetHeight / 2, origin.height / 2 + 1) : Infinity;
   // 图鉴的两种网格都按 DOM 顺序逐行排列、同一行顶边对齐。其他布局仍从头逐项量。
   const ordered = all.every(cell => cell.matches?.('.xs-codex-grid > li > .xs-codex-cell, .xs-codex-rows > li > .xs-codex-row'));
   const start = ordered ? all.indexOf(from) : -1;

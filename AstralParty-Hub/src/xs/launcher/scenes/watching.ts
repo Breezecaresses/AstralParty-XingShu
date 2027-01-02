@@ -7,13 +7,13 @@ const HANDS = ['pointermove', 'pointerdown', 'wheel', 'keydown'] as const;
 /** 窗口在最前面，也没有对话框挡着。 */
 export const facing = () => !document.hidden && document.hasFocus() && !document.querySelector('dialog[open], [aria-modal="true"]');
 
-/** 记着鼠标和键盘最后一次动是什么时候。busy 是刚刚还在动，用完要 stop。 */
+/** 记着鼠标和键盘最后一次动是什么时候。busy 是刚刚还在动，within 是多少毫秒以内算刚刚；用完要 stop。 */
 export function watchHands() {
   let last = -Infinity;
   const moved = () => { last = performance.now(); };
   HANDS.forEach((kind) => window.addEventListener(kind, moved, { capture: true, passive: true }));
   return {
-    busy: () => performance.now() - last < IDLE,
+    busy: (within = IDLE) => performance.now() - last < within,
     stop: () => HANDS.forEach((kind) => window.removeEventListener(kind, moved, { capture: true })),
   };
 }

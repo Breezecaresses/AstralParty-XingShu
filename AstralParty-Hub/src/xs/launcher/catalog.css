@@ -316,3 +316,27 @@
     color: var(--xs-text-2);
   }
 }
+
+/* Below the four books and as wide as all of them. Always dark, as its picture is made for the launch bar. */
+.xs-chk > .xs-chk-cell.xs-chk-cell--wide {
+  flex-direction: row;
+  grid-column: 1 / -1;
+  align-items: center;
+  height: 112px;
+  padding: 0 24px;
+  overflow: hidden;
+  background: var(--xs-dock);
+  color: var(--xs-on-raised);
+}
+
+.xs-chk > .xs-chk-cell.xs-chk-cell--wide:hover {
+  background: color-mix(in srgb, var(--xs-dock) 88%, var(--xs-on-raised));
+}
+
+.xs-chk > .xs-chk-cell.xs-chk-cell--wide :is(i, span > span) {
+  color: var(--xs-on-raised-2);
+}
+
+.xs-chk > .xs-chk-cell.xs-chk-cell--wide > span {
+  flex: 1 1 auto;
+}

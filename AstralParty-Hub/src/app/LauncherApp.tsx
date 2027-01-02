@@ -105,6 +105,7 @@ const router = isModulePanel ? null : createBrowserRouter([{
       { path: 'player/cards', lazy: async () => ({ Component: (await import('../xs/launcher/data/codex/CardsPage')).CardsPage }) },
       { path: 'player/chips', lazy: async () => ({ Component: (await import('../xs/launcher/data/codex/ChipsPage')).ChipsPage }) },
       { path: 'player/maps', lazy: async () => ({ Component: (await import('../xs/launcher/data/codex/MapsPage')).MapsPage }) },
+      { path: 'player/scenes', lazy: async () => ({ Component: (await import('../xs/launcher/scenes/ScenesPage')).ScenesPage }) },
       { path: 'spectator', lazy: async () => ({ Component: (await import('../xs/launcher/tools/spectator/SpectatorPage')).SpectatorPage }) },
       { path: 'bridge', lazy: async () => ({ Component: (await import('../xs/launcher/tools/BridgePage')).BridgePage }) },
       { path: 'room', lazy: async () => ({ Component: (await import('../xs/launcher/tools/RoomPage')).RoomPage }) },

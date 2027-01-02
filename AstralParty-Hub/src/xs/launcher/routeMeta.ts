@@ -44,6 +44,7 @@ const SUB_PAGES: Array<[prefix: string, tab: TabKey, titleZh: string, titleEn: s
   ['/player/cards', 'data', '卡牌', 'Cards'],
   ['/player/chips', 'data', '筹码', 'Chips'],
   ['/player/maps', 'data', '地图与场地', 'Maps'],
+  ['/player/scenes', 'data', '彩蛋收藏', 'Launch bar scenes'],
   ['/platform-account', 'account', '星枢账号', 'XingShu account'],
   ['/room', 'tools', '星枢开房', 'Rooms'],
   ['/spectator', 'tools', '星枢观战', 'Spectate'],
