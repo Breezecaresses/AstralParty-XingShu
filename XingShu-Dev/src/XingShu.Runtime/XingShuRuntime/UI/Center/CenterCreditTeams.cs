@@ -283,7 +283,7 @@ internal sealed partial class CenterWindow
         Action follow = () => Try(Following, done => credit.Follow(_followId.Trim(), done), null, () => _followId = "");
         Entry(window, x, y, w, "follow", _followId, "对方的玩家编号", "跟着", words => _followId = words ?? "", follow);
         y += 62f;
-        Line(window, "也可以在“房间里的人”或“车队大厅”里直接点。", x + 2f, y, w, 30f, 17f, CenterInk.Soft);
+        Line(window, "也可以在“玩家”或“车队大厅”里直接点。", x + 2f, y, w, 30f, 17f, CenterInk.Soft);
         if (_creditWhat == Following) DrawCreditNews(window, x + 2f, y + 34f, w - 4f);
     }
 
@@ -306,7 +306,7 @@ internal sealed partial class CenterWindow
         }
         if (all == null || all.Count == 0)
         {
-            Nothing(window, x, y, w, bottom - y - 28f, all != null ? "没有拉黑任何人" : credit.BlockedTrouble != null ? "没有查到" : "正在查询", all == null ? credit.BlockedTrouble != null ? credit.BlockedTrouble + "，稍后会自动再试。" : "稍等一下，马上就好。" : "在“房间里的人”里选一名玩家，点“拉黑”就会加进来。");
+            Nothing(window, x, y, w, bottom - y - 28f, all != null ? "没有拉黑任何人" : credit.BlockedTrouble != null ? "没有查到" : "正在查询", all == null ? credit.BlockedTrouble != null ? credit.BlockedTrouble + "，稍后会自动再试。" : "稍等一下，马上就好。" : "在“玩家”里选一名玩家，点“拉黑”就会加进来。");
             return;
         }
         const float High = 84f, Gap = 10f;

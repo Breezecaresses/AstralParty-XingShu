@@ -35,11 +35,12 @@ private static void BindRoom(CenterStore s)
     RoomCreditSwitch(s, "credit-guard/on", c => c.IsEnabled, (c, on) => c.IsEnabled = on, XingShuConfigKeys.CreditGuardEnabledDefault);
     RoomCreditChoice(s, "credit-guard/low", RoomLowScores, c => c.MinCredit, (c, v) => c.MinCredit = v, XingShuConfigKeys.CreditGuardMinCreditDefault);
     RoomCreditSwitch(s, "credit-guard/kick", c => c.AutoKick, (c, on) => c.AutoKick = on, XingShuConfigKeys.CreditGuardAutoKickDefault);
-    s.Press("credit-guard/people", () => XingShuUICenter.OpenCredit(0)).SaysNow(RoomPeopleSays);
+    s.Press("credit-guard/people", () => XingShuUICenter.OpenCredit(0));
     s.Press("credit-guard/teams", () => XingShuUICenter.OpenCredit(1));
     RoomCreditChoice(s, "credit-guard/quit", RoomQuitRates, c => c.MaxGiveUpRate, (c, v) => c.MaxGiveUpRate = v, XingShuConfigKeys.CreditGuardMaxGiveUpRateDefault);
     RoomCreditChoice(s, "credit-guard/kickat", RoomKickScores, c => c.KickBelow, (c, v) => c.KickBelow = v, XingShuConfigKeys.CreditGuardKickBelowDefault)
         .ShownIf(() => CreditGuardRuntime.Instance?.AutoKick == true);
+    RoomCreditSwitch(s, "credit-guard/along", c => c.LikeAlong, (c, on) => c.LikeAlong = on, XingShuConfigKeys.CreditGuardLikeAlongDefault);
     RoomCreditSwitch(s, "credit-guard/stay", c => c.ExtendRoomWait, (c, on) => c.ExtendRoomWait = on, XingShuConfigKeys.CreditGuardExtendRoomWaitDefault);
     RoomCreditChoice(s, "credit-guard/wait", RoomWaitLimits, c => Math.Max(0, c.RoomWaitMinutes), (c, v) => c.RoomWaitMinutes = v, XingShuConfigKeys.CreditGuardRoomWaitMinutesDefault);
     RoomCreditSwitch(s, "credit-guard/block", c => c.BlockBlacklisted, (c, on) => c.BlockBlacklisted = on, XingShuConfigKeys.CreditGuardBlockBlacklistedDefault);
@@ -118,12 +119,6 @@ private static CenterBinding RoomCreditChoice(CenterStore s, string key, int[] v
 }
 
 // Outside a room the page lists the people of the last one.
-private static string RoomPeopleSays()
-{
-    CreditGuardRuntime credit = CreditGuardRuntime.Instance;
-    return credit != null && !credit.InRoom && credit.ActivePeers.Count > 0 ? "上一间房里的人" : "房间里的人";
-}
-
 internal static CenterAccount CreditAccount()
 {
     CreditGuardRuntime credit = CreditGuardRuntime.Instance;

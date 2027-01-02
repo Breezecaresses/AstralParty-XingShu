@@ -19,6 +19,7 @@ import { AccountBar } from './AccountBar';
 import { Bag } from './Bag';
 import { LibraryGate } from './LibraryGate';
 import { ResultTile, resultWords, sinceWords, whenWords } from './matchWords';
+import { change, creditTier, quitRate, usePlayerCredit } from './playerCredit';
 import { useLibrary } from './useLibrary';
 import './data.css';
 
@@ -130,11 +131,14 @@ function Looked({ player, zh }: { player: PublicPlayerSnapshot; zh: boolean }) {
   const { career } = player;
   const totals = careerTotals(career);
   const recent = (player.matches ?? []).slice(0, 10);
-  const facts: Array<[string, number | undefined]> = [
+  const credit = usePlayerCredit(player.uid);
+  const facts: Array<[string, number | string | undefined]> = [
     [zh ? '等级' : 'Level', player.level],
     [zh ? '角色' : 'Characters', career?.heroes],
     [zh ? '皮肤' : 'Skins', career?.skins],
     [zh ? '收到点赞' : 'Praise', player.praise],
+    [zh ? '信誉分' : 'Credit', credit?.score],
+    [zh ? '拔线率' : 'Quit rate', credit ? quitRate(credit) : undefined],
   ];
   return (
     <>
@@ -220,6 +224,39 @@ function Stat({ name, value, note, to, state }: { name: string; value: ReactNode
   );
 }
 
+/** 自己在星枢的信誉，和游戏里“信誉分”那一页是同一份。没读到就照实说，别的资料照看。 */
+function Credit({ uid, zh }: { uid: string | number; zh: boolean }) {
+  const credit = usePlayerCredit(uid);
+  const parts = credit?.breakdown;
+  // 社区风险总是扣分，管理员可能加也可能扣。平常都是 0，不用说。
+  const other = parts ? parts.adminDelta - Math.abs(parts.communityRiskPenalty) : 0;
+  const wait = credit === null ? (zh ? '暂未读取' : 'Not read yet') : zh ? '正在读取' : 'Reading';
+  const likes = credit && (zh ? `${credit.likesCount.toLocaleString()} 个赞` : counted(credit.likesCount, 'like'));
+  return (
+    <section className="xs-data-group">
+      <h2>
+        {zh ? '信誉' : 'Credit'}
+        <span>{zh ? '星枢统计，不是游戏官方的' : 'Counted by XingShu, not by the game'}</span>
+      </h2>
+      <ul>
+        <Stat name={zh ? '信誉分' : 'Score'} value={credit?.score ?? '—'} note={credit ? creditTier(credit, zh) : wait} />
+        {credit && (
+          <>
+            {parts && <Stat name={zh ? '打完对局' : 'Matches finished'} value={change(parts.completionBonus)} note={zh ? `起始 ${parts.base} 分` : `Starts at ${parts.base}`} />}
+            <Stat name={zh ? '收到的赞' : 'Likes'} value={parts ? change(parts.likesBonus) : credit.likesCount.toLocaleString()} note={parts && likes ? likes : undefined} />
+            <Stat
+              name={zh ? '拔线' : 'Quitting'}
+              value={parts ? change(-Math.abs(parts.disconnectPenalty)) : credit.giveUpCount.toLocaleString()}
+              note={zh ? `拔线率 ${quitRate(credit)}` : `${quitRate(credit)} of matches`}
+            />
+            {other !== 0 && <Stat name={zh ? '其他调整' : 'Other'} value={change(other)} note={zh ? '社区风险和管理员' : 'Community risk and staff'} />}
+          </>
+        )}
+      </ul>
+    </section>
+  );
+}
+
 /** 玩家资料：左边是你自己同步下来的账号、收藏和背包，右边按 UID 查别人。 */
 export function ProfilePage() {
   const { zh } = useLaunch();
@@ -299,6 +336,8 @@ export function ProfilePage() {
                   />
                 </ul>
               </section>
+
+              <Credit uid={data.playerId} zh={zh} />
 
               <section className="xs-data-group">
                 <h2>{zh ? '收藏' : 'Collection'}</h2>
