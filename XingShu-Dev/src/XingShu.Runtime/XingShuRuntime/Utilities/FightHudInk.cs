@@ -233,6 +233,24 @@ internal sealed class FightInk
         Sheet.Cover(new PanelBox(Math.Min(ax, bx) - half, Math.Min(ay, by) - half, Math.Abs(bx - ax) + 2f * half, Math.Abs(by - ay) + 2f * half));
     }
 
+    // Any shape without dents. points: its corners, clockwise. grow: as above, and then its corners are round.
+    internal void Shape(float[] points, int color, float grow = 0f)
+    {
+        if (Dry) return;
+        var corners = new float[points.Length];
+        float left = float.MaxValue, top = float.MaxValue, right = float.MinValue, bottom = float.MinValue, rim = grow > 0f ? PanelGrid.Thick(grow * _k, Pixel) : 0f;
+        for (int i = 0; i < points.Length; i += 2)
+        {
+            float x = corners[i] = _x + points[i] * _k, y = corners[i + 1] = _y + points[i + 1] * _k;
+            left = Math.Min(left, x);
+            top = Math.Min(top, y);
+            right = Math.Max(right, x);
+            bottom = Math.Max(bottom, y);
+        }
+        Sheet.Mesh.Rounded(corners, rim, color);
+        Sheet.Cover(new PanelBox(left - rim, top - rim, right - left + 2f * rim, bottom - top + 2f * rim));
+    }
+
     // Points to the right, from x on.
     internal void Arrow(float x, float mid, float wide, float high, int color)
     {
@@ -254,6 +272,20 @@ internal sealed class FightInk
             for (float x = right + lean - radius - .4f - line % 2 * DotStep * .5f; x > start; x -= DotStep)
                 mesh.Dot(_x + x * _k, _y + y * _k, radius * _k, color);
         }
+    }
+
+    // Something that has been drawn for itself in cells of this size, from the origin on. extent: of what there is in it, in
+    // cells. The middle of its lower edge goes to this place.
+    internal void Stamp(PanelMesh drawing, PanelBox extent, float cell, float x, float bottom)
+    {
+        if (Dry || drawing.Vertices.Count == 0) return;
+        float left = PanelGrid.Snap(_x + x * _k - extent.MiddleX * cell, Pixel), top = PanelGrid.Snap(_y + bottom * _k - extent.Bottom * cell, Pixel);
+        PanelMesh mesh = Sheet.Mesh;
+        int first = mesh.Vertices.Count;
+        foreach (PanelVertex vertex in drawing.Vertices) mesh.Vertices.Add(new PanelVertex { X = vertex.X + left, Y = vertex.Y + top, Color = vertex.Color, Clear = vertex.Clear });
+        foreach (int corner in drawing.Triangles) mesh.Triangles.Add(corner + first);
+        // With the line around it.
+        Sheet.Cover(new PanelBox(left + (extent.X - 1f) * cell, top + (extent.Y - 1f) * cell, (extent.W + 2f) * cell, (extent.H + 2f) * cell));
     }
 
     // The dark strip with its white edge, like the plates over the heads.

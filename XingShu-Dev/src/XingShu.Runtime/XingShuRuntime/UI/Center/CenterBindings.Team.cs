@@ -108,6 +108,10 @@ private static void BindTeam(CenterStore s)
     s.Choice("hero-tools/bonnie-style", () => (int)BonnieStagesRuntime.Style, i => BonnieStagesRuntime.Style = (BonnieStyle)i, 0);
     s.Percent("hero-tools/bonnie-size", () => BonnieStagesRuntime.Size, v => BonnieStagesRuntime.Size = v, 1f);
     s.Switch("hero-tools/emma", () => EmmaCardPeekRuntime.IsEnabled, on => EmmaCardPeekRuntime.IsEnabled = on, XingShuConfigKeys.EmmaCardPeekEnabledDefault);
+    s.Switch("hero-tools/hiro", () => HiroCourseRuntime.IsEnabled, on => HiroCourseRuntime.IsEnabled = on, XingShuConfigKeys.HiroCourseEnabledDefault);
+    CenterPictures.HiroStyle = () => (int)HiroCourseRuntime.Style;
+    s.Choice("hero-tools/hiro-style", () => (int)HiroCourseRuntime.Style, i => HiroCourseRuntime.Style = (CourseStyle)i, 0);
+    s.Percent("hero-tools/hiro-size", () => HiroCourseRuntime.Size, v => HiroCourseRuntime.Size = v, 1f);
 
     // ── battle-stats ──
     s.Switch("battle-stats/on",

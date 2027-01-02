@@ -482,19 +482,23 @@ internal static class CenterCatalog
         // Another character is one more line of Owners, with its settings in For; what it does is a switch, also in SumOf.
         new CenterFeature
         {
-            Group = "team", Id = "hero-tools", Tab = 49, Title = "角色|专属", Old = "隐匿调查 真相揭露 调查目标 阶段 艾玛 樱羽艾玛 发牌 小眼睛 隐藏 可能性 选牌", SumOf = new[] { "bonnie", "emma" },
+            Group = "team", Id = "hero-tools", Tab = 49, Title = "角色|专属", Old = "隐匿调查 真相揭露 调查目标 阶段 艾玛 樱羽艾玛 发牌 小眼睛 隐藏 可能性 选牌 希罗 从头开始 战斗 进度 轮次 刷怪 倒下 赴死", SumOf = new[] { "bonnie", "emma", "hiro" },
             What = "为某一个角色单独做的功能，不玩那个角色时不会显示。选一个角色来设置。",
             Owners = new[]
             {
                 new CenterOwner { Id = "bonnie", Hero = 127, Name = "邦妮" },
                 new CenterOwner { Id = "emma", Hero = 308, Name = "艾玛" },
+                new CenterOwner { Id = "hiro", Hero = 307, Name = "希罗" },
             },
             First = Join(
                 For("bonnie",
                     S("bonnie", "事件进度", "合作模式里显示“隐匿调查”到了哪个阶段，下次击倒调查目标会推进到哪里。鼠标停在上面，或在手机上点一下，可以看每个阶段的效果"),
                     Live(G("bonnie-style", "样式", null, "四瓣花", "旗子楼梯", "案件剪报")), R("bonnie-size", "大小", 60, 130, 5, hint: "会挡住手牌时自动缩小")),
                 For("emma",
-                    S("emma", "发牌页面可隐藏", "艾玛发动技能选牌时，在右下角加上与商店、选筹码相同的小眼睛按钮；点击可收起页面查看棋盘、怪物分布和队友状态，再点恢复"))),
+                    S("emma", "发牌页面可隐藏", "艾玛发动技能选牌时，在右下角加上与商店、选筹码相同的小眼睛按钮；点击可收起页面查看棋盘、怪物分布和队友状态，再点恢复")),
+                For("hiro",
+                    S("hiro", "战斗中看进度", "合作模式里希罗战斗时，在画面顶部显示全队进度、接下来几格会刷新的怪物，以及这时倒下会推进到哪里；“从头开始”就绪时，提示起身后进度减 1"),
+                    Live(G("hiro-style", "样式", null, "审判庭", "反驳之刃")), R("hiro-size", "大小", 60, 130, 5, hint: "画面顶部放不下时自动缩小"))),
         },
 
         // ── 自动处理 ──

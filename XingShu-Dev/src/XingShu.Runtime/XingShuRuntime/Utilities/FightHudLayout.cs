@@ -35,6 +35,8 @@ internal struct FightRoom
     internal float Corner;
     // What stays free at the edges: more than usual beside a notch, and under a bar of ours at the top.
     internal float Left, Right, Top;
+    // How much of the upper edge is taken, from the left on, and down to where.
+    internal float Beside, BesideFoot;
     // There is no pointer that could rest on something, only a finger that can be held there.
     internal bool Hold;
     // It says so below a fighter who plays no more cards. The shelf lies over that and has to say it itself.
@@ -91,6 +93,8 @@ internal enum FightPart
     Advice,
     // All of it together, on a board or on a shelf.
     Board,
+    // Where the match stands, at the upper edge.
+    Course,
     Count
 }
 
@@ -108,7 +112,7 @@ internal struct FightPiece
     internal FightLook Look;
     internal int Count, Rows;
     internal float Room, Icon, Paper;
-    // How much room there is to the left, when it is not the same, and how high the window is, where that matters.
+    // How much room there is to the left, when it is not the same (0 when it is), and how high the window is, where that matters.
     internal float Left, High;
     internal string Whose;
 
@@ -145,13 +149,41 @@ internal static class FightHudLayout
     // Where the lowest of the buttons at the right edge ends, and where it ends on a phone.
     private const float CornerBottom = 364f, PhoneCornerBottom = 530f;
 
-    internal static void Place(FightHudStyle style, FightFacts facts, in FightRoom room, in FightMoves moves, List<FightPiece> pieces)
+    internal static void Place(FightHudStyle style, FightFacts facts, in FightRoom all, in FightMoves moves, List<FightPiece> pieces)
     {
         pieces.Clear();
+        FightRoom room = all;
+        FightPiece course = facts.Course == null ? default : Course(style, facts, ref room);
         if (room.Stage == FightStage.Challenge) Pairs(facts, room, pieces);
         else if (style == FightHudStyle.Board) Board(facts, room, moves, pieces);
         else if (style == FightHudStyle.Shelf) Shelf(facts, room, moves, pieces);
         else Beside(facts, room, moves, pieces);
+        if (facts.Course != null) pieces.Add(course);
+    }
+
+    // The board is at the upper edge as well. Then this goes to the left corner, and the board keeps clear of it.
+    private const float BoardLeast = 430f, CourseLeast = .62f;
+
+    // room: receives what is left of it for everything else.
+    private static FightPiece Course(FightHudStyle style, FightFacts facts, ref FightRoom room)
+    {
+        bool corner = style == FightHudStyle.Board && room.Stage != FightStage.Challenge;
+        float top = corner ? Edge : Math.Max(Edge, room.Top), free = corner ? room.Wide * .5f - BoardLeast - room.Left : room.Wide - room.Left - room.Right;
+        // Rather without the last of them than too small to be read. Where he goes when he falls is always there.
+        int steps = facts.Course.Steps.Count;
+        while (steps > 2 && free / FightCourseDraw.Wide(facts.Course, steps) < CourseLeast) steps--;
+        float wide = FightCourseDraw.Wide(facts.Course, steps);
+        float scale = Math.Min(room.Grow * facts.CourseSize, Math.Min((LineTop - 1f - top) / (2f * FightCourseDraw.Half), free / wide));
+        if (corner)
+        {
+            room.Beside = room.Left + wide * scale + 12f;
+            room.BesideFoot = top + 2f * FightCourseDraw.Half * scale;
+        }
+        else room.Top = top + 2f * FightCourseDraw.Half * scale + 4f;
+        return new FightPiece
+        {
+            Part = FightPart.Course, X = corner ? room.Left : room.Wide * .5f, Y = top + FightCourseDraw.Half * scale, Scale = scale, One = facts.Course, Look = corner ? FightLook.Board : FightLook.Sentence, Count = steps
+        };
     }
 
     // Nothing leaves the window, however large it is and wherever it has been moved to. box: all that has been drawn, seen
@@ -286,6 +318,8 @@ internal static class FightHudLayout
         FightStatesPlace place = moves.StatesPlace;
         // With a bar at the top, or on a phone, not even one text fits over the points when there are cards in them.
         if (place == FightStatesPlace.Points && facts.Detailed && FightRoom.PlateY(room.High) - Above(room.Grow * facts.PointsSize, true) * plate - 6f * scale - Math.Max(Edge, room.Top) < 150f * scale) place = FightStatesPlace.Health;
+        // Nor is there for the icons, under both the bar and the steps of the match.
+        if (place == FightStatesPlace.Points && !facts.Detailed && facts.Course != null && FightRoom.PlateY(room.High) - Above(room.Grow * facts.PointsSize, true) * plate - ((facts.Named ? 46f : 30f) + FightHudDraw.IconSize * .5f + 4f) * scale < room.Top) place = FightStatesPlace.Health;
         if (place == FightStatesPlace.Points)
         {
             // Over the points, and over the plate while there are none. The line of the game is in between while he plays cards.
@@ -404,6 +438,9 @@ internal static class FightHudLayout
         // The cards stand out above it, and there has to be room for them too. Wherever it has been moved further down it can be larger.
         float size = Math.Min(whole, (Math.Max(foot, LineTop - 1f) - top) / (BoardHalf + 3f + BoardTop));
         float half = (BoardHalf + 3f) * size, middle = room.Wide * .5f + moves.BoardX, asked = foot - half, y = Math.Max(top + BoardTop * size, asked), below = y + half;
+        // What is in the corner may be in its way: it is not moved over that, only away from it.
+        bool beside = room.Beside > 0f && y - BoardTop * size < room.BesideFoot + 4f;
+        if (beside) middle = Math.Max(middle, room.Wide * .5f);
         // What is below it has to end above the round signs on the plates of the game, and above the die between them.
         float under = FightRoom.PlateY(room.High) - LineTop + 1f;
         whole = Math.Min(whole, (under + 6f) / 80f);
@@ -414,7 +451,7 @@ internal static class FightHudLayout
             pieces.Add(new FightPiece
             {
                 Part = FightPart.Board, X = middle, Y = y, Held = y - asked, Scale = size, One = facts.Attack, Two = facts.Defense, Three = facts.OddsShown, Four = plan, Look = FightLook.Board, Count = cards ? 1 : 0,
-                Room = Round(room.Wide * .5f - Math.Max(room.Corner, room.Left)), Paper = PanelGrid.Clamp(facts.AdviceSize, .8f, 1.2f)
+                Room = Round(Math.Max(1f, room.Wide - (beside ? middle : room.Wide * .5f) - Math.Max(room.Corner, room.Left))), Left = beside ? Round(middle - room.Beside) : 0f, Paper = PanelGrid.Clamp(facts.AdviceSize, .8f, 1.2f)
             });
         else below = y - half;
         for (int side = 0; side < 2; side++)
@@ -560,6 +597,9 @@ internal static class FightHudLayout
                 FightHudDraw.Advice(ink, line);
                 ink.Back(start);
                 break;
+            case FightPart.Course:
+                FightCourseDraw.Draw(ink, (FightCourse)piece.One, piece.Look != FightLook.Board, piece.Count);
+                break;
             default:
                 if (piece.Look == FightLook.Board) DrawBoard(ink, piece);
                 else DrawShelf(ink, piece);
@@ -622,13 +662,14 @@ internal static class FightHudLayout
         var defense = (FightPoints)piece.Two;
         ink.Dry = true;
         float paper = Middle(ink, piece), gap = paper > 0f ? paper * .5f + 26f : 30f;
-        float room = ink.Room(piece.Room);
+        // With something beside it there is not as much room on both sides. It moves over as far as it has to.
+        float most = ink.Room(piece.Room), least = piece.Left > 0f ? ink.Room(piece.Left) : most, room = (most + least) * .5f;
         FightInk.Spot measured = ink.Go(0f, 0f, Big);
         float left = Length(ink, attack, true, true, Big, room - gap - 8f, out float attackSave), right = Length(ink, defense, false, true, Big, room - gap - 8f, out float defenseSave);
         ink.Back(measured);
         ink.Dry = false;
         float half = Math.Max(left, right) + gap + 8f, shrink = Math.Min(1f, room / half);
-        FightInk.Spot all = ink.Go(0f, 0f, shrink);
+        FightInk.Spot all = ink.Go(Math.Max(0f, (left + gap + 8f) * shrink - least) - Math.Max(0f, (right + gap + 8f) * shrink - most), 0f, shrink);
         ink.Plate(-left - gap - 8f, -BoardHalf, left + right + 2f * gap + 16f, 2f * BoardHalf, BoardHalf);
         if (paper <= 0f) ink.Rect(-1.5f, -18f, 3f, 36f, 1.5f, PanelInk.Mark);
         if (attack != null)

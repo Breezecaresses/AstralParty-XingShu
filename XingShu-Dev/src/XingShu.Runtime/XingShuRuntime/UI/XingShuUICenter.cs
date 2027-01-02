@@ -2238,7 +2238,7 @@ namespace XingShuRuntime.UI
 #endif
                 case 48: return LauncherModules.CanLoad("MissionPanelRuntime");
                 // Every part of it is a class of its own.
-                case 49: return LauncherModules.CanLoad("BonnieStagesRuntime") || LauncherModules.CanLoad("EmmaCardPeekRuntime");
+                case 49: return LauncherModules.CanLoad("BonnieStagesRuntime") || LauncherModules.CanLoad("EmmaCardPeekRuntime") || LauncherModules.CanLoad("HiroCourseRuntime");
                 case 50: return LauncherModules.CanLoad("MutatorAidRuntime");
                 case 51: return LauncherModules.CanLoad("QuickPhraseRuntime");
                 default: return true;

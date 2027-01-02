@@ -1256,4 +1256,10 @@ internal static class XingShuConfigKeys
 	// 角色专属模块（hero-tools）里的艾玛发牌隐藏：选牌弹窗右下角小眼睛收起查看棋盘
 	internal const string EmmaCardPeekEnabled = "XINGSHU_EMMA_CARD_PEEK_ENABLED";
 	internal const bool EmmaCardPeekEnabledDefault = true;
+
+	// 角色专属模块（hero-tools）里的希罗战斗中看进度：倒下会推进到哪里、接下来谁来
+	internal const string HiroCourseEnabled = "XINGSHU_HIRO_COURSE_ENABLED";
+	internal const bool HiroCourseEnabledDefault = true;
+	internal const string HiroCourseStyle = "XINGSHU_HIRO_COURSE_STYLE";
+	internal const string HiroCourseSize = "XINGSHU_HIRO_COURSE_SIZE";
 }

@@ -195,7 +195,9 @@ internal sealed class FightFacts
     internal bool Detailed, Named = true;
     internal FightOdds Odds;
     internal FightAdvice Advice;
-    internal float PointsSize = 1f, StatesSize = 1f, OddsSize = 1f, AdviceSize = 1f;
+    // Where the match goes when the player falls in this fight.
+    internal FightCourse Course;
+    internal float PointsSize = 1f, StatesSize = 1f, OddsSize = 1f, AdviceSize = 1f, CourseSize = 1f;
 
     // Whoever looks at it defends himself and is told whether he gets through. Then he need not be told whether he is knocked out.
     internal bool Advised;
