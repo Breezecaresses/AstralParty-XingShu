@@ -27,8 +27,9 @@ internal sealed class SkipAnimationWatch
     private const int TipToleranceMs = 40;
     private const int VideoPlaying = 5;
     private const int VideoFinished = 6;
-    private const float VeilSeconds = 0.2f;
-    private const float EntranceSeconds = 5f;
+    private const double VeilSeconds = 0.2d;
+    private const double EntranceSeconds = 5d;
+    private const int MaxCachedClipControllers = 32;
 
     private readonly SkipAnimationGuards _guards;
 
@@ -60,9 +61,10 @@ internal sealed class SkipAnimationWatch
 
     private GObject _veiled;
     private float _veiledAlpha;
-    private float _veiledUntil;
+    private double _veiledUntil;
     private bool _cardSeen;
-    private readonly Dictionary<long, float> _hiddenSince = new Dictionary<long, float>();
+    private readonly Dictionary<long, double> _hiddenSince = new Dictionary<long, double>();
+    private readonly Dictionary<int, float[]> _characterClipDurations = new Dictionary<int, float[]>();
 
     // The battle video we have taken over: its first cue point is done, the rest follows once the stage is set.
     private FightWindow _intro;
@@ -263,7 +265,7 @@ internal sealed class SkipAnimationWatch
     /// <summary>
     /// Falling, getting up and appearing: the game has already divided the clip by the speed the character moves at.
     /// </summary>
-    private static bool IsCharacterClip(int ms)
+    private bool IsCharacterClip(int ms)
     {
         List<BattlePlayerData> players = SimpleSingletonProvider<GameLogicManager>.inst?.battle?.PlayerDatas;
         if (players == null) return false;
@@ -271,15 +273,48 @@ internal sealed class SkipAnimationWatch
         {
             CharacterAnimator owner = data?.CharacterInst != null ? data.CharacterInst.characterAnimator : null;
             Animator animator = owner != null ? owner.animator : null;
-            if (animator == null || animator.speed <= 0f || animator.runtimeAnimatorController == null) continue;
-            foreach (AnimationClip clip in animator.runtimeAnimatorController.animationClips)
+            RuntimeAnimatorController controller = animator != null ? animator.runtimeAnimatorController : null;
+            if (animator == null || animator.speed <= 0f || controller == null) continue;
+            float[] lengths = CharacterClipLengths(controller);
+            for (int i = 0; i < lengths.Length; i++)
             {
-                if (clip == null || Math.Abs(clip.length / animator.speed * 1000f - ms) > 2f) continue;
-                string name = clip.name;
-                if (name == "Die" || name == "Sleep" || name == "Show") return true;
+                if (Math.Abs(lengths[i] / animator.speed * 1000f - ms) <= 2f) return true;
             }
         }
         return false;
+    }
+
+    private float[] CharacterClipLengths(RuntimeAnimatorController controller)
+    {
+        int key = controller.GetInstanceID();
+        if (_characterClipDurations.TryGetValue(key, out float[] cached)) return cached;
+        AnimationClip[] clips = controller.animationClips;
+        int count = 0;
+        if (clips != null)
+        {
+            for (int i = 0; i < clips.Length; i++)
+            {
+                AnimationClip clip = clips[i];
+                if (clip == null) continue;
+                string name = clip.name;
+                if (name == "Die" || name == "Sleep" || name == "Show") count++;
+            }
+        }
+        float[] lengths = count == 0 ? Array.Empty<float>() : new float[count];
+        if (count > 0 && clips != null)
+        {
+            int idx = 0;
+            for (int i = 0; i < clips.Length; i++)
+            {
+                AnimationClip clip = clips[i];
+                if (clip == null) continue;
+                string name = clip.name;
+                if (name == "Die" || name == "Sleep" || name == "Show") lengths[idx++] = clip.length;
+            }
+        }
+        if (_characterClipDurations.Count >= MaxCachedClipControllers) _characterClipDurations.Clear();
+        _characterClipDurations[key] = lengths;
+        return lengths;
     }
 
     /// <summary>
@@ -293,7 +328,7 @@ internal sealed class SkipAnimationWatch
         if (players == null) return false;
         // Once it is in sight, the rest of its entrance still belongs to it.
         if (Time.time < _entranceUntil) return true;
-        float now = Time.unscaledTime;
+        double now = ThinkingClock.RealSeconds();
         for (int i = players.Count - 1; i >= 0; i--)
         {
             BattlePlayerData data = players[i];
@@ -301,7 +336,7 @@ internal sealed class SkipAnimationWatch
             CharacterAnimator animator = data.CharacterInst.characterAnimator;
             if (animator == null || !Mathf.Approximately(animator.transform.localScale.x, 0f) || data.Property?.HP == null || data.Property.HP.Value <= 0 || data.player == null) continue;
             long id = data.player.Id;
-            if (!_hiddenSince.TryGetValue(id, out float since)) _hiddenSince[id] = since = now;
+            if (!_hiddenSince.TryGetValue(id, out double since)) _hiddenSince[id] = since = now;
             if (now - since < EntranceSeconds) return true;
         }
         return false;
@@ -495,7 +530,7 @@ internal sealed class SkipAnimationWatch
             {
                 SkillWindow shown = ShownNativeWindows.Find<SkillWindow>(ui);
                 float rate = SkipAnimationPolicy.ResolveVideoRate(SkipPart.SkillVideo, in cfg, in ctx);
-                TickSkill(shown, rate, SkipAnimationPolicy.SkillVideoSeconds(cfg.Mode));
+                TickSkill(shown, rate, SkipAnimationPolicy.SkillVideoSeconds(cfg.Mode, in ctx));
             }
             catch (Exception ex) { _guards.Trip(SkipItem.SkillVideo, ex); }
         }
@@ -524,14 +559,15 @@ internal sealed class SkipAnimationWatch
         }
 
         // Only for the moment the window is up without need. If it stays, something in it is waiting for an answer.
+        double now = ThinkingClock.RealSeconds();
         if (shown && !_cardSeen && passBy && rate > 1f)
         {
             _veiled = card.com_CardResult;
             _veiledAlpha = _veiled.alpha;
-            _veiledUntil = Time.unscaledTime + VeilSeconds;
+            _veiledUntil = now + VeilSeconds;
             _veiled.alpha = 0f;
         }
-        else if (!shown || Time.unscaledTime >= _veiledUntil)
+        else if (!shown || now >= _veiledUntil)
         {
             Unveil();
         }
@@ -890,6 +926,7 @@ internal sealed class SkipAnimationWatch
         _crabOwner = null;
         _roads = null;
         _hiddenSince.Clear();
+        _characterClipDurations.Clear();
         _entranceUntil = 0f;
         foreach (Tip tip in _tips) tip.ClaimedUntil = 0f;
     }

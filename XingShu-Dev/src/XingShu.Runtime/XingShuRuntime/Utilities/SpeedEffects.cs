@@ -27,7 +27,7 @@ internal sealed class SpeedEffects
     {
         float all = own * system, film = all / Math.Max(.01f, videos);
         Run(Part.Interface, own > 1f, own, real);
-        Run(Part.EventCard, all > 1f, all, real);
+        Run(Part.EventCard, all > 1f && SpeedSettings.KeepReadable, all, real);
         Run(Part.Videos, film > 1.005f, film, real);
         Run(Part.Countdowns, !SpeedRules.IsNormal(all) && !InReplay(), all, real);
         Run(Part.Network, system > 1f, system, real);

@@ -167,6 +167,7 @@ private static void BindViewSpeed(CenterStore s)
     s.Switch("game-speed/pad", () => SpeedSettings.Pad, on => SpeedSettings.Pad = on, XingShuConfigKeys.SpeedPadDefault);
     s.Press("game-speed/place", SpeedPad.ResetPlace).ShownIf(() => SpeedSettings.Pad);
     s.Switch("game-speed/notice", () => SpeedSettings.Notice, on => SpeedSettings.Notice = on, XingShuConfigKeys.SpeedNoticeDefault);
+    s.Switch("game-speed/keep-readable", () => SpeedSettings.KeepReadable, on => SpeedSettings.KeepReadable = on, XingShuConfigKeys.SpeedKeepReadableDefault);
     s.Slide("game-speed/step", () => SpeedSettings.StepSize, value => SpeedSettings.StepSize = value, SpeedRules.StepSize);
     s.Choice("game-speed/emotes",
         () => _stayByHand ? StaySteps.Length : StayStep(PingDisplayTiming.ExtensionSeconds),

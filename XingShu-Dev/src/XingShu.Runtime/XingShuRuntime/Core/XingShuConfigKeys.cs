@@ -68,6 +68,11 @@ internal static class XingShuConfigKeys
 
 	internal const bool SpeedNoticeDefault = true;
 
+	// Whether speeding up stretches readable card/result holds to real time. Default off so high speed stays snappy.
+	internal const string SpeedKeepReadable = "XINGSHU_SPEED_KEEP_READABLE";
+
+	internal const bool SpeedKeepReadableDefault = false;
+
 	// How much one press on faster or slower changes.
 	internal const string SpeedStepSize = "XINGSHU_SPEED_STEP";
 

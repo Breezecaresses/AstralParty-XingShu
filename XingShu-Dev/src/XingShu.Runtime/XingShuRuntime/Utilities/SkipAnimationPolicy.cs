@@ -138,6 +138,9 @@ internal struct SkipAnimationContext
     /// <summary>The share of it that comes from the system clock. Videos follow that by themselves.</summary>
     internal float SystemSpeed;
 
+    /// <summary>Whether speeding up stretches readable card/result holds to real time (opt-in; default false).</summary>
+    internal bool KeepReadable;
+
     /// <summary>Slowing the game down is meant to be seen, so only a faster clock is made up for.</summary>
     internal readonly float Clock => ClockSpeed > 1f && !float.IsInfinity(ClockSpeed) ? ClockSpeed : 1f;
 }
@@ -304,24 +307,31 @@ internal static class SkipAnimationPolicy
         switch (wait.Kind)
         {
             case SkipWaitKind.Reading:
-                return (int)(Math.Min(originalMs, ReadingMs(originalMs, cfg.Mode)) * ctx.Clock);
+            {
+                int target = (int)(Math.Min(originalMs, ReadingMs(originalMs, cfg.Mode)) * ctx.Clock);
+                return ctx.KeepReadable ? target : Math.Min(originalMs, target);
+            }
             case SkipWaitKind.CardFace:
-                return cfg.CardsPassBy ? MinSkipDelayMs : (int)(Math.Min(originalMs, CardMs(cfg.Mode)) * ctx.Clock);
+            {
+                if (cfg.CardsPassBy) return MinSkipDelayMs;
+                int target = (int)(Math.Min(originalMs, CardMs(cfg.Mode)) * ctx.Clock);
+                return ctx.KeepReadable ? target : Math.Min(originalMs, target);
+            }
             default:
                 return MotionMs(originalMs, wait.Part, cfg.Mode, ctx.Clock);
         }
     }
 
-    /// <summary>With nothing skipped, a faster game still has to leave the time to read. A wait is never made shorter here.</summary>
+    /// <summary>With nothing skipped, a faster game still leaves the time to read only when KeepReadable is opted in.</summary>
     internal static bool KeepsReadable(in SkipAnimationContext ctx)
     {
-        return ctx.Clock > 1f && ctx.InBattleScene && !ctx.LoadingShowing && !ctx.Guided && (ctx.BattleClientReady || ctx.OpeningShow);
+        return ctx.KeepReadable && ctx.Clock > 1f && ctx.InBattleScene && !ctx.LoadingShowing && !ctx.Guided && (ctx.BattleClientReady || ctx.OpeningShow);
     }
 
-    /// <summary>These are as long as somebody needs to read, whatever the speed. The others go along with it.</summary>
+    /// <summary>These are stretched to real time while KeepReadable is on and adjusted if speed changes mid-wait.</summary>
     internal static bool LastsInRealTime(SkipWaitKind kind, in SkipAnimationContext ctx)
     {
-        return ctx.InBattleScene && !ctx.LoadingShowing && !ctx.Guided && (kind == SkipWaitKind.Reading || kind == SkipWaitKind.CardFace || kind == SkipWaitKind.Lingering);
+        return ctx.KeepReadable && ctx.InBattleScene && !ctx.LoadingShowing && !ctx.Guided && (kind == SkipWaitKind.Reading || kind == SkipWaitKind.CardFace || kind == SkipWaitKind.Lingering);
     }
 
     private static int ReadableMs(int originalMs, SkipWaitKind kind, in SkipAnimationContext ctx)
@@ -432,6 +442,14 @@ internal static class SkipAnimationPolicy
 
     /// <summary>How long a character's skill video stays up before it is ended, so it is clear whose skill it was.</summary>
     internal static float SkillVideoSeconds(SkipAnimationMode mode) => Pick(mode, 0.7f, 0f, 0.9f);
+
+    /// <summary>Real-time hold before ending a character's skill video; scales down with game speed unless KeepReadable is on.</summary>
+    internal static float SkillVideoSeconds(SkipAnimationMode mode, in SkipAnimationContext ctx)
+    {
+        float seconds = SkillVideoSeconds(mode);
+        if (seconds <= 0f || ctx.KeepReadable) return seconds;
+        return seconds / ctx.Clock;
+    }
 
     internal static float ResolveCameraBlendTime(float originalTime, in SkipAnimationConfig cfg, in SkipAnimationContext ctx)
     {

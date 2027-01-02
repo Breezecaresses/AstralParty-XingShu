@@ -635,12 +635,12 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
 
     private static bool HookAvailable(SkipItem item) => ModuleAvailableFast() && Guards.Ok(item);
 
-    /// <summary>Also with nothing to skip: a faster game must not take away what is there to be read.</summary>
+    /// <summary>Also with nothing to skip when KeepReadable is opted in: a faster game keeps readable waits.</summary>
     private static bool WaitsMatter()
     {
         if (!Guards.Ok(SkipItem.Waits)) return false;
         EnsureConfigLoaded();
-        return ModuleAvailableFast() || ClockSpeed > 1f;
+        return ModuleAvailableFast() || (SpeedSettings.KeepReadable && ClockSpeed > 1f);
     }
 
     /// <summary>Speeds are asked for many times a frame; the match does not change within one.</summary>
@@ -770,6 +770,7 @@ public sealed class SkipAnimationRuntime : MonoBehaviour
             Guided = room != null && (room.MapType == 2 || room.MapType == 10),
             ClockSpeed = clock,
             SystemSpeed = SpeedControls.VideosAlready,
+            KeepReadable = SpeedSettings.KeepReadable,
         };
     }
 }

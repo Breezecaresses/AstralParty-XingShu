@@ -412,6 +412,28 @@ class CenterContracts(unittest.TestCase):
         self.assertRegex(CENTRE, r"#if XINGSHU_ANDROID_PREVIEW\s+case 47: return false;\s+#else\s+case 47: ")
         self.assertEqual(47, features()["bring-to-front"]["tab"])
 
+    def test_speed_keep_readable_is_opt_in_and_wired_cleanly(self):
+        """High-speed card/result hold stretching is opt-in (default off) and real-clock throttles avoid Time.unscaledTime."""
+        feats = features()
+        binds = bound()
+        self.assertIn(("S", "keep-readable"), feats["game-speed"]["lines"])
+        self.assertIn("Switch", binds.get("game-speed/keep-readable", set()))
+
+        keys = (ROOT / "Core/XingShuConfigKeys.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("SpeedKeepReadableDefault = false;", keys)
+
+        effects = (ROOT / "Utilities/SpeedEffects.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("Run(Part.EventCard, all > 1f && SpeedSettings.KeepReadable, all, real);", effects)
+
+        videos = (ROOT / "Utilities/SpeedVideos.cs").read_text(encoding="utf-8-sig")
+        self.assertNotIn("Time.unscaledTime", videos)
+        self.assertIn("ThinkingClock.RealSeconds()", videos)
+
+        watch = (ROOT / "Utilities/SkipAnimationWatch.cs").read_text(encoding="utf-8-sig")
+        self.assertNotIn("Time.unscaledTime", watch)
+        self.assertIn("SkillVideoSeconds(cfg.Mode, in ctx)", watch)
+        self.assertIn("_characterClipDurations", watch)
+
 
 if __name__ == "__main__":
     unittest.main()

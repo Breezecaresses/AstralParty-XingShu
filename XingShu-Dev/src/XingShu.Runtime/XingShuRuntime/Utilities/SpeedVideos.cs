@@ -16,7 +16,7 @@ namespace XingShuRuntime.Utilities;
 /// </summary>
 internal sealed class SpeedVideos
 {
-    private const float SayAgain = .25f;
+    private const double SayAgain = .25d;
     private const int Ready = 3, Playing = 5, ByTimeline = 3, ByHand = 4, DropMost = 10;
     private const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
 
@@ -48,8 +48,8 @@ internal sealed class SpeedVideos
         internal object Player, Controller, Callback, Drop;
         internal Component Quad;
         internal bool Ours, OwnPace;
-        internal double Pixels;
-        internal float Speed = float.NaN, SaidAt;
+        internal double Pixels, SaidAt;
+        internal float Speed = float.NaN;
         internal int Status, Round;
     }
 
@@ -114,10 +114,11 @@ internal sealed class SpeedVideos
 
         bool kept = KeyOf != null && KeyOf.DeclaringType.IsInstanceOfType(host) && Engine.XingShuGameSpeed.KeepsPace(KeyOf.GetValue(host) as string);
         float speed = SpeedRules.VideoSpeed(OwnSpeed(film), kept ? 1f : clock, SkipAnimationRuntime.VideoRate(player), film.Pixels, XingShuMobileUIHelper.IsMobile);
+        double now = ThinkingClock.RealSeconds();
         // The game sets the speed itself right after it has started some of them.
-        if (speed == film.Speed && status == film.Status && Time.unscaledTime - film.SaidAt < SayAgain) return;
+        if (speed == film.Speed && status == film.Status && now - film.SaidAt < SayAgain) return;
         film.Status = status;
-        film.SaidAt = Time.unscaledTime;
+        film.SaidAt = now;
         Say(film, speed);
         if (film.Drop != null || speed <= 1f) return;
         film.Drop = DropOf.GetValue(host, null);

@@ -70,6 +70,7 @@ internal static class SkipAnimationTests
         TestReadableHolds();
         TestTogetherWithTheSpeedUp();
         TestReadableWithoutSkipping();
+        TestDefaultFastModeNeverInflatesDelays();
         TestLongOnlyIsNeverFasterThanFast();
         TestOpeningSettlementAndGuide();
         TestInstantJumpsToEnd();
@@ -478,6 +479,8 @@ internal static class SkipAnimationTests
             {
                 SkipAnimationContext both = alone, fight = aloneFight;
                 both.ClockSpeed = fight.ClockSpeed = clock;
+                // Opt-in KeepReadable=true preserves real-time reading/card holds at high speed.
+                both.KeepReadable = fight.KeepReadable = true;
                 CheckClose(SkipAnimationPolicy.ResolveRoleSpeed(1f, in cfg, in both) * clock, Math.Max(walk, clock), $"{mode} x{clock}: walking takes the faster one");
                 CheckClose(SkipAnimationPolicy.ResolveDiceSpeed(1f, in cfg, in both) * clock, Math.Max(dice, clock), $"{mode} x{clock}: so do the dice");
                 foreach (int ms in new[] { 500, 1000, 1500, 2000, 3000 })
@@ -487,7 +490,7 @@ internal static class SkipAnimationTests
                         bool inFight = wait.Part == SkipPart.Battle;
                         float seen = Delay(ms, wait, cfg, inFight ? fight : both) / clock;
                         float wanted = Delay(ms, wait, cfg, inFight ? aloneFight : alone);
-                        Check(Math.Abs(seen - wanted) <= 1f, $"{mode} x{clock}: {wait.Part} {ms}ms is seen for {wanted} (got {seen})");
+                        Check(Math.Abs(seen - wanted) <= 1f, $"{mode} x{clock} KeepReadable=true: {wait.Part} {ms}ms is seen for {wanted} (got {seen})");
                     }
                     foreach (SkipWait wait in new[] { SkillMotion, DiceMotion, BattleMotion })
                     {
@@ -503,6 +506,7 @@ internal static class SkipAnimationTests
                 CheckClose(Total(SkipAnimationPolicy.ResolveBattleTimelineSpeed(in cfg, in fight)), Math.Max(clock, SkipAnimationPolicy.ResolveBattleTimelineSpeed(in cfg, in aloneFight)), $"{mode} x{clock}: nor their timelines");
                 Check(SkipAnimationPolicy.ResolveTransitionRate(SkipPart.PlayedCard, in cfg, in both) > 1f, $"{mode} x{clock}: a skipped transition still counts as one");
                 Check(SkipAnimationPolicy.ResolveCameraBlendTime(1f, in cfg, in both) <= 1f, $"{mode} x{clock}: the camera never takes longer");
+                CheckClose(SkipAnimationPolicy.SkillVideoSeconds(mode, in both), SkipAnimationPolicy.SkillVideoSeconds(mode), $"{mode} x{clock} KeepReadable=true: skill video keeps real-time hold");
             }
             foreach (float clock in new[] { 0f, .5f, 1f, float.NaN, float.PositiveInfinity, -2f })
             {
@@ -515,6 +519,7 @@ internal static class SkipAnimationTests
             passing.CardsPassBy = true;
             SkipAnimationContext fast = alone;
             fast.ClockSpeed = 3f;
+            fast.KeepReadable = true;
             Check(Delay(1500, CardFace, passing, fast) == SkipAnimationPolicy.MinSkipDelayMs, $"{mode}: cards still pass by when asked to");
 
             // The page offers a part exactly when its switch makes a difference.
@@ -529,11 +534,16 @@ internal static class SkipAnimationTests
     private static void TestReadableWithoutSkipping()
     {
         SkipAnimationContext match = ReadyBattle(), away = ReadyBattle();
+        match.KeepReadable = true;
         away.InBattleScene = false;
+        away.KeepReadable = true;
         foreach (SkipWaitKind kind in new[] { SkipWaitKind.Reading, SkipWaitKind.CardFace, SkipWaitKind.Lingering })
         {
-            Check(SkipAnimationPolicy.LastsInRealTime(kind, in match), kind + " follows when the speed changes on the way");
+            Check(SkipAnimationPolicy.LastsInRealTime(kind, in match), kind + " follows when the speed changes on the way (KeepReadable=true)");
             Check(!SkipAnimationPolicy.LastsInRealTime(kind, in away), kind + " outside a match does not");
+            SkipAnimationContext snappy = ReadyBattle();
+            snappy.ClockSpeed = 10f;
+            Check(!SkipAnimationPolicy.LastsInRealTime(kind, in snappy), kind + " does not stretch when KeepReadable=false");
         }
         Check(!SkipAnimationPolicy.LastsInRealTime(SkipWaitKind.Motion, in match), "A movement goes along with the game");
         Check(!SkipAnimationPolicy.LastsInRealTime(SkipWaitKind.Untouched, in match), "What is unknown is left alone");
@@ -546,6 +556,7 @@ internal static class SkipAnimationTests
                 SkipAnimationContext board = ReadyBattle();
                 board.ModuleLoaded = loaded;
                 board.ClockSpeed = clock;
+                board.KeepReadable = true;
                 SkipAnimationContext usual = board;
                 usual.ClockSpeed = 1f;
                 foreach (int ms in new[] { 500, 1000, 2000, 6000 })
@@ -572,6 +583,61 @@ internal static class SkipAnimationTests
                     $"x{clock}: not while loading, in the tutorial or outside a match");
             }
         }
+    }
+
+    private static void TestDefaultFastModeNeverInflatesDelays()
+    {
+        // Default KeepReadable=false: speeding up never inflates Delay above originalMs (no ~1s freeze per played card at 10x).
+        SkipAnimationConfig on = SkipAnimationConfig.Defaults;
+        SkipAnimationConfig off = SkipAnimationConfig.Defaults;
+        off.Enabled = false;
+        SkipWait lingering = new SkipWait(SkipPart.Banner, SkipWaitKind.Lingering);
+
+        foreach (float clock in new[] { 1.5f, 2f, 5f, 10f, 20f })
+        {
+            SkipAnimationContext board = ReadyBattle();
+            board.ClockSpeed = clock;
+            SkipAnimationContext fight = ReadyBattle(inBattleShow: true);
+            fight.ClockSpeed = clock;
+
+            Check(!SkipAnimationPolicy.KeepsReadable(in board), $"x{clock} KeepReadable=false: KeepsReadable is false");
+
+            foreach (SkipAnimationMode mode in SkipAnimationPolicy.ModesByStrength)
+            {
+                on.Mode = mode;
+                foreach (int ms in new[] { 500, 800, 1000, 1500, 2000, 5000 })
+                {
+                    foreach (SkipWait wait in new[] { SkillReading, BannerReading, CardFace, BattleReading, lingering })
+                    {
+                        SkipAnimationContext ctx = wait.Part == SkipPart.Battle ? fight : board;
+                        int resolvedOn = Delay(ms, wait, on, ctx);
+                        Check(resolvedOn <= ms, $"{mode} x{clock} KeepReadable=false (skip ON): {wait.Kind} {ms}ms never inflated (got {resolvedOn})");
+                        int resolvedOff = Delay(ms, wait, off, ctx);
+                        Check(resolvedOff == ms, $"{mode} x{clock} KeepReadable=false (skip OFF): {wait.Kind} {ms}ms stays native {ms}ms (got {resolvedOff})");
+                    }
+                }
+                float expectedSkillHold = SkipAnimationPolicy.SkillVideoSeconds(mode) / clock;
+                CheckClose(SkipAnimationPolicy.SkillVideoSeconds(mode, in board), expectedSkillHold, $"{mode} x{clock} KeepReadable=false: skill video hold scales down with speed");
+            }
+
+            // Specific regression check for 10x card play & combat dice reveal.
+            if (Math.Abs(clock - 10f) < 0.01f)
+            {
+                on.Mode = SkipAnimationMode.Fast;
+                Check(Delay(1500, CardFace, on, board) == 1500, "10x Fast KeepReadable=false: CardFace 1500ms stays 1500ms (0.15s real), not 9000ms");
+                Check(Delay(1500, CardFace, off, board) == 1500, "10x skip-OFF KeepReadable=false: CardFace 1500ms stays 1500ms (0.15s real), not 11000ms");
+                Check(Delay(800, BattleReading, on, fight) == 800, "10x Fast KeepReadable=false: BattleReading 800ms stays 800ms (0.08s real), not 4500ms");
+                Check(Delay(1000, BattleReading, on, fight) == 1000, "10x Fast KeepReadable=false: BattleReading 1000ms stays 1000ms (0.10s real), not 4500ms");
+            }
+        }
+
+        // At 1x speed, KeepReadable=false must keep skip-animation behavior 100% identical to before.
+        SkipAnimationContext at1x = ReadyBattle();
+        at1x.ClockSpeed = 1f;
+        on.Mode = SkipAnimationMode.Fast;
+        Check(Delay(1500, CardFace, on, at1x) == 900, "1x Fast KeepReadable=false: CardFace still 900ms");
+        Check(Delay(1500, SkillReading, on, at1x) == 675, "1x Fast KeepReadable=false: SkillReading still 675ms");
+        CheckClose(SkipAnimationPolicy.SkillVideoSeconds(SkipAnimationMode.Fast, in at1x), 0.7f, "1x Fast KeepReadable=false: SkillVideo still 0.7s");
     }
 
     private static void TestReadableHolds()

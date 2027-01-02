@@ -5,7 +5,7 @@ namespace XingShuRuntime.Utilities;
 /// <summary>The choices of the speed-up besides its switch and its speed. Read once, since they are asked for in every frame.</summary>
 internal static class SpeedSettings
 {
-    private static bool _loaded, _onlyInMatch, _pad, _notice, _stayAlways;
+    private static bool _loaded, _onlyInMatch, _pad, _notice, _stayAlways, _keepReadable;
     private static float _replay, _myTurn, _hold, _step;
     private static SpeedClockKind _clocks;
 
@@ -15,6 +15,9 @@ internal static class SpeedSettings
     internal static bool Pad { get { Load(); return _pad; } set { Load(); _pad = value; Save(XingShuConfigKeys.SpeedPad, value); } }
 
     internal static bool Notice { get { Load(); return _notice; } set { Load(); _notice = value; Save(XingShuConfigKeys.SpeedNotice, value); } }
+
+    /// <summary>Keep played cards, results and event cards visible in real time when sped up.</summary>
+    internal static bool KeepReadable { get { Load(); return _keepReadable; } set { Load(); _keepReadable = value; Save(XingShuConfigKeys.SpeedKeepReadable, value); } }
 
     /// <summary>Countdowns that take as long as they say, however fast the game runs.</summary>
     internal static SpeedClockKind RealClocks { get { Load(); return _clocks; } }
@@ -63,6 +66,7 @@ internal static class SpeedSettings
         _onlyInMatch = XingShuConfigService.GetBool(XingShuConfigKeys.SpeedOnlyInMatch, XingShuConfigKeys.SpeedOnlyInMatchDefault);
         _pad = XingShuConfigService.GetBool(XingShuConfigKeys.SpeedPad, XingShuConfigKeys.SpeedPadDefault);
         _notice = XingShuConfigService.GetBool(XingShuConfigKeys.SpeedNotice, XingShuConfigKeys.SpeedNoticeDefault);
+        _keepReadable = XingShuConfigService.GetBool(XingShuConfigKeys.SpeedKeepReadable, XingShuConfigKeys.SpeedKeepReadableDefault);
         // Before there was a choice for each kind, there was a switch for all of them.
         bool real = XingShuConfigService.GetBool(XingShuConfigKeys.SpeedRealClocks, XingShuConfigKeys.SpeedRealClocksDefault);
         _clocks = (SpeedClockKind)XingShuConfigService.GetInt(XingShuConfigKeys.SpeedRealClockKinds, (int)(real ? SpeedClockKind.All : SpeedClockKind.None)) & SpeedClockKind.All;
