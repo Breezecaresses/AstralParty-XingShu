@@ -421,13 +421,13 @@ namespace XingShuRuntime.UI
 
         /// <summary>
         /// The page about the credit of the players. Part: 0 the people, 1 the rooms, 2 the squad, 3 the blacklist. Whoever comes
-        /// from a screen of the game (alone) is back there as soon as it is closed.
+        /// from a screen of the game (alone) is back there as soon as it is closed. Deed: what they want to do about this player.
         /// </summary>
-        internal static void OpenCredit(int part, string who = null, bool alone = false)
+        internal static void OpenCredit(int part, string who = null, bool alone = false, PersonDeed deed = PersonDeed.None)
         {
             if (!BoardActive) return;
             XingShuUICenter center = Instance;
-            center._board.BeginCrediting(part, who, alone && !center._isOpen);
+            center._board.BeginCrediting(part, who, alone && !center._isOpen, deed);
             if (center._board.Picking && !center._isOpen) center.SetBoardOpen(true);
             else center.ShowBoard();
         }

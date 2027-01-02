@@ -43,17 +43,14 @@ internal sealed class RoomSeatView
     private readonly PickPlayer[] _players = new PickPlayer[Seats];
     private readonly PickBudget _budget = new PickBudget();
     private readonly HashSet<long> _met = new HashSet<long>();
-    private readonly PickSprite[] _clamps = new PickSprite[Seats];
-    private readonly Func<PickSay>[] _clampSays = new Func<PickSay>[Seats];
-    private readonly float[] _tops = new float[Seats], _middles = new float[Seats], _tabs = new float[Seats], _edges = new float[Seats];
-    private readonly PickPiece _nothing = new PickPiece(), _alarmPiece = new PickPiece();
+    private readonly float[] _tops = new float[Seats];
+    private readonly PickPiece _alarmPiece = new PickPiece();
     private readonly PickVisit _alarm = new PickVisit();
     private readonly PickSprite _alarmSprite;
     private readonly GComponent _tabsIn, _tagsIn;
     private readonly float _opened;
     // It is touched: a tap says what the pointer says elsewhere.
     private readonly bool _phone = XingShuMobileUIHelper.IsMobile;
-    private List<RoomTeam> _teams = new List<RoomTeam>();
     // Below: under the cards. Above: over them, for what lies between two of them and at the top.
     private GComponent _below, _above;
     private object _rest;
@@ -104,11 +101,13 @@ internal sealed class RoomSeatView
             && panel.com_Player is UICom_RoomPlayer board && board.list_playerWait != null && !board.list_playerWait.isDisposed ? panel : null;
     }
 
-    private static bool IsSideTab(int slot) => slot == PickColumn.Credit || slot == PickColumn.Star;
+    private static bool IsSideTab(int slot) => slot == PickColumn.Credit || slot == PickColumn.Star || slot == PickColumn.Team;
 
     private RoomSeatView(UIRoomWaitPanel panel)
     {
         HeroPickDraw.Measure = StatsRuler.Measure;
+        HeroPickDraw.Mascot = PanelEdgeSigns.Mascot;
+        StatsDraw.Sign = PanelSignDraw.Stamp;
         _panel = panel;
         _board = (UICom_RoomPlayer)panel.com_Player;
         _opened = Time.unscaledTime;
@@ -116,16 +115,8 @@ internal sealed class RoomSeatView
         panel.AddChildAt(_below, panel.GetChildIndex(_board));
         _above = new GComponent { name = "XINGSHU_RoomNotes", opaque = false, fairyBatching = true };
         panel.AddChildAt(_above, panel.GetChildIndex(_board) + 1);
-        GComponent clampsIn = PanelParts.Group(_below, true);
         _tabsIn = PanelParts.Group(_below, true);
         _tagsIn = PanelParts.Group(_above, true);
-        for (int i = Seats - 1; i >= 0; i--)
-        {
-            // The arms of one that is farther out go below the closer ones.
-            int which = i;
-            _clamps[i] = new PickSprite(clampsIn, "Team" + (i + 1), _phone ? () => TapTeam(which) : (Action)null);
-            _clampSays[i] = () => which < _teams.Count ? RoomWords.Team(_teams[which], _players) : new PickSay();
-        }
         for (int i = 0; i < Seats; i++)
         {
             int at = i;
@@ -133,13 +124,12 @@ internal sealed class RoomSeatView
             _players[i] = seat.Player;
             for (int slot = 0; slot < PickColumn.Slots; slot++)
             {
-                if (slot == PickColumn.Ribbon) continue;
                 int which = slot;
                 Action click = null;
                 if (_phone) click = () => TapSeat(at);
-                else if (slot == PickColumn.Credit) click = () => OpenPeople(at);
+                else if (slot == PickColumn.Credit) click = () => OpenPeople(at, PersonDeed.None);
                 seat.Sprites[slot] = new PickSprite(IsSideTab(slot) ? _tabsIn : _tagsIn, "R" + (i + 1) + "_" + slot, click);
-                seat.Says[slot] = () => Say(at, which);
+                seat.Says[slot] = () => PickWords.About(seat.Player, which);
             }
         }
         _alarmSprite = new PickSprite(_above, "RoomAlarm", () => _alarm.Leave());
@@ -233,17 +223,10 @@ internal sealed class RoomSeatView
             Seat seat = _seats[i];
             seat.Plan.Lay(seat.Player, seat.Bonus, _phone);
             _tops[i] = seat.Card != null && !seat.Card.isDisposed ? Mathf.Round(seat.Card.y - first) : 0f;
-            _middles[i] = _tops[i] + RoomSeat.Middle;
-            _tabs[i] = seat.Plan.Tab;
-            _edges[i] = seat.Plan.Left;
             float from = Mathf.Max(now, _opened + PickMove.First + i * PickMove.Next);
             for (int slot = 0; slot < PickColumn.Slots; slot++)
-                if (seat.Sprites[slot] != null) _due |= seat.Sprites[slot].Take(seat.Plan.Pieces[slot], _pixel, from);
+                _due |= seat.Sprites[slot].Take(seat.Plan.Pieces[slot], _pixel, from);
         }
-        _teams = RoomTeam.Find(_players);
-        RoomTeam.Lay(_teams, _edges, _tabs, _middles, _phone);
-        for (int i = 0; i < Seats; i++)
-            _due |= _clamps[i].Take(i < _teams.Count ? _teams[i].Piece : _nothing, _pixel, Mathf.Max(now, _opened + PickMove.First + Seats * PickMove.Next));
     }
 
     // Everything goes wherever the game moves the cards.
@@ -273,12 +256,11 @@ internal sealed class RoomSeatView
             for (int slot = 0; slot < PickColumn.Slots; slot++)
             {
                 PickSprite sprite = seat.Sprites[slot];
-                if (sprite == null || !sprite.Wanted) continue;
+                if (!sprite.Wanted) continue;
                 bool tab = IsSideTab(slot);
                 Pose(sprite, _tops[i], tab && credit, slot == PickColumn.Credit ? pop : 1f, now);
             }
         }
-        foreach (PickSprite clamp in _clamps) if (clamp.Wanted) Pose(clamp, 0f, false, 1f, now);
     }
 
     private void Pose(PickSprite sprite, float top, bool pushed, float size, float now)
@@ -350,8 +332,7 @@ internal sealed class RoomSeatView
         _budget.Start();
         bool done = true;
         foreach (Seat seat in _seats)
-            foreach (PickSprite sprite in seat.Sprites) if (sprite != null) done &= sprite.Work(_budget);
-        foreach (PickSprite clamp in _clamps) done &= clamp.Work(_budget);
+            foreach (PickSprite sprite in seat.Sprites) done &= sprite.Work(_budget);
         done &= _alarmSprite.Work(_budget);
         _due = !done;
     }
@@ -370,18 +351,10 @@ internal sealed class RoomSeatView
         PanelBox box = default;
         for (int i = 0; i < Seats; i++)
         {
-            if (_clamps[i].Pointed && _clamps[i].Wanted)
-            {
-                spot = _clamps[i];
-                says = _clampSays[i];
-                // Next to where the pointer may be, not at the upper end of something that long.
-                PanelBox all = spot.OnScreen;
-                box = PickTip.Beside(new PanelBox(all.X, all.MiddleY - 50f, all.W, 100f));
-            }
             for (int slot = 0; slot < PickColumn.Slots; slot++)
             {
                 PickSprite sprite = _seats[i].Sprites[slot];
-                if (sprite == null || !sprite.Pointed || !sprite.Wanted) continue;
+                if (!sprite.Pointed || !sprite.Wanted) continue;
                 spot = sprite;
                 says = _seats[i].Says[slot];
                 box = IsSideTab(slot) ? PickTip.Beside(sprite.OnScreen) : sprite.OnScreen;
@@ -398,66 +371,29 @@ internal sealed class RoomSeatView
     {
         Seat seat = _seats[at];
         long id = seat.Id;
-        PickCard.Tap(seat, () =>
-        {
-            if (seat.Id != id || id == 0L) return null;
-            PickSay party = null;
-            foreach (RoomTeam team in _teams) if (party == null && team.Seats.Contains(at)) party = RoomWords.Team(team, _players);
-            return PickWords.Note(seat.Player, RoomWords.Places(new[] { at }), party, _host && !seat.Player.Me ? "移出、" : "");
-        }, () => Beside(_tops[at] + RoomSeat.Middle), () => { if (seat.Id == id) OpenPeople(at); });
+        PickCard.Tap(seat, () => seat.Id != id || id == 0L ? null
+            : new PickNote { Person = PickWords.Person(seat.Player, _host) },
+            () => Beside(_tops[at] + RoomSeat.Middle), deed => { if (seat.Id == id) OpenPeople(at, deed); });
     }
 
-    // The clamp of somebody on their own belongs to that seat.
-    private void TapTeam(int which)
-    {
-        if (which >= _teams.Count) return;
-        RoomTeam tapped = _teams[which];
-        if (tapped.Seats.Count == 1)
-        {
-            TapSeat(tapped.Seats[0]);
-            return;
-        }
-        string places = RoomWords.Places(tapped.Seats);
-        // They are found anew all the time, and may have another clamp then.
-        PickCard.Tap(tapped.Name + places, () =>
-        {
-            foreach (RoomTeam team in _teams)
-            {
-                if (team.Name != tapped.Name || RoomWords.Places(team.Seats) != places) continue;
-                var note = new PickNote();
-                note.Add(RoomWords.Team(team, _players));
-                return note;
-            }
-            return null;
-        }, () => Beside((_middles[tapped.First] + _middles[tapped.Last]) * .5f), null);
-    }
-
-    // Clear of all the tabs and clamps, so that one can tap the next one, and above the buttons
+    // Clear of all the tabs and signs, so that one can tap the next one, and above the buttons
     // that the game has below the settings. y: from the first card.
     private PickCard.Spot Beside(float y)
     {
         float left = RoomSeat.CardLeft;
-        for (int i = 0; i < Seats; i++) left = Mathf.Min(left, _edges[i]);
-        foreach (RoomTeam team in _teams) left = Mathf.Min(left, team.Left);
+        foreach (Seat seat in _seats) left = Mathf.Min(left, seat.Plan.Left);
         Vector2 at = PanelParts.Origin(_below);
         return new PickCard.Spot { Beside = new PanelBox(at.x + left - PickMove.Push, at.y + y, RoomSeat.CardLeft - left, 0f), Most = 560f, Wider = 560f, Lowest = at.y + 716f, Left = true };
     }
 
-    private PickSay Say(int at, int slot)
-    {
-        PickPlayer player = _seats[at].Player;
-        return slot == PickColumn.Credit ? PickWords.Credit(player)
-            : slot == PickColumn.Star || slot == PickColumn.Chip ? PickWords.Tool(player) : PickWords.Tag(player, slot);
-    }
-
     // All about this player, where one can like, block, report or remove them.
-    private void OpenPeople(int at)
+    private void OpenPeople(int at, PersonDeed deed)
     {
         PickPlayer player = _seats[at].Player;
         if (player.Me || !player.Rated) return;
         try
         {
-            XingShuUICenter.OpenCredit(0, _seats[at].Id.ToString(CultureInfo.InvariantCulture), alone: true);
+            XingShuUICenter.OpenCredit(0, _seats[at].Id.ToString(CultureInfo.InvariantCulture), alone: true, deed: deed);
         }
         catch (Exception ex)
         {

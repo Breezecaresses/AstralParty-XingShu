@@ -134,6 +134,8 @@ internal sealed class HeroPickView
     private HeroPickView(UIRoomHeroPanel panel)
     {
         HeroPickDraw.Measure = StatsRuler.Measure;
+        HeroPickDraw.Mascot = PanelEdgeSigns.Mascot;
+        StatsDraw.Sign = PanelSignDraw.Stamp;
         _panel = panel;
         _opened = Time.unscaledTime;
         _layer = new GComponent { name = "XINGSHU_HeroPick", opaque = false, fairyBatching = true };
@@ -149,9 +151,9 @@ internal sealed class HeroPickView
                 int which = slot;
                 Action click = null;
                 if (_phone) click = () => TapPlayer(seat);
-                else if (slot == PickColumn.Credit) click = () => OpenPeople(seat);
+                else if (slot == PickColumn.Credit) click = () => OpenPeople(seat, PersonDeed.None);
                 column.Sprites[slot] = new PickSprite(column.Holder, "P" + (i + 1) + "_" + slot, click);
-                column.Says[slot] = () => Say(seat, which);
+                column.Says[slot] = () => PickWords.About(column.Player, which);
             }
         }
         _above = PanelParts.Group(_layer, true);
@@ -285,7 +287,7 @@ internal sealed class HeroPickView
         {
             PickSprite sprite = column.Sprites[slot];
             if (!sprite.Wanted) continue;
-            bool tab = PickColumn.IsTab(slot), pushed = tab && (slot == PickColumn.Ribbon ? party : credit);
+            bool tab = PickColumn.IsTab(slot), pushed = tab && (slot == PickColumn.Team ? party : credit);
             sprite.Place(PanelGrid.Snap((tab ? column.Aside : 0f) + sprite.Box.X, _pixel), PanelGrid.Snap(sprite.Box.Y, _pixel));
             sprite.Push = PickMove.Near(sprite.Push, pushed ? PickMove.Push : 0f, _step);
             float since = now - sprite.From;
@@ -551,7 +553,7 @@ internal sealed class HeroPickView
                 spot = sprite;
                 says = column.Says[slot];
                 box = PickColumn.IsTab(slot) ? PickTip.Beside(sprite.OnScreen) : sprite.OnScreen;
-                if (slot == PickColumn.Ribbon) _hoverParty = i;
+                if (slot == PickColumn.Team) _hoverParty = i;
             }
         }
         if (_mailSprite.Pointed && _mailSprite.Wanted)
@@ -566,27 +568,14 @@ internal sealed class HeroPickView
         if (spot != null) PickTip.Rest(spot, box, says);
     }
 
-    private PickSay Say(int seat, int slot)
-    {
-        PickPlayer player = _columns[seat].Player;
-        switch (slot)
-        {
-            case PickColumn.Credit: return PickWords.Credit(player);
-            case PickColumn.Ribbon: return PickWords.Party(player);
-            case PickColumn.Star:
-            case PickColumn.Chip: return PickWords.Tool(player);
-            default: return PickWords.Tag(player, slot);
-        }
-    }
-
     // Everything there is to say about whoever has this column.
     private void TapPlayer(int seat)
     {
         Column column = _columns[seat];
         long id = column.Id;
         PickCard.Tap(column, () => column.Id != id || !column.There ? null
-            : PickWords.Note(column.Player, null, string.IsNullOrEmpty(column.Player.Party) ? null : PickWords.Party(column.Player)),
-            () => Beside(column), () => { if (column.Id == id) OpenPeople(seat); });
+            : new PickNote { Person = PickWords.Person(column.Player, false) },
+            () => Beside(column), deed => { if (column.Id == id) OpenPeople(seat, deed); });
     }
 
     // Up to the tabs of the next player, so that one can tap those, and above what one picks from. With
@@ -618,13 +607,13 @@ internal sealed class HeroPickView
     }
 
     // All about this player, where one can like, block or report them.
-    private void OpenPeople(int seat)
+    private void OpenPeople(int seat, PersonDeed deed)
     {
         PickPlayer player = _columns[seat].Player;
         if (player.Me || !player.Rated) return;
         try
         {
-            XingShuUICenter.OpenCredit(0, _columns[seat].Id.ToString(CultureInfo.InvariantCulture), alone: true);
+            XingShuUICenter.OpenCredit(0, _columns[seat].Id.ToString(CultureInfo.InvariantCulture), alone: true, deed: deed);
         }
         catch (Exception ex)
         {

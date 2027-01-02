@@ -28,6 +28,7 @@ internal static class CenterCreditTests
         TheLastMatches();
         ByNumber();
         BackToTheGame();
+        StraightToIt();
         OneThingAtATime();
         WhoLeavesCanStillBeReported();
         TooLateToSayItThere();
@@ -70,10 +71,10 @@ internal static class CenterCreditTests
     // Whose name stands large on the right.
     private static string Shown(CenterWindow window) => Seen(window).Single(node => node.Shape == CenterShape.Text && node.Size == 32f && node.Text.EndsWith("号", StringComparison.Ordinal)).Text;
 
-    private static CenterWindow Page(Outside outside, int part = 0, string who = null, bool alone = false)
+    private static CenterWindow Page(Outside outside, int part = 0, string who = null, bool alone = false, PersonDeed deed = PersonDeed.None)
     {
         var window = new CenterWindow(outside) { Open = true };
-        window.BeginCrediting(part, who, alone);
+        window.BeginCrediting(part, who, alone, deed);
         return window;
     }
 
@@ -199,6 +200,62 @@ internal static class CenterCreditTests
         Press(window, "修改标准");
         Same(window.Chosen, "credit-guard", "its settings are not there");
         Same(outside.Closed.ToString(), "1", "the settings went away again");
+    }
+
+    // On a phone each thing has a button of its own on the card of a player.
+    private static void StraightToIt()
+    {
+        var outside = new Outside();
+        outside.Now.Host = true;
+        CenterWindow window = Page(outside, who: "1", alone: true, deed: PersonDeed.Like);
+        Same(Shown(window), "一号", "whom it is about");
+        Same(outside.Now.Asked, "like 1;", "it is done at once, as by pressing it here");
+        outside.Now.Answer(null);
+        Check(Says(window, "已给 一号 点赞"), "and it is said that it was");
+        window.Back();
+        Same(outside.Closed.ToString(), "1", "and then back to the game");
+        window = Page(outside, who: "1", deed: PersonDeed.Block);
+        Check(Says(window, "为什么拉黑？"), "first one is asked why");
+        window = Page(outside, who: "1", deed: PersonDeed.Report);
+        Check(Says(window, "发生了什么？"), "the form is open");
+        window = Page(outside, who: "1", deed: PersonDeed.Remove);
+        Check(CanPress(window, "再点一次，移出房间"), "nobody is removed by one press");
+        Same(outside.Now.Asked, "like 1;", "nothing else has been asked for");
+        outside.Now.All[0].Credit.Blacklisted = true;
+        window = Page(outside, who: "1", deed: PersonDeed.Block);
+        Check(!Says(window, "为什么拉黑？"), "blocked already");
+        window = Page(outside, who: "1", deed: PersonDeed.Free);
+        Same(outside.Now.Asked, "like 1;free 1;", "off the list again");
+        outside.Now.Answer(null);
+        window = Page(outside, who: "3", deed: PersonDeed.Report);
+        Check(!Says(window, "发生了什么？"), "never about oneself");
+        outside.Now.Host = false;
+        window = Page(outside, who: "1", deed: PersonDeed.Remove);
+        Check(!Says(window, "再点一次，移出房间"), "only the host");
+        // Nothing starts long after the press.
+        window = Page(outside, who: "9", deed: PersonDeed.Report);
+        window.Tick(3f, false);
+        outside.Now.All.Add(outside.Person(9, 90));
+        window.Tick(.1f, false);
+        Check(!Says(window, "发生了什么？"), "too late");
+        // While somebody is asked about: a report and removing do not depend on it, the others wait a little.
+        outside = new Outside();
+        outside.Now.Host = true;
+        outside.Now.All[0].Credit.Asking = true;
+        window = Page(outside, who: "1", deed: PersonDeed.Report);
+        Check(Says(window, "发生了什么？"), "a report at once");
+        window = Page(outside, who: "1", deed: PersonDeed.Remove);
+        Check(CanPress(window, "再点一次，移出房间"), "removing at once");
+        window = Page(outside, who: "1", deed: PersonDeed.Block);
+        Check(!Says(window, "为什么拉黑？"), "may be blocked already");
+        window.Tick(3f, false);
+        Check(Says(window, "为什么拉黑？"), "but it is not forgotten");
+        window = Page(outside, who: "1", deed: PersonDeed.Block);
+        outside.Now.All[0].Credit.Asking = false;
+        outside.Now.All[0].Credit.Blacklisted = true;
+        window.Tick(.1f, false);
+        window.Tick(3f, false);
+        Check(!Says(window, "为什么拉黑？"), "blocked already, as it turns out");
     }
 
     private static void OneThingAtATime()

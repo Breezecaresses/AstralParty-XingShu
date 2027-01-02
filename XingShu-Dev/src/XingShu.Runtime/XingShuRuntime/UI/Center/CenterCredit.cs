@@ -46,9 +46,12 @@ internal sealed partial class CenterWindow
     private string _creditBusy, _creditWhat, _creditNews;
     private bool _creditWell;
     private int _creditVisit;
+    // What somebody has pressed on the card of a player, until that player is there. Not for long: nobody expects it any more then.
+    private PersonDeed _creditDeed;
+    private float _creditDeedLeft;
 
     /// <summary>alone: from the screen of the game. The window goes away again together with it.</summary>
-    internal void BeginCrediting(int part, string who, bool alone)
+    internal void BeginCrediting(int part, string who, bool alone, PersonDeed deed = PersonDeed.None)
     {
         if (_world.Credit == null) return;
         _page = null;
@@ -59,6 +62,33 @@ internal sealed partial class CenterWindow
         _creditOf = 0;
         ShowPart(part);
         LookAtPerson(who);
+        _creditDeed = deed;
+        _creditDeedLeft = 2f;
+        BeginDeed(0f);
+    }
+
+    // The same as pressing it here. Somebody is removed only after another press.
+    private void BeginDeed(float seconds)
+    {
+        if (_creditDeed == PersonDeed.None) return;
+        CenterCreditSource credit = _world.Credit;
+        CenterPerson who = credit?.People.Find(one => one.Id == _creditWho);
+        bool late = (_creditDeedLeft -= seconds) <= 0f;
+        if (who == null || _creditDeed != PersonDeed.Remove && !SignedIn(credit))
+        {
+            if (late) _creditDeed = PersonDeed.None;
+            return;
+        }
+        // What is known about somebody decides what can be done. But if nobody answers, it goes on as it does on the page.
+        if (who.Credit.Asking && !late && _creditDeed != PersonDeed.Remove && _creditDeed != PersonDeed.Report) return;
+        PersonDeed deed = _creditDeed;
+        _creditDeed = PersonDeed.None;
+        if (who.Credit.Me) return;
+        if (deed == PersonDeed.Like && !who.Liked) Like(credit, who);
+        else if (deed == PersonDeed.Block && !who.Credit.Blacklisted) BeginNote(who);
+        else if (deed == PersonDeed.Free && who.Credit.Blacklisted) Free(credit, who);
+        else if (deed == PersonDeed.Report) BeginReport();
+        else if (deed == PersonDeed.Remove && credit.CanRemove) AskSure(RemoveKey);
     }
 
     private void EndCrediting()
@@ -124,6 +154,7 @@ internal sealed partial class CenterWindow
     {
         _creditVisit++;
         _creditBusy = _creditNews = _creditWhat = null;
+        _creditDeed = PersonDeed.None;
         _sure = null;
         Stale = true;
     }
@@ -131,6 +162,7 @@ internal sealed partial class CenterWindow
     private void TickCredit(float seconds)
     {
         if (!_crediting) return;
+        BeginDeed(seconds);
         if (_creditNews != null && (_creditNewsLeft -= seconds) <= 0f)
         {
             _creditNews = null;
@@ -639,19 +671,13 @@ internal sealed partial class CenterWindow
             // Likes are for those one has played with, or they would be worth nothing.
             bool met = !who.Stranger, blocked = who.Credit.Blacklisted;
             float cell = met ? (w - 2f * Gap) / 3f : w;
-            if (met) Deed(window, x, y, cell, High, who.Liked ? "已点赞" : "点赞", who.Liked ? "感谢你的评价" : "觉得合作愉快", who.Liked, () =>
-                Try("点赞", done => credit.Like(who, done), "已给 " + who.Name + " 点赞"));
+            if (met) Deed(window, x, y, cell, High, who.Liked ? "已点赞" : "点赞", who.Liked ? "感谢你的评价" : "觉得合作愉快", who.Liked, () => Like(credit, who));
             Deed(window, met ? x + cell + Gap : x, y, cell, High, blocked ? "解除拉黑" : "拉黑", blocked ? "现在在你的黑名单里" : "以后遇到会标红", blocked, () =>
             {
                 if (!blocked) BeginNote(who);
-                else Try("解除拉黑", done => credit.Block(who, false, null, done), "已把 " + who.Name + " 移出黑名单");
+                else Free(credit, who);
             });
-            if (met) Deed(window, x + 2f * (cell + Gap), y, cell, High, "反馈", "告诉星枢管理员", false, () =>
-            {
-                if (_creditBusy != null) return;
-                ForgetNews();
-                _reporting = true;
-            });
+            if (met) Deed(window, x + 2f * (cell + Gap), y, cell, High, "反馈", "告诉星枢管理员", false, BeginReport);
             y += High;
         }
         y += 8f;
@@ -669,23 +695,40 @@ internal sealed partial class CenterWindow
             y += 72f;
         }
         if (left || _creditOf != 0 || !credit.CanRemove) return;
-        const string Key = "credit-remove";
-        bool sure = _sure == Key;
+        bool sure = _sure == RemoveKey;
         string label = sure ? "再点一次，移出房间" : "移出房间";
         float button = Math.Max(ButtonWidth("再点一次，移出房间"), 220f);
         Rule(window, x, y, w);
         ButtonAt(window, label, x + w - button, y + 12f, button, 48f, sure, () =>
         {
-            if (_sure != Key)
+            if (_sure != RemoveKey)
             {
-                _sure = Key;
-                _sureLeft = 4f;
-                Stale = true;
+                AskSure(RemoveKey);
                 return;
             }
             Try("移出房间", done => credit.Remove(who, done), "已请求把 " + who.Name + " 移出房间");
         });
         Line(window, "你是房主，开局前可以把这名玩家移出房间。", x + 4f, y + 12f, w - button - 20f, 48f, 17f, CenterInk.Soft);
+    }
+
+    private const string RemoveKey = "credit-remove";
+
+    private void AskSure(string key)
+    {
+        _sure = key;
+        _sureLeft = 4f;
+        Stale = true;
+    }
+
+    private void Like(CenterCreditSource credit, CenterPerson who) => Try("点赞", done => credit.Like(who, done), "已给 " + who.Name + " 点赞");
+
+    private void Free(CenterCreditSource credit, CenterPerson who) => Try("解除拉黑", done => credit.Block(who, false, null, done), "已把 " + who.Name + " 移出黑名单");
+
+    private void BeginReport()
+    {
+        if (_creditBusy != null) return;
+        ForgetNews();
+        _reporting = true;
     }
 
     private static void Deed(CenterNode into, float x, float y, float w, float h, string name, string words, bool on, Action press)
