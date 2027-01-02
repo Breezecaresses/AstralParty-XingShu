@@ -45,6 +45,7 @@ internal static class HandsRelayTests
         HandsGuideLink.Open();
         Check(UnityEngine.Application.Opened == "xingshu://hands", "and the guide opens");
 
+        Desk();
         Status();
         Ends();
         Watching();
@@ -58,6 +59,29 @@ internal static class HandsRelayTests
     }
 
     private static int _resets;
+
+    // What the ball on the desk is told and asks for, in the words that go over the line.
+    private static void Desk()
+    {
+        XingShuBridgeClient client = XingShuBridgeClient.Instance;
+        Check(!client.HubHasDeskBall, "this launcher has no ball");
+        Hang();
+        Greet("\"hands_guide\",\"desk_ball\"");
+        Check(client.HubHasDeskBall && client.HubHasHandsGuide, "desk_ball is understood");
+        Hub.Say("BALL_COMMAND", "{\"shown\":false,\"figure\":107,\"switches\":{\"game-speed\":true}}");
+        BridgeEnvelope message = null;
+        Until(() => client.TryTakeMainThreadMessage(out message) && message.messageType == BridgeProtocol.TypeBallCommand, "it asks for something");
+        DeskBallOrder order = DeskBallOrder.Read(message.payload, _ => true, id => id == 107);
+        Check(order.Shown == false && order.Figure == 107 && order.Switches.Count == 1 && order.Switches[0].Value, "and is understood");
+
+        int[] ink = new int[256];
+        for (int i = 0; i < ink.Length; i++) ink[i] = 0xFFFFFF;
+        var sight = new DeskBallSight { Ready = true, X = .5f, Sits = 107, Ink = ink, Quick = new List<DeskSwitch> { new DeskSwitch { Id = "game-speed", Name = "加速", On = true } } };
+        string line = BridgeJson.Serialize(BridgeEnvelope.Create(BridgeProtocol.TypeBallState, new DeskBallNews(BridgeProtocol.ProhibitedCredentialKeys).Tell(sight, false)));
+        Check(line.Contains("\"ready\":true") && line.Contains("\"x\":0.5,") && line.Contains("\"quick\":[{\"id\":\"game-speed\",\"name\":\"加速\",\"on\":true}]"), "the state in words");
+        Check(line.Contains("\"cells\":{\"id\":107,\"cells\":\"FFFFFF") && line.Length < 4000, "with the cells");
+        Check(!line.Contains("generation") && !Array.Exists(BridgeProtocol.ProhibitedCredentialKeys, line.Contains), "without the words the launcher stops at");
+    }
 
     private static void Status()
     {

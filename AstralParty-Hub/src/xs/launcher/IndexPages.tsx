@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense } from 'react';
 import { Link } from 'react-router-dom';
 import { gameCatalog, isPreviewCharacter } from '../../shared/gameLibrary';
 import { plainRichGameName } from '../../shared/richGameName';
@@ -7,6 +7,7 @@ import { CareerBlock, CareerEmpty, LastMatch } from './CareerBlock';
 import { EntryGlyph, Mark } from './Glyph';
 import type { PageGlyph } from './glyphPaths';
 import { useLaunch, useWatchGame } from './launchController';
+import { BALL_SETTINGS_PATH } from './SettingsPage';
 import { STATS_WEB_URL, useCareer, useHotHeroes, type HotHeroes } from './useHomeStats';
 import './catalog.css';
 
@@ -236,8 +237,6 @@ export function ToolsPage() {
   // “星枢网桥”那一格写着现在连没连上，游戏退出以后要跟着变。
   useWatchGame();
   const { zh } = launch;
-  /** 悬浮球没打开的原因，写在它自己那一行里。 */
-  const [ballProblem, setBallProblem] = useState('');
 
   const daily: Entry[] = [
     { glyph: 'room', to: '/room', zh: '星枢开房', en: 'Rooms', noteZh: '创建房间，并向朋友发送邀请', noteEn: 'Open a room and invite friends' },
@@ -245,15 +244,11 @@ export function ToolsPage() {
     { glyph: 'look', to: '/customize', zh: '游戏外观', en: 'Game look', noteZh: '更换游戏大厅背景，以及为单张手牌自定义卡面', noteEn: 'Lobby background and per-card custom artwork' },
     {
       glyph: 'ball',
-      run: () => void launch.openModulePanel().then(setBallProblem),
+      to: BALL_SETTINGS_PATH,
       zh: '悬浮球',
       en: 'Floating ball',
-      // 游戏开着时后端不让动模组开关，悬浮球也一样，所以不说“游戏运行时可用”。
-      noteZh: ballProblem ? `未能打开悬浮球：${ballProblem}` : '置顶显示的小窗口，可启用或停用模组',
-      noteEn: ballProblem ? `Could not open it: ${ballProblem}` : 'Quick mod switches',
-      alert: Boolean(ballProblem),
-      actionZh: '打开小窗口',
-      actionEn: 'Opens a small window',
+      noteZh: '在桌面上启动游戏、更改常用开关',
+      noteEn: 'Start the game and flip switches from the desktop',
     },
   ];
   // 游戏里连着、或者有东西装不上时，不用点进去就看得到。

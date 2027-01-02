@@ -98,6 +98,7 @@ namespace XingShu.Bridge
         private volatile bool _hubHasFeedbackForm;
         private volatile bool _hubCanBringToFront;
         private volatile bool _hubHasHandsGuide;
+        private volatile bool _hubHasDeskBall;
 
         private string _currentSessionChallenge;
         private long? _currentSessionGeneration;
@@ -122,6 +123,8 @@ namespace XingShu.Bridge
         public bool HubCanBringToFront => _isConnected && _isHandshakeComplete && _hubCanBringToFront;
         /// <summary>The launcher is open, and new enough to know xingshu://hands.</summary>
         public bool HubHasHandsGuide => _isConnected && _isHandshakeComplete && _hubHasHandsGuide;
+        /// <summary>The launcher is open, and new enough to take the ball onto the desk.</summary>
+        public bool HubHasDeskBall => _isConnected && _isHandshakeComplete && _hubHasDeskBall;
         public long LastHeartbeatTimestamp => _lastHeartbeatTimestamp;
         public long LastLatencyMs => _lastLatencyMs;
         public long TotalMessagesSent => _totalMessagesSent;
@@ -660,6 +663,7 @@ namespace XingShu.Bridge
             _hubHasFeedbackForm = false;
             _hubCanBringToFront = false;
             _hubHasHandsGuide = false;
+            _hubHasDeskBall = false;
             lock (_mainThreadMessages)
             {
                 // Tried again while the main thread is still loading, this must not take the farewell away.
@@ -815,6 +819,7 @@ namespace XingShu.Bridge
                     _hubHasFeedbackForm = HubCan(env, "feedback_form");
                     _hubCanBringToFront = HubCan(env, "game_front");
                     _hubHasHandsGuide = HubCan(env, "hands_guide");
+                    _hubHasDeskBall = HubCan(env, "desk_ball");
                     _isHandshakeComplete = true;
 
                     // 提取可能存在的 generation 与 Hub 校验后的权威 platformId
@@ -927,6 +932,7 @@ namespace XingShu.Bridge
                 case BridgeProtocol.TypeHandTruthMirrorEnd:
                 case BridgeProtocol.TypeCloudHandStatus:
                 case BridgeProtocol.TypeGameFrontResult:
+                case BridgeProtocol.TypeBallCommand:
                     lock (_mainThreadMessages)
                     {
                         if (_mainThreadMessages.Count >= 128) _mainThreadMessages.Dequeue();

@@ -27,8 +27,31 @@ if (isSplashWindow && typeof document !== "undefined") {
   document.body.style.background = "transparent";
 }
 
+// 桌面上的悬浮球和它的小窗一直开着，只取自己用得到的，不把整个启动器读进来。
+const deskWindow =
+  import.meta.env.MODE === "launcher" && typeof window !== "undefined"
+    ? (["desk-ball", "desk-ball-panel"] as const).find((name) => name === new URLSearchParams(window.location.search).get("window"))
+    : undefined;
+if (deskWindow) document.documentElement.classList.add("xingshu-desk-ball");
+
 async function mount(root: ReactDOM.Root) {
   try {
+    if (import.meta.env.MODE === "launcher" && deskWindow) {
+      const { I18nProvider } = await import("./i18n");
+      const View =
+        deskWindow === "desk-ball"
+          ? (await import("./xs/launcher/ball/DeskBall")).DeskBall
+          : (await import("./xs/launcher/ball/DeskPanel")).DeskPanel;
+      root.render(
+        <React.StrictMode>
+          <I18nProvider>
+            <View />
+          </I18nProvider>
+        </React.StrictMode>,
+      );
+      return;
+    }
+
     if (import.meta.env.MODE === "launcher" && isSplashWindow) {
       const { SplashWindow } = await import("./xs/launcher/splash/Splash");
       root.render(
@@ -57,6 +80,8 @@ async function mount(root: ReactDOM.Root) {
       }
       return;
     }
+    // 这两个窗口只有球那么大，放不下下面这句话。
+    if (deskWindow) return;
     const zh = navigator.language.toLowerCase().startsWith("zh");
     root.render(
       <main style={{ padding: 32, fontFamily: "system-ui, sans-serif" }}>

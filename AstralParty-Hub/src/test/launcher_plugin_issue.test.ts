@@ -439,9 +439,9 @@ for (const until of ['release', 'readapt'] as const) assert.equal(pausedEffect(t
 for (const chinese of [true, false]) {
   const all = (until: Parameters<typeof pausedState>[1]) =>
     [pausedNote(chinese, until), pausedNote(chinese, until, '甲'), pausedState(chinese, until), pausedAfter('', ['甲'], until, chinese), pausedRest(chinese, until)].join('\n');
-  for (const until of ['update', 'readapt', 'launcher'] as const) assert.doesNotMatch(all(until), /等待|[Ww]ait/, until);
+  for (const until of ['update', 'readapt'] as const) assert.doesNotMatch(all(until), /等待|[Ww]ait/, until);
   assert.doesNotMatch(all('release'), /更新星枢插件|更新插件|Update the plugin/);
-  for (const until of ['release', 'update', 'readapt', 'launcher'] as const) {
+  for (const until of ['release', 'update', 'readapt'] as const) {
     assert.match(pausedNote(chinese, until), chinese ? /。$/ : /\.$/);
     assert.doesNotMatch(pausedState(chinese, until), /[。.]$/);
   }
@@ -479,7 +479,7 @@ assert.ok(page('ModPage.tsx').includes('!item?.paused && !launch.waitsForPlugin 
 assert.match(page('ModDetail.tsx'), /handMonitor && !item\.adaptation && !item\.paused && !launch\.waitsForPlugin \? \(\s*<HandMonitorLinkNote/);
 
 // 列着模组名的句子只在标点处换行，名字不从中间断开。
-for (const name of ['HomePage.tsx', 'DiagnosticsPage.tsx', 'ball/BallWindow.tsx']) assert.match(page(name), /<Sentences texts=\{(notes|\[[^\n]*pausedNote\()/, `${name} 不能把模组名拆成两半`);
+for (const name of ['HomePage.tsx', 'DiagnosticsPage.tsx']) assert.match(page(name), /<Sentences texts=\{(notes|\[[^\n]*pausedNote\()/, `${name} 不能把模组名拆成两半`);
 // 最窄的一栏放不下“重新适配后再确认能否使用。”，要有地方断开，否则句号会单独占一行。
 assert.ok(page('controls.tsx').includes('text.split(/(?<=(?:更新|适配|插件)后)|(?=暂不支持)/)') && page('controls.tsx').includes('<wbr />'));
 
@@ -498,16 +498,7 @@ for (const name of ['ModRows.tsx', 'ModBoard.tsx', 'ModDetail.tsx', 'ModPage.tsx
 const states = page('ModRows.tsx');
 assert.ok(states.indexOf('if (item.paused)') < states.indexOf("'下次启动游戏时生效'"), '暂停的模组不能说“下次启动游戏时生效”');
 
-// 悬浮球用自己的一份数据，说法和模组页一样；后端没给时照旧。
-const ball = page('ball/BallWindow.tsx');
-assert.ok(ball.includes('pausedState(zh, panel.pausedUntil)') && ball.includes('pausedNote(zh, panel.pausedUntil, feature.name)') && ball.includes('texts={[pausedNote(zh, panel.pausedUntil)]}') && ball.includes('notForNow(true)'));
-// 装着的插件不是最新时，也要说清是哪几个用不了，不能只说“部分功能可能不会生效”，更不能叫人等。
-assert.ok(page('ball/usePanel.ts').includes("snapshot?.ready ? 'release' : 'launcher'"));
-assert.ok(ball.includes('{paused.length > 0 && <p className="xs-note xs-ball-core">') && ball.includes('!first && !paused.length && ('));
-assert.ok(ball.indexOf('? pausedState(zh, panel.pausedUntil)') < ball.indexOf("'下次启动游戏时生效'"), '暂停的功能不能说“下次启动游戏时生效”');
-assert.ok(page('ball/usePanel.ts').includes('Boolean(snapshot?.pausedModules?.includes(id))'));
 assert.doesNotMatch(notForNow(true), /。$/);
-assert.ok(read('../../src-tauri/src/module_panel.rs').includes('paused_modules: Option<Vec<String>>'));
 
 // 适配的状态也只在 pluginIssue.ts 里判断，页面用它给的结果。
 for (const name of [...Object.keys(shared), 'launchController.tsx', 'launchNotes.ts']) {

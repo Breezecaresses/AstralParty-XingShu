@@ -33,7 +33,7 @@ internal sealed class CenterCreditGame : CenterCreditSource
             {
                 CenterPerson who = Of(peer.UidStr, peer.PlainNick);
                 who.Seat = peer.Seat;
-                who.Figure = _world.Sitters.Exists(sitter => sitter.Id == peer.HeroId) ? peer.HeroId : 0;
+                who.Figure = Known(peer.HeroId);
                 who.Host = peer.IsHost;
                 who.Credit.Me |= peer.IsSelf;
                 all.Add(who);
@@ -66,6 +66,76 @@ internal sealed class CenterCreditGame : CenterCreditSource
 
     private static long Number(string id) => long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out long number) ? number : 0L;
 
+    internal override CenterPerson Me
+    {
+        get
+        {
+            long me = Guard.LocalUid;
+            if (me <= 0) return null;
+            CenterPerson who = Of(me.ToString(CultureInfo.InvariantCulture), Guard.LocalNick);
+            who.Credit.Me = true;
+            who.Figure = Known(_world.UsualSitter);
+            return who;
+        }
+    }
+
+    private int Known(int figure) => _world.Sitters.Exists(sitter => sitter.Id == figure) ? figure : 0;
+
+    internal override List<CenterMatch> Matches
+    {
+        get
+        {
+            var all = new List<CenterMatch>();
+            foreach (CreditMatch match in Guard.Matches.All)
+            {
+                string map = match.Map.Length > 0 ? match.Map : "一局对战";
+                var one = new CenterMatch { Title = map + (match.Won ? "，赢了" : "，输了"), When = CreditMatches.Ago(Now - match.Time) };
+                foreach (CreditMate mate in match.Mates)
+                {
+                    CenterPerson who = Of(mate.Id, mate.Name);
+                    who.Seat = mate.Seat;
+                    who.Figure = Known(mate.Figure);
+                    who.Past = match;
+                    who.Gone = mate.Gone;
+                    one.People.Add(who);
+                }
+                all.Add(one);
+            }
+            return all;
+        }
+    }
+
+    private static long Now => (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
+
+    internal override List<CenterPerson> Looked
+    {
+        get
+        {
+            var all = new List<CenterPerson>();
+            foreach (CreditMate mate in Guard.Matches.Looked)
+            {
+                CreditMatch met = Guard.Matches.With(mate.Id);
+                CenterPerson who = Of(mate.Id, mate.Name);
+                who.Looked = true;
+                who.Figure = Known(met?.Mates.Find(one => one.Id == mate.Id).Figure ?? 0);
+                // Somebody in the room is asked about because of the room.
+                bool here = InRoomWith(mate.Id);
+                who.Past = here ? null : met;
+                who.Stranger = met == null && !here;
+                all.Add(who);
+            }
+            return all;
+        }
+    }
+
+    private static bool InRoomWith(string id)
+    {
+        foreach (CreditGuardRuntime.RoomPeerModel peer in Guard.ActivePeers) if (peer.UidStr == id) return true;
+        return false;
+    }
+
+    internal override void LookUp(string id, Action<string> done) => Guard.LookUp(id, done);
+
     internal override void Renew(CenterPerson who)
     {
         Guard.EnsureActivePeersLoaded(who.Id);
@@ -90,7 +160,15 @@ internal sealed class CenterCreditGame : CenterCreditSource
         CreditGuardRuntime guard = Guard;
         if (part == 0)
         {
-            guard.EnsureActivePeersLoaded();
+            guard.EnsureActivePeersLoaded(guard.LocalUid > 0 ? guard.LocalUid.ToString(CultureInfo.InvariantCulture) : null);
+            return;
+        }
+        if (part > 3)
+        {
+            var ids = new List<string>();
+            if (part == 5) foreach (CreditMate mate in guard.Matches.Looked) ids.Add(mate.Id);
+            else foreach (CreditMatch match in guard.Matches.All) foreach (CreditMate mate in match.Mates) if (!ids.Contains(mate.Id)) ids.Add(mate.Id);
+            guard.EnsureLoaded(ids);
             return;
         }
         // The rooms stay where they are until somebody asks for others: one would press the wrong one.
@@ -105,11 +183,11 @@ internal sealed class CenterCreditGame : CenterCreditSource
 
     // ── What can be done ──
 
-    internal override void Like(CenterPerson who, Action<string> done) => Guard.LikePlayer(Number(who.Id), done);
+    internal override void Like(CenterPerson who, Action<string> done) => Guard.LikePlayer(Number(who.Id), done, who.Past);
     internal override void Block(CenterPerson who, bool block, string note, Action<string> done) => Guard.SetBlacklisted(Number(who.Id), block, note ?? "", done);
-    internal override void Report(CenterPerson who, string reason, string words, Action<string> done) => Guard.SubmitFeedback(Number(who.Id), who.Name, reason, words, done);
+    internal override void Report(CenterPerson who, string reason, string words, Action<string> done) => Guard.SubmitFeedback(Number(who.Id), who.Name, reason, words, done, who.Past);
     internal override void Remove(CenterPerson who, Action<string> done) => done(Guard.KickPeer(Number(who.Id)));
-    internal override bool HasReplay(CenterPerson who) => Guard.HasReplayWith(Number(who.Id));
+    internal override bool HasReplay(CenterPerson who) => who.Past != null || Guard.HasReplayWith(Number(who.Id));
 
     // ── Rooms ──
 

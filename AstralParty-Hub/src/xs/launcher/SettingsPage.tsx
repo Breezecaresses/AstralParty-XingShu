@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import fontLicense from '@fontsource-variable/noto-serif-sc/LICENSE?raw';
 import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from '../../i18n';
@@ -8,6 +8,8 @@ import { useCloseBehavior, type CloseBehaviorMode } from '../../shared/closeBeha
 import { PROJECT_SOURCE, PROJECT_SOURCE_LABEL } from '../../shared/projectSource';
 import { isLauncherPreview, isTauriRuntime, openExternalUrl } from '../../shared/runtime';
 import { useScheme, type SchemePreference } from '../scheme';
+import { deskBall, useDeskBall } from './ball/useDeskBall';
+import { cellOf, LEAST, MOST, sizeOfCell } from './ball/ballSize';
 import { Choice, Range, SettingRow, Swap, SwitchRow, formatBytes } from './controls';
 import { counted } from './counted';
 import { errorText } from './errorText';
@@ -21,6 +23,9 @@ import { useLaunch } from './launchController';
 import { useVersions } from './useVersions';
 import { UpdateSettings } from './UpdateSettings';
 import './settings.css';
+
+/** 直接停在“悬浮球”那一节。 */
+export const BALL_SETTINGS_PATH = '/settings#ball';
 
 /**
  * 设置：只放“星枢启动器自己”的事——长什么样、关窗口时怎么办、怎么更新、游戏在哪、占了多少空间。
@@ -37,6 +42,7 @@ export function SettingsPage() {
         <div className="xs-setp-cols">
           <div className="xs-setp-col">
             <WindowSection zh={zh} />
+            <BallSection zh={zh} />
             <GameSection zh={zh} />
           </div>
           <div className="xs-setp-col">
@@ -231,6 +237,73 @@ function BackgroundRow({ zh }: { zh: boolean }) {
         </div>
       )}
     </div>
+  );
+}
+
+/* -- 悬浮球 ------------------------------------------------------------------ */
+
+function BallSection({ zh }: { zh: boolean }) {
+  const ball = useDeskBall();
+  const asked = useLocation().hash === BALL_SETTINGS_PATH.slice('/settings'.length);
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!asked) return;
+    // 换页时外壳会滚回顶上，等它滚完再停到这里。
+    const frame = requestAnimationFrame(() => {
+      section.current?.scrollIntoView({ block: 'center' });
+      section.current?.querySelector<HTMLElement>('[role="switch"]')?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [asked]);
+  return (
+    <section ref={section} aria-labelledby="xs-set-ball">
+      <h2 className="xs-h-section xs-page-section" id="xs-set-ball">
+        {zh ? '悬浮球' : 'Floating ball'}
+      </h2>
+      <div className="xs-rows">
+        <SwitchRow
+          title={zh ? '在桌面上显示悬浮球' : 'Show the ball on the desktop'}
+          note={
+            zh
+              ? '可以启动游戏、更改常用开关；进入游戏后，它会到游戏里去。右键任务栏右下角的星枢图标也能更改此项。'
+              : 'Start the game and flip switches from it. It moves into the game once you are in. The XingShu icon in the taskbar corner has this switch too.'
+          }
+          checked={ball?.shown ?? true}
+          disabled={!ball}
+          onChange={(shown) => void deskBall.settings({ shown })}
+        />
+        {ball?.shown && (
+          <SettingRow
+            title={zh ? '桌面上的大小' : 'Size on the desktop'}
+            note={zh ? '拖动时，桌面上的悬浮球马上变；游戏里的不受影响。' : 'The ball on the desktop changes as you drag. The one in the game stays as it is.'}
+          >
+            <Range
+              label={zh ? '桌面上的大小' : 'Size on the desktop'}
+              value={cellOf(ball.size)}
+              min={cellOf(LEAST)}
+              max={cellOf(MOST)}
+              text={(cell) => String(Math.round(sizeOfCell(cell)))}
+              live
+              onCommit={(cell) => void deskBall.settings({ size: sizeOfCell(cell) })}
+            />
+          </SettingRow>
+        )}
+        {/* 桌面上不显示时，它只会留在游戏里，没有可选的。 */}
+        {ball?.shown && (
+          <SettingRow title={zh ? '切出游戏时' : 'When you leave the game window'}>
+            <Choice
+              label={zh ? '切出游戏时' : 'When you leave the game window'}
+              value={ball.leave}
+              onChange={(leave) => void deskBall.settings({ leave })}
+              options={[
+                ['desk', zh ? '到桌面上' : 'Move to the desktop'],
+                ['game', zh ? '留在游戏里' : 'Stay in the game'],
+              ]}
+            />
+          </SettingRow>
+        )}
+      </div>
+    </section>
   );
 }
 

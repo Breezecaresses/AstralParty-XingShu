@@ -126,9 +126,11 @@ namespace XingShuRuntime.Social
         }
         private static BattlePlayerData PlayerData(UIBattleSettlement_Com_Item item)
         {
-            try { var value = SettlementField != null ? SettlementField.GetValue(item) as PlayerSettlement : null; return value != null ? value.PlayerData : null; }
+            try { PlayerSettlement value = Settlement(item); return value != null ? value.PlayerData : null; }
             catch { return null; }
         }
+        private static PlayerSettlement Settlement(UIBattleSettlement_Com_Item item)
+        { return SettlementField != null ? SettlementField.GetValue(item) as PlayerSettlement : null; }
         private static bool Ready(UIBattleSettlement_Com_Item item)
         {
             if (!Visible(item) || !Visible(item.btn_Praise)) return false;
@@ -142,19 +144,37 @@ namespace XingShuRuntime.Social
             }
             return true;
         }
-        private void FindSettlement(GComponent node, int depth, ref int budget)
+        // Whom the player has praised on the page that is shown, by hand or by itself. Works without this module as well.
+        internal static void Praised(UIBattleSettlementPanel pages, List<UIBattleSettlement_Com_Item> items, List<long> into)
+        {
+            items.Clear(); int budget = 4000; FindSettlement(pages, 0, ref budget, items);
+            // The page before has a thumb of its own for the only winner. Later ones do not know of it.
+            bool winner = pages.com_Winner != null && pages.com_Winner.btn_Praise != null && pages.com_Winner.btn_Praise.grayed;
+            foreach (UIBattleSettlement_Com_Item item in items)
+            {
+                BattlePlayerData data = PlayerData(item);
+                if (data == null || data.player == null) continue;
+                if (item.btn_Praise != null && item.btn_Praise.isFinish != null && item.btn_Praise.isFinish.selectedIndex == 1 || winner && Settlement(item).IsWinner) into.Add(data.player.Id);
+            }
+        }
+        internal static long WhoIs(UIBattleSettlement_Com_Item item)
+        {
+            BattlePlayerData data = PlayerData(item);
+            return data != null && data.player != null ? data.player.Id : 0;
+        }
+        private static void FindSettlement(GComponent node, int depth, ref int budget, List<UIBattleSettlement_Com_Item> into)
         {
             if (node == null || node.isDisposed || depth > 16 || budget-- <= 0) return;
             for (int i = 0; i < node.numChildren && budget > 0; i++)
             {
                 GObject child = node.GetChildAt(i);
-                if (child is UIBattleSettlement_Com_Item item) _items.Add(item);
-                else if (child is GComponent component) FindSettlement(component, depth + 1, ref budget);
+                if (child is UIBattleSettlement_Com_Item item) into.Add(item);
+                else if (child is GComponent component) FindSettlement(component, depth + 1, ref budget, into);
             }
         }
         private void SubmitSelected()
         {
-            _items.Clear(); int budget = 4000; FindSettlement(GRoot.inst, 0, ref budget);
+            _items.Clear(); int budget = 4000; FindSettlement(GRoot.inst, 0, ref budget, _items);
             foreach (UIBattleSettlement_Com_Item item in _items)
             {
                 BattlePlayerData data = PlayerData(item);

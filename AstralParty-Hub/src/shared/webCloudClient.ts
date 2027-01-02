@@ -7,6 +7,7 @@ import { replayLookupId } from './matchResults.ts';
 import { replayFileError } from './replayDrop.ts';
 import { checkReplayReport, checkReplaySummary } from './replayReport.ts';
 import { limitReplayRequests, requestReplay } from './replayRequests.ts';
+import type { CreditProfileSummary } from './platformAccountClient.ts';
 import { WebCloudLoginStore, WEB_CLOUD_MARKER, WEB_CLOUD_TOKEN, type CloudLogin } from './webCloudLoginStore.ts';
 
 const loginStore = new WebCloudLoginStore(() => localStorage, () => sessionStorage);
@@ -1135,6 +1136,42 @@ export async function fetchPublicPlayer(
     return res.player.cached || res.player.observedAt ? res.player
       : { ...res.player, observedAt: new Date(Date.now()).toISOString() };
   }, signal, refresh, { maxAge, native });
+}
+
+/** What XingShu itself counts for a player. It has nothing to do with the game's own credit. */
+export interface PlayerCredit {
+  uid: string;
+  score: number;
+  tier: string;
+  tierLabel: string;
+  giveUpCount: number;
+  giveUpRate: number;
+  likesCount: number;
+  breakdown?: NonNullable<CreditProfileSummary['breakdown']>;
+}
+
+function checkedCredit(value: unknown, uid: string): PlayerCredit {
+  const row = value as PlayerCredit | null | undefined;
+  const numbers = (...all: unknown[]) => all.every(Number.isFinite);
+  if (String(row?.uid) !== uid) throw new Error('CREDIT_ID_MISMATCH');
+  if (!numbers(row!.score, row!.giveUpCount, row!.giveUpRate, row!.likesCount)) throw new Error('CREDIT_INVALID');
+  const parts = row!.breakdown;
+  const whole = parts && numbers(parts.base, parts.completionBonus, parts.likesBonus, parts.disconnectPenalty, parts.communityRiskPenalty, parts.adminDelta);
+  return { ...row!, uid, breakdown: whole ? parts : undefined };
+}
+
+// Anybody can read this without signing in, like the overlay in the game does.
+export async function fetchPlayerCredit(uid: string, signal?: AbortSignal): Promise<PlayerCredit> {
+  const clean = uid.trim();
+  if (!/^\d{1,18}$/.test(clean)) throw new Error('请输入有效的纯数字游戏 UID');
+  return profileRequests.read('public', `credit:${clean}`, async sharedSignal => {
+    const res = await apiRequest<{ profiles?: Record<string, unknown> }>('/api/credit/profiles', {
+      method: 'POST',
+      body: JSON.stringify({ uids: [clean] }),
+      signal: sharedSignal,
+    });
+    return checkedCredit(res.profiles?.[clean], clean);
+  }, signal, false, { maxAge: 60_000 });
 }
 
 export type ReplaySummaryReport = Pick<ReplayAnalysisReport, 'replayId' | 'server' | 'meta' | 'players'> & {

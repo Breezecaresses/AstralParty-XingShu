@@ -843,6 +843,9 @@ internal static class XingShuConfigKeys
 	// 自动移出单独的分数线；0 表示和标红用同一条
 	internal const string CreditGuardKickBelow = "XINGSHU_CREDIT_KICK_SCORE";
 	internal const int CreditGuardKickBelowDefault = 0;
+	// 给谁点了游戏里的赞，信誉赞也一起点
+	internal const string CreditGuardLikeAlong = "XINGSHU_CREDIT_LIKE_ALONG";
+	internal const bool CreditGuardLikeAlongDefault = true;
 	internal const string CreditGuardAutoReady = "XINGSHU_CREDIT_AUTO_READY";
 	internal const bool CreditGuardAutoReadyDefault = true;
 	internal const string CreditGuardExtendRoomWait = "XINGSHU_CREDIT_EXTEND_ROOM_WAIT";

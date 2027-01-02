@@ -296,10 +296,17 @@ namespace XingShu.Runtime
                 EvaluateAndPublishMatchContext(force: true);
                 NativeRoomController.ForceBroadcastSnapshot();
                 GameLibraryExporter.Request();
+#if !XINGSHU_ANDROID_PREVIEW
+                XingShuRuntime.Utilities.DeskBallLink.Linked();
+#endif
             }
             BridgeEnvelope message;
             for (int i = 0; i < 8 && XingShuBridgeClient.Instance.TryTakeMainThreadMessage(out message); i++)
             {
+#if !XINGSHU_ANDROID_PREVIEW
+                if (message.messageType == XingShuBridgeClient.LinkLost) XingShuRuntime.Utilities.DeskBallLink.Lost();
+                else if (message.messageType == BridgeProtocol.TypeBallCommand) XingShuRuntime.Utilities.DeskBallLink.Execute(message);
+#endif
                 if (message.messageType == "WATCH_STOP") NativeSpectatorFollow.Stop(message);
                 else if (message.messageType == BridgeProtocol.TypeWatchTarget) NativeSpectatorFollow.Execute(message);
                 else if (message.messageType == BridgeProtocol.TypeHandTruthMirror) XingShuBridgeClient.Instance.HandleHandTruthMirror(message);
@@ -314,6 +321,9 @@ namespace XingShu.Runtime
                 else if (message.messageType != null && message.messageType.StartsWith("ROOM_IN_GAME_", StringComparison.Ordinal))
                     NativeRoomController.EnqueueCommand(message);
             }
+#if !XINGSHU_ANDROID_PREVIEW
+            XingShuRuntime.Utilities.DeskBallLink.Tick();
+#endif
             NativeRoomAutoEnter.Tick();
             NativeRoomController.Tick();
             // 1. 场景切换即时感知与事件驱动

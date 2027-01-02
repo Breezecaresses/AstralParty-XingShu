@@ -1,409 +1,649 @@
-/* 悬浮球窗口：收起是 74×74 透明窗口里的一个小方块，展开是 396×584 的功能清单。
-   清单的行、分类标题和说明卡用的是模组页的样式（mods.css），这里只写摆放，和窄了以后不同的地方。 */
+/* 桌面上的悬浮球和它的小窗。两个都是透明的窗口，颜色和游戏里的小窗是同一组，不跟着启动器的浅色和夜间变。 */
 
-html.xingshu-module-ball,
-html.xingshu-module-ball body,
-html.xingshu-module-ball #root {
+html.xingshu-desk-ball,
+html.xingshu-desk-ball body,
+html.xingshu-desk-ball #root {
   width: 100%;
   height: 100%;
   margin: 0;
   padding: 0;
-  background: transparent;
   overflow: hidden;
+  background: transparent;
   user-select: none;
 }
 
-/* -- Collapsed ------------------------------------------------------------------------- */
+.xs-desk-stage,
+.xs-desk-sheet {
+  --ink: #0e0b15;
+  --panel: #2c273b;
+  --edge: #8b84a3;
+  --yellow: #ffc83d;
+  --on-yellow: #2a1b00;
+  --button: #454059;
+  --button-over: #5e5776;
+  --soft: #cbc5db;
+  --faint: #9d96b4;
+  --well: #1a1624;
+  --tile: #221d2f;
+  --pink: #f0307f;
 
-/* Kept at the right edge, halfway down: the point that stays still while the window grows and shrinks. */
-.xs-ball-stage {
-  display: grid;
-  align-items: center;
-  justify-content: end;
-  width: 100%;
-  height: 100%;
-  padding-right: 8px;
-  background: transparent;
+  color: #f4f1f9;
+  font: 400 15px/1.5 'HarmonyOS Sans SC', 'MiSans', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
 }
 
-.xs-ball-square {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 58px;
-  height: 58px;
+:is(.xs-desk-stage, .xs-desk-sheet) :is(*, ::before, ::after) {
+  box-sizing: border-box;
+}
+
+.xs-desk-sheet :is(h1, h2, h3, p) {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.xs-desk-sheet button {
   padding: 0;
-  /* It floats over the game: theme surface & crisp outline keep it clear on any backdrop. */
-  border: 1.5px solid var(--xs-outline);
-  border-radius: 15px;
-  background: var(--xs-surface);
-  color: var(--xs-text);
-  box-shadow: 0 4px 14px rgba(20, 17, 28, 0.24);
-  transition: transform var(--xs-fast) ease, box-shadow var(--xs-fast) ease, border-color var(--xs-fast) ease;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-.xs-ball-square:hover {
-  transform: scale(1.03);
-  border-color: var(--xs-outline-strong);
-  box-shadow: 0 6px 18px rgba(20, 17, 28, 0.34);
+.xs-desk-sheet button:focus-visible {
+  outline: 3px solid var(--yellow);
+  outline-offset: 2px;
 }
 
-.xs-ball-square:active {
-  transform: scale(0.98);
+/* -- 球 ---------------------------------------------------------------------- */
+
+.xs-desk-stage {
+  position: relative;
+}
+
+.xs-desk-art {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.xs-desk-hit {
+  position: absolute;
+  outline: 0;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.xs-desk-hit:active {
   cursor: grabbing;
 }
 
-.xs-ball-logo {
-  pointer-events: none;
+/* -- 小窗 -------------------------------------------------------------------- */
+
+/* 内容多大就多大，不受窗口现在大小的限制。四周留出外面那圈描边。 */
+.xs-desk-sheet {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: max-content;
+  padding: 5px;
+  outline: 0;
+  opacity: 0;
 }
 
-.xs-ball-count {
-  position: absolute;
-  right: -3px;
-  bottom: -3px;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  border: 1.5px solid var(--xs-surface);
-  border-radius: 999px;
-  background: var(--xs-pink);
-  color: var(--xs-on-pink);
-  font-size: 11px;
+.xs-desk-sheet[data-ready] {
+  opacity: 1;
+}
+
+.xs-desk-sheet[data-kind='tip'] {
+  padding: 0;
+}
+
+.xs-desk-tip {
+  display: block;
+  padding: 9px 14px;
+  border: 3px solid var(--ink);
+  border-radius: 10px;
+  background: var(--panel);
+  font-size: 16px;
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 17px;
+  line-height: 1.3;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.xs-desk-sheet button.xs-desk-tip {
+  padding: 9px 14px;
+  border: 3px solid var(--ink);
+  background: var(--yellow);
+  color: var(--on-yellow);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.xs-desk-sheet button.xs-desk-tip:hover {
+  background: #ffd566;
+}
+
+.xs-desk-tip small {
+  display: block;
+  color: var(--soft);
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.xs-desk-tip[data-hot] small {
+  color: inherit;
+}
+
+.xs-desk-menu {
+  width: 330px;
+  padding: 14px 16px 12px;
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 0 0 2px var(--edge), 0 0 0 4.5px var(--ink);
+  font-weight: 700;
+}
+
+.xs-desk-menu h1 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 10px;
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+.xs-desk-sheet .xs-desk-menu h1 button {
+  height: 36px;
+  margin-left: auto;
+  padding: 0 12px;
+  border: 2.5px solid var(--ink);
+  border-radius: 9px;
+  background: var(--button);
+  font-size: 14px;
+}
+
+.xs-desk-sheet .xs-desk-menu :is(h1, footer) button:hover {
+  background: var(--button-over);
+}
+
+.xs-desk-sheet .xs-desk-big {
+  width: 100%;
+  height: 50px;
+  border-radius: 10px;
+  background: var(--yellow);
+  color: var(--on-yellow);
+  font-size: 19px;
+}
+
+.xs-desk-sheet .xs-desk-big:hover {
+  background: #ffd566;
+}
+
+.xs-desk-big[data-apart] {
+  margin-bottom: 10px;
+}
+
+.xs-desk-sheet .xs-desk-preset {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  height: 44px;
+  padding: 0 6px;
+  color: var(--soft);
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.xs-desk-preset b {
+  overflow: hidden;
+  margin-left: auto;
+  color: #fff;
+  font-weight: inherit;
+  text-overflow: ellipsis;
+}
+
+button.xs-desk-preset:hover b {
+  color: var(--yellow);
+}
+
+.xs-desk-quick {
+  padding-top: 4px;
+  border-top: 2px solid rgba(14, 11, 21, 0.55);
+}
+
+.xs-desk-sheet .xs-desk-quick button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 46px;
+  padding: 0 6px;
+  font-size: 17px;
+  text-align: left;
+}
+
+.xs-desk-quick :is(.xs-glyph, .xs-glyph-char) {
+  flex: none;
+  width: 25px;
+  height: 25px;
+  color: var(--yellow);
+  fill: currentColor;
+  line-height: 25px;
   text-align: center;
 }
 
-/* -- Open ------------------------------------------------------------------------------ */
-.xs-ball-panel {
-  /* The window buttons are the main window's; they size themselves by the height of the bar. */
-  --xs-topbar-h: 48px;
-
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  height: 100%;
+.xs-desk-quick span:not(.xs-glyph-char) {
+  flex: 1;
   overflow: hidden;
-  border: 1.5px solid var(--xs-outline);
-  border-radius: var(--xs-r-card);
-  background: var(--xs-bg);
-  transform-origin: right center;
-  animation: xs-ball-open 160ms var(--xs-ease);
-}
-
-@keyframes xs-ball-open {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
-  }
-}
-
-.xs-ball-head {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  height: var(--xs-topbar-h);
-  padding-right: 5px;
-}
-
-.xs-ball-grip {
-  display: flex;
-  flex: 1 1 auto;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-  height: 100%;
-  padding-left: 14px;
-  cursor: grab;
-}
-
-/* Only the element that carries the drag attribute can be dragged, so the pointer must never land on its children. */
-.xs-ball-grip > * {
-  pointer-events: none;
-}
-
-.xs-ball-grip > .xs-mark {
-  width: 26px;
-  height: 26px;
-}
-
-.xs-ball-grip > strong {
-  flex: 0 0 auto;
-  font-family: var(--xs-font-serif);
-  font-size: 17px;
-  font-weight: 900;
-}
-
-.xs-ball-edition {
-  min-width: 0;
-  padding-left: 10px;
-  overflow: hidden;
-  border-left: 1px solid color-mix(in srgb, var(--xs-outline) 45%, transparent);
-  color: var(--xs-text-3);
-  font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.xs-ball-head > .xs-btn {
-  padding: 0 10px;
+.xs-desk-quick i {
+  position: relative;
+  flex: none;
+  width: 58px;
+  height: 30px;
+  border: 3px solid var(--ink);
+  border-radius: 9px;
+  background: var(--yellow);
 }
 
-.xs-ball-head > .xs-window-controls {
-  margin-left: 2px;
+.xs-desk-quick i::after {
+  content: '';
+  position: absolute;
+  left: 29px;
+  top: 4px;
+  width: 18px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--on-yellow);
+  transition: left 0.12s;
 }
 
-.xs-ball-head > .xs-window-controls > button {
-  width: 38px;
+.xs-desk-sheet .xs-desk-quick [aria-checked='false'] {
+  color: var(--faint);
 }
 
-.xs-ball-top {
+.xs-desk-quick [aria-checked='false'] :is(.xs-glyph, .xs-glyph-char) {
+  color: #8f88a6;
+}
+
+.xs-desk-quick [aria-checked='false'] i {
+  background: var(--well);
+}
+
+.xs-desk-quick [aria-checked='false'] i::after {
+  left: 4px;
+  background: #a9a2c0;
+}
+
+.xs-desk-sheet .xs-desk-menu > p:not(.xs-desk-preset) {
+  margin: 2px 0 4px;
+  color: var(--soft);
+  font-size: 13.5px;
+  font-weight: 400;
+}
+
+.xs-desk-menu footer {
   display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 12px;
-  padding: 0 14px;
-}
-
-.xs-ball-top > h1,
-.xs-ball-blank > h1 {
-  flex: 1 1 auto;
-  margin: 0;
-  font-family: var(--xs-font-serif);
-  font-size: 21px;
-  font-weight: 900;
-  line-height: 1.35;
-}
-
-.xs-ball-top > .xs-search {
-  flex: 0 1 136px;
-}
-
-.xs-ball-note {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
   gap: 8px;
-  margin: 4px 14px 10px;
-  color: var(--xs-text-3);
-  font-size: 13px;
-  line-height: 20px;
+  margin-top: 8px;
 }
 
-.xs-ball-note[data-held] {
-  color: var(--xs-text);
-}
-
-.xs-ball-core {
-  flex: 0 0 auto;
-  margin: 0 14px 10px;
-  padding: 8px 14px;
-  border-radius: var(--xs-r-btn);
-  font-size: 13px;
-  line-height: 1.6;
-}
-
-.xs-ball-start {
-  display: flex;
-  flex: 0 0 auto;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
-  margin: 4px 14px 16px;
-  color: var(--xs-text-2);
-  font-size: 14px;
-}
-
-.xs-ball-start > p {
-  margin: 0;
-}
-
-/* The five categories share the width of the window. */
-.xs-ball-panel > .xs-seg {
-  flex: 0 0 auto;
-  flex-wrap: nowrap;
-  width: auto;
-  margin: 0 14px;
-}
-
-.xs-ball-panel > .xs-seg > button {
-  flex: 1 1 auto;
-  justify-content: center;
-  padding: 0 6px 0 20px;
-}
-
-.xs-ball-panel > .xs-seg > button > .xs-dot {
-  left: 9px;
-}
-
-/* -- The list -------------------------------------------------------------------------- */
-.xs-ball-lists {
-  flex: 1 1 0;
-  min-height: 0;
-  margin-top: 6px;
-  /* With the 12px the scroll bar keeps, both sides come to 14px. */
-  padding: 0 2px 14px 14px;
-  overflow: hidden auto;
-  scrollbar-gutter: stable;
-}
-
-/* The thumb stops short of the window's round corner. */
-.xs-ball-lists::-webkit-scrollbar-track {
-  margin-bottom: 14px;
-}
-
-.xs-ball-lists > .xs-mm-cols {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 12px;
-}
-
-.xs-ball-lists > .xs-mm-cols[data-one] {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.xs-ball-lists > .xs-mm-cols[data-one] > .xs-mm-group > ul {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 12px;
-}
-
-/* “Visual & Control” over a column half as wide as in the launcher. */
-.xs-ball-lists .xs-mm-group > h2:lang(en) {
+.xs-desk-sheet .xs-desk-menu footer button {
+  flex: 1;
+  height: 44px;
+  border: 2.5px solid var(--ink);
+  border-radius: 9px;
+  background: var(--button);
   font-size: 15px;
-  letter-spacing: -0.01em;
+}
+
+.xs-desk-sheet .xs-desk-menu footer button[data-do] {
+  background: var(--yellow);
+  color: var(--on-yellow);
+}
+
+.xs-desk-sheet .xs-desk-menu footer button[data-do]:hover {
+  background: #ffd566;
+}
+
+/* -- 换小人 ------------------------------------------------------------------ */
+
+.xs-pick {
+  display: flex;
+  flex-direction: column;
+  border: 4px solid var(--ink);
+  border-radius: 20px;
+  background: var(--panel);
+  box-shadow: 0 0 0 2.5px var(--edge), 0 0 0 5px var(--ink);
+  transform-origin: 0 0;
+}
+
+.xs-pick header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 80px;
+  padding: 0 24px 0 28px;
+  border-bottom: 4px solid var(--ink);
+  border-radius: 16px 16px 0 0;
+  background: radial-gradient(#4b4463 1.5px, transparent 1.7px) 0 2px / 9px 9px;
+}
+
+.xs-desk-sheet .xs-pick h1 {
+  font-size: 27px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.xs-pick header > span {
+  color: var(--soft);
+  font-size: 17px;
+}
+
+.xs-pick-find {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 310px;
+  height: 46px;
+  margin-left: auto;
+  padding: 0 13px;
+  border: 3px solid var(--ink);
+  border-radius: 11px;
+  background: var(--well);
+  box-shadow: 0 0 0 1.5px var(--button-over);
+  color: var(--soft);
+}
+
+.xs-pick-find:focus-within {
+  box-shadow: 0 0 0 3px var(--yellow);
+}
+
+.xs-pick-find input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: #fff;
+  font: inherit;
+  font-size: 17px;
+}
+
+.xs-pick-find input::placeholder {
+  color: var(--faint);
+}
+
+.xs-desk-sheet .xs-pick-close {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  background: var(--button);
+}
+
+.xs-desk-sheet .xs-pick-close:hover {
+  background: var(--button-over);
+}
+
+.xs-pick-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.xs-pick-left {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 16px 10px 10px 24px;
+}
+
+.xs-pick-right {
+  width: 404px;
+  padding: 18px 24px;
+  border-left: 4px solid var(--ink);
+  border-radius: 0 0 16px 0;
+}
+
+/* 选中的都是粉色一圈。 */
+.xs-desk-sheet :is(.xs-pick-auto, .xs-pick-grid button, .xs-pick-looks button)[aria-pressed='true'] {
+  position: relative;
+  z-index: 1;
+  box-shadow: 0 0 0 4px var(--pink);
+}
+
+.xs-pick-top {
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+  margin-bottom: 12px;
+  padding: 0 14px 0 4px;
+}
+
+.xs-desk-sheet .xs-pick-auto {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 66px;
+  padding: 0 16px;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  background: var(--button);
+  text-align: left;
+}
+
+.xs-desk-sheet .xs-pick-auto:hover {
+  background: #544d6d;
+}
+
+.xs-pick-auto b {
+  display: block;
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+.xs-pick-auto small {
+  color: var(--soft);
+  font-size: 15px;
+}
+
+.xs-pick-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  background: var(--well);
+}
+
+.xs-desk-sheet .xs-pick-tabs button {
+  flex: 1;
+  min-width: 128px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 7px;
+  color: var(--soft);
+  font-size: 17px;
+  font-weight: 700;
   white-space: nowrap;
 }
 
-.xs-ball-lists .xs-mrow::before {
-  inset: 0 -2px 0 -6px;
+.xs-desk-sheet .xs-pick-tabs button:hover {
+  background: var(--button);
 }
 
-/* The longest names have eight characters; this is what it takes to show all of them beside a switch. */
-.xs-ball-lists .xs-mrow-pick {
-  gap: 6px;
-  margin-left: -6px;
-  padding-left: 6px;
+.xs-desk-sheet .xs-pick-tabs [aria-pressed='true'] {
+  background: var(--yellow);
+  color: var(--on-yellow);
+}
+
+.xs-pick-grid {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  align-content: start;
+  gap: 4px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 10px 6px 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--button-over) transparent;
+}
+
+.xs-desk-sheet .xs-pick-grid button {
+  height: 97px;
+  padding: 5px 2px 0;
+  border: 3px solid var(--ink);
+  border-radius: 11px;
+  background: var(--tile);
+}
+
+.xs-desk-sheet :is(.xs-pick-grid, .xs-pick-looks) button:hover {
+  background: var(--button);
+}
+
+.xs-desk-sheet :is(.xs-pick-grid, .xs-pick-looks) [aria-pressed='true'] {
+  background: var(--button-over);
+  color: #fff;
+}
+
+.xs-pick canvas {
+  display: block;
+}
+
+.xs-pick-figure {
+  image-rendering: pixelated;
+}
+
+.xs-pick :is(.xs-pick-grid, .xs-pick-looks) canvas {
+  margin: 0 auto;
+}
+
+.xs-pick-grid span {
+  display: block;
+  overflow: hidden;
+  margin-top: 2px;
+  color: var(--soft);
   font-size: 13px;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* The switch begins where the name ends, so the ring is drawn inside. */
-.xs-ball-lists .xs-mrow-pick:focus-visible {
-  border-radius: 8px;
-  outline-offset: -2px;
+.xs-pick-grid [aria-pressed='true'] span {
+  color: #fff;
 }
 
-.xs-ball-lists .xs-mrow-art,
-.xs-ball-lists .xs-mrow-art .xs-glyph {
-  width: 18px;
-  height: 18px;
+.xs-pick-grid p {
+  grid-column: 1 / -1;
+  color: var(--soft);
+  font-size: 18px;
 }
 
-.xs-ball-lists .xs-mrow > .xs-switch {
-  width: 46px;
-  justify-content: flex-end;
-  margin-right: 0;
+/* 底下的格子和游戏里的棋盘差不多亮，看得出球放在上面是什么样。 */
+.xs-pick-seen {
+  display: grid;
+  place-items: center;
+  height: 246px;
+  overflow: hidden;
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  background: #d8b178
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Crect x='3' y='3' width='114' height='114' rx='8' fill='%23F6DDB0'/%3E%3Crect x='6' y='6' width='108' height='108' rx='5' fill='%23EBC58B'/%3E%3C/svg%3E")
+    center / 120px 120px;
 }
 
-/* Not in the game yet: no switch to show, only the way to the launcher. */
-.xs-ball-get {
-  display: inline-flex;
-  flex: 0 0 auto;
+.xs-pick-ball {
+  position: relative;
+}
+
+.xs-desk-sheet .xs-pick h2 {
+  min-height: 31px;
+  margin: 16px 0 2px;
+  font-size: 25px;
+  font-weight: 700;
+  line-height: 31px;
+}
+
+.xs-pick-right p {
+  min-height: 26px;
+  color: var(--soft);
+  font-size: 16px;
+}
+
+.xs-desk-sheet .xs-pick h3 {
+  margin: 16px 0 10px;
+  padding-top: 16px;
+  border-top: 2px solid rgba(14, 11, 21, 0.55);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.xs-pick-looks {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.xs-desk-sheet .xs-pick-looks button {
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: flex-end;
-  gap: 1px;
-  height: 44px;
-  margin-right: -2px;
-  padding: 0 0 0 4px;
-  border: 0;
-  background: none;
-  color: var(--xs-text-3);
+  padding: 7px 0 6px;
+  border: 3px solid var(--ink);
+  border-radius: 11px;
+  background: var(--tile);
+  color: var(--soft);
   font-size: 13px;
-  transition: color var(--xs-fast) ease;
+  font-weight: 700;
+  line-height: 1.2;
 }
 
-.xs-ball-get:hover {
-  color: var(--xs-pink-text);
+.xs-pick-looks canvas {
+  margin-bottom: 4px;
 }
 
-.xs-ball-get:active {
-  color: var(--xs-text);
+.xs-pick-looks span {
+  white-space: normal;
 }
 
-/* -- One feature ----------------------------------------------------------------------- */
-.xs-ball-one {
+.xs-pick-stands {
   display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  gap: 8px;
-  min-height: 0;
-  padding: 0 14px 14px;
-}
-
-.xs-ball-one > .xs-btn {
-  align-self: flex-start;
-  margin-left: -6px;
-}
-
-.xs-ball-one > .xs-mcard {
-  position: static;
-  flex: 0 1 auto;
-  align-self: stretch;
-  min-height: 0;
-  max-height: none;
-}
-
-/* The main window tightens this band when it is short; here there is room. */
-.xs-ball-one > .xs-mcard > .xs-mcard-head {
-  min-height: 84px;
-  padding-block: 14px;
-}
-
-/* -- Nothing to list ------------------------------------------------------------------- */
-.xs-ball-blank {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 12px 18px;
-}
-
-.xs-ball-blank > h1 {
-  flex: 0 0 auto;
-}
-
-.xs-ball-blank > p {
-  margin: 0 0 10px;
-  color: var(--xs-text-2);
+  justify-content: space-around;
+  color: var(--soft);
   font-size: 14px;
-  line-height: 1.7;
-  overflow-wrap: anywhere;
-  user-select: text;
+  text-align: center;
 }
 
-/* -- What went wrong ------------------------------------------------------------------- */
-.xs-ball-said {
-  flex: 0 0 auto;
+.xs-pick-stands span {
+  display: block;
+  margin-top: 6px;
 }
 
-.xs-ball-said > .xs-mm-say {
-  margin: 0 12px 12px;
+/* -- 浏览器里预览 ------------------------------------------------------------ */
+
+html.xingshu-desk-ball:has([data-preview]) body {
+  background: #dcd3ee conic-gradient(#d3c8e9 25%, #dcd3ee 0 50%, #d3c8e9 0 75%, #dcd3ee 0) 0 0 / 128px 128px;
 }
 
-.xs-ball-said > .xs-mm-say > p {
-  flex-wrap: nowrap;
-  max-height: 168px;
-  overflow-y: auto;
-  font-size: 13px;
-  user-select: text;
-}
-
-.xs-ball-said > .xs-mm-say > p > span:first-child {
-  flex: 1 1 0;
-}
-
-.xs-ball-said .xs-link {
-  flex: 0 0 auto;
+@media (prefers-reduced-motion: reduce) {
+  .xs-desk-quick i::after {
+    transition: none;
+  }
 }

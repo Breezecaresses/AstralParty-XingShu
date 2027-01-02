@@ -104,7 +104,7 @@ internal static class AutoFrontPolicy
 /// The requests of the server to this player. They come before the board has caught up with them, and some are answered
 /// without the player, so each is kept until its clock runs and it is still open a moment later.
 /// </summary>
-internal sealed class FrontAsks
+internal abstract class FrontRequests
 {
     // The automatic answers of the runtime, such as leaving a shop, come within .14 s.
     internal const double Settle = .3;
@@ -112,7 +112,7 @@ internal sealed class FrontAsks
     internal const double Untimed = 1.2;
     private const int Most = 32;
 
-    private struct Ask
+    protected struct Ask
     {
         internal long Sn;
         internal FrontMoment Kind;
@@ -120,14 +120,14 @@ internal sealed class FrontAsks
         internal double Came, Counts;
     }
 
-    private readonly List<Ask> _open = new List<Ask>();
+    protected readonly List<Ask> _open = new List<Ask>();
 
     internal int Count => _open.Count;
 
     internal void Clear() => _open.Clear();
 
     /// <summary>clock: whether this match gives the player a time limit at all.</summary>
-    internal void Add(long sn, int action, bool clock, double now)
+    internal virtual void Add(long sn, int action, bool clock, double now)
     {
         FrontMoment? kind = AutoFrontPolicy.KindOf(action);
         if (kind == null) return;
@@ -138,38 +138,66 @@ internal sealed class FrontAsks
         _open.Add(new Ask { Sn = sn, Kind = kind.Value, NoClock = !clock || action == AutoFrontPolicy.Story, Came = now, Counts = -1 });
     }
 
+    // Whether it waits for the player by now.
+    protected bool Due(int i, Func<long, bool> counting, double now) => Waited(i, counting, now) >= 0;
+
+    // For how long it has been waiting for the player. Less than nothing while it is not due.
+    protected double Waited(int i, Func<long, bool> counting, double now)
+    {
+        Ask one = _open[i];
+        if (one.NoClock) return now - one.Came - Untimed;
+        bool counts = counting(one.Sn);
+        if (counts != one.Counts >= 0)
+        {
+            one.Counts = counts ? now : -1;
+            _open[i] = one;
+        }
+        return counts ? now - one.Counts - Settle : -1;
+    }
+}
+
+/// <summary>Tells once of each request.</summary>
+internal sealed class FrontAsks : FrontRequests
+{
     /// <summary>What the player is needed for now. Each request is told once.</summary>
     internal void Look(Func<long, bool> counting, Func<long, bool> answered, double now, List<FrontMoment> told)
     {
         for (int i = _open.Count - 1; i >= 0; i--)
         {
-            Ask one = _open[i];
-            if (answered(one.Sn))
+            FrontMoment kind = _open[i].Kind;
+            bool done = answered(_open[i].Sn);
+            if (!done && !Due(i, counting, now)) continue;
+            _open.RemoveAt(i);
+            if (!done) told.Add(kind);
+        }
+    }
+}
+
+/// <summary>Says for as long as it is so that something waits for the player.</summary>
+internal sealed class FrontWaiting : FrontRequests
+{
+    internal override void Add(long sn, int action, bool clock, double now)
+    {
+        // The next question to the same player: the one before is over, however that came. Without a clock nothing else tells.
+        if (AutoFrontPolicy.KindOf(action) != null) _open.RemoveAll(one => one.NoClock && one.Sn != sn);
+        base.Add(sn, action, clock, now);
+    }
+
+    /// <summary>counts: whether a moment of this kind is of interest, after it has waited for so many seconds.</summary>
+    internal bool Look(Func<long, bool> counting, Func<long, bool> answered, double now, Func<FrontMoment, double, bool> counts)
+    {
+        bool waits = false;
+        for (int i = _open.Count - 1; i >= 0; i--)
+        {
+            if (answered(_open[i].Sn))
             {
                 _open.RemoveAt(i);
                 continue;
             }
-            bool due;
-            if (one.NoClock) due = now - one.Came >= Untimed;
-            else if (!counting(one.Sn))
-            {
-                one.Counts = -1;
-                _open[i] = one;
-                continue;
-            }
-            else
-            {
-                if (one.Counts < 0)
-                {
-                    one.Counts = now;
-                    _open[i] = one;
-                }
-                due = now - one.Counts >= Settle;
-            }
-            if (!due) continue;
-            _open.RemoveAt(i);
-            told.Add(one.Kind);
+            double waited = Waited(i, counting, now);
+            if (waited >= 0 && counts(_open[i].Kind, waited)) waits = true;
         }
+        return waits;
     }
 }
 

@@ -645,7 +645,7 @@ function useModsState(): ModsController {
     return () => controller.abort();
   }, [variantIds, installationId, target.channel, workshopItems]);
 
-  // -- 别处（悬浮球、拖入安装）改了模组，这里跟着刷新 ----------------------
+  // -- 别处（拖入安装）改了模组，这里跟着刷新 ------------------------------
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let active = true;
@@ -654,9 +654,6 @@ function useModsState(): ModsController {
       if (active) stops.push(stop);
       else stop();
     };
-    void listen('xingshu:modules-changed', () => {
-      if (active) reload();
-    }).then(keep);
     void listen<{ modId: string; stage: string; percent: number; detail: string }>('xingshu:mod-install-progress', ({ payload }) => {
       if (!active || !payload) return;
       if (payload.stage === 'done' || payload.stage === 'error') {

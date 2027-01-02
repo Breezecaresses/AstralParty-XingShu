@@ -15,6 +15,21 @@ internal sealed class CenterPerson
     internal PickPlayer Credit = new PickPlayer();
     internal int Quits, Likes, Blocks;
     internal string Tags, Note;
+    // The match it is about, if it is somebody from one of the last ones. Gone: was not there any more when it ended.
+    internal CreditMatch Past;
+    internal bool Gone;
+    // Looked up by number. Stranger: and there has been no match with this one.
+    internal bool Looked, Stranger;
+
+    // The same one can have been in several matches.
+    internal string Key => Past == null || Looked ? Id : Id + "@" + Past.Replay;
+}
+
+/// <summary>One of the last matches, with the others who have played it.</summary>
+internal sealed class CenterMatch
+{
+    internal string Title, When;
+    internal List<CenterPerson> People = new List<CenterPerson>();
 }
 
 /// <summary>A room that looks for people of good credit.</summary>
@@ -55,6 +70,13 @@ internal abstract class CenterCreditSource
     // The people of the room, or of the last one (Before).
     internal abstract List<CenterPerson> People { get; }
     internal abstract bool Before { get; }
+    // The player, in a room or not. Null while nobody has signed in to the game.
+    internal abstract CenterPerson Me { get; }
+    // The newest one first.
+    internal abstract List<CenterMatch> Matches { get; }
+    // Who has been looked up lately, the last one first.
+    internal abstract List<CenterPerson> Looked { get; }
+    internal abstract void LookUp(string id, Action<string> done);
     // Somebody who is not among them any more, with what is known now.
     internal abstract void Renew(CenterPerson who);
     // The player is the host and the match has not begun.
@@ -69,7 +91,8 @@ internal abstract class CenterCreditSource
     internal abstract void SignIn();
     internal abstract void CancelSignIn();
 
-    // Asks for what is missing. Part: 0 the people, 1 the rooms, 2 the squad, 3 the blacklist. Anew: it has just been opened.
+    // Asks for what is missing. Part: 0 the people, 1 the rooms, 2 the squad, 3 the blacklist, 4 the last matches,
+    // 5 who has been looked up. Anew: it has just been opened.
     internal abstract void Look(int part, bool anew);
 
     internal abstract void Like(CenterPerson who, Action<string> done);
@@ -77,7 +100,7 @@ internal abstract class CenterCreditSource
     internal abstract void Block(CenterPerson who, bool block, string note, Action<string> done);
     internal abstract void Report(CenterPerson who, string reason, string words, Action<string> done);
     internal abstract void Remove(CenterPerson who, Action<string> done);
-    // The last match was with this one, so its replay goes along with what is reported.
+    // There is a match with this one, so its replay goes along with what is reported.
     internal abstract bool HasReplay(CenterPerson who);
 
     // Null as long as nobody has answered. Trouble: why not.

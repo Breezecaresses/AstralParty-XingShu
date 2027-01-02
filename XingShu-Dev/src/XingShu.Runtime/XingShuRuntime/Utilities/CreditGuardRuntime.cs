@@ -25,7 +25,7 @@ namespace XingShuRuntime.Utilities
     /// Dual-platform (PC &amp; Android IL2CPP compatible) community credit score, like/blacklist/feedback,
     /// high-credit gated fleet room host/browser, auto-follow host, and squad sync runtime.
     /// </summary>
-    internal sealed class CreditGuardRuntime : MonoBehaviour
+    internal sealed partial class CreditGuardRuntime : MonoBehaviour
     {
         private const string ApiOrigin = "https://124.221.176.134";
         private const string PrefTokenPrefix = "XingShu_CreditAuthTok_";
@@ -61,6 +61,8 @@ namespace XingShuRuntime.Utilities
             public string MyNote;
             public PickParts Parts;
             public double FetchedAt;
+            // Asked for with a login. Without one the server does not say who is blocked or has been liked.
+            public bool Signed;
         }
 
         internal sealed class RoomPeerModel
@@ -455,7 +457,15 @@ namespace XingShuRuntime.Utilities
         internal int FleetLevels => ExtremeDifficulty.OpenMaps(SimpleSingletonProvider<GameLogicManager>.hasInstance ? SimpleSingletonProvider<GameLogicManager>.inst : null).Contains(_fleetMapId)
             ? FleetDifficultyNames.Length : FleetDifficultyNames.Length - 1;
 
-        internal long LocalUid => _localUid > 0 ? _localUid : XingShuRuntimeHost.CurrentLocalPlayerId;
+        // What has been noted does not change while this is turned off.
+        internal long LocalUid
+        {
+            get
+            {
+                long now = XingShuRuntimeHost.CurrentLocalPlayerId;
+                return now > 0 ? now : _localUid;
+            }
+        }
         internal bool InRoom => _inRoom;
         internal bool InWaitRoom => _inWaitRoom;
         internal bool IsRoomHost => _isRoomHost;
@@ -494,6 +504,7 @@ namespace XingShuRuntime.Utilities
             _autoKick = XingShuConfigService.GetBool(XingShuConfigKeys.CreditGuardAutoKick, XingShuConfigKeys.CreditGuardAutoKickDefault);
             _kickBelow = Mathf.Clamp(XingShuConfigService.GetInt(XingShuConfigKeys.CreditGuardKickBelow, XingShuConfigKeys.CreditGuardKickBelowDefault), 0, 100);
             _autoReady = XingShuConfigService.GetBool(XingShuConfigKeys.CreditGuardAutoReady, XingShuConfigKeys.CreditGuardAutoReadyDefault);
+            _likeAlong = XingShuConfigService.GetBool(XingShuConfigKeys.CreditGuardLikeAlong, XingShuConfigKeys.CreditGuardLikeAlongDefault);
             _extendRoomWait = XingShuConfigService.GetBool(XingShuConfigKeys.CreditGuardExtendRoomWait, XingShuConfigKeys.CreditGuardExtendRoomWaitDefault);
             _roomWaitMinutes = XingShuConfigService.GetInt(XingShuConfigKeys.CreditGuardRoomWaitMinutes, XingShuConfigKeys.CreditGuardRoomWaitMinutesDefault);
             RefreshHubProxyNow();
@@ -735,6 +746,7 @@ namespace XingShuRuntime.Utilities
             _blacklistEntries.Clear();
             _blacklistKnown = false;
             ForgetAccount();
+            _likes.Begin(null);
             _statusMessage = "已退出星枢账号授权";
         }
 
@@ -947,6 +959,7 @@ namespace XingShuRuntime.Utilities
                     DisposeCardOverlays();
                 }
                 _cardOverlayActive = false;
+                _stickers?.Clear();
                 return;
             }
 
@@ -989,7 +1002,11 @@ namespace XingShuRuntime.Utilities
                 long nextLocalUid = XingShuRuntimeHost.CurrentLocalPlayerId;
                 if (nextLocalUid > 0 && nextLocalUid != _localUid)
                 {
-                    if (_localUid > 0) ForgetAccount();
+                    if (_localUid > 0)
+                    {
+                        ForgetAccount();
+                        _likes.Begin(null);
+                    }
                     _localUid = nextLocalUid;
                 }
 
@@ -1223,6 +1240,7 @@ namespace XingShuRuntime.Utilities
 
             _profileFetchInFlight = true;
             _lastProfileFetchAt = now;
+            bool signed = HasAuthToken;
             var body = new Dictionary<string, object> { ["uids"] = uniqueUids };
             SendJsonRequest("POST", "/api/credit/profiles", body, requireAuth: false, (ok, code, text) =>
             {
@@ -1255,7 +1273,7 @@ namespace XingShuRuntime.Utilities
                 {
                     if (kv.Value is Dictionary<string, object> d)
                     {
-                        _profiles[kv.Key] = ParseProfile(d, ts);
+                        _profiles[kv.Key] = ParseProfile(d, ts, signed);
                         parsedCount++;
                     }
                 }
@@ -1302,19 +1320,20 @@ namespace XingShuRuntime.Utilities
         }
 
         // Whoever asks for something is told at the end what went wrong, or null.
-        internal void LikePlayer(long targetUid, Action<string> done = null)
+        // from: the match it is about. Otherwise it is the last one, as long as nobody has gone on to another room.
+        internal void LikePlayer(long targetUid, Action<string> done = null, CreditMatch from = null)
         {
             if (targetUid <= 0)
             {
                 done?.Invoke("没有点成，请稍后再试");
                 return;
             }
-            string replayId = ResolveReplayIdForPeer(targetUid, out _);
+            string replayId = from?.Replay ?? ResolveReplayIdForPeer(targetUid, out _);
             var body = new Dictionary<string, object>
             {
                 ["targetUid"] = targetUid.ToString(CultureInfo.InvariantCulture),
                 ["replayId"] = replayId,
-                ["roomId"] = _currentRoomId > 0 ? _currentRoomId.ToString(CultureInfo.InvariantCulture) : string.Empty
+                ["roomId"] = from?.Room ?? (_currentRoomId > 0 ? _currentRoomId.ToString(CultureInfo.InvariantCulture) : string.Empty)
             };
             SendJsonRequest("POST", "/api/credit/like", body, requireAuth: true, (ok, code, text) =>
             {
@@ -1332,6 +1351,11 @@ namespace XingShuRuntime.Utilities
                 }
                 else
                 {
+                    if (_profiles.TryGetValue(targetUid.ToString(CultureInfo.InvariantCulture), out CreditProfileModel known) && !known.LikedByMe)
+                    {
+                        known.LikedByMe = true;
+                        known.LikesCount++;
+                    }
                     _statusMessage = "点赞成功";
                 }
                 done?.Invoke(null);
@@ -1439,7 +1463,7 @@ namespace XingShuRuntime.Utilities
 
         internal bool HasReplayWith(long targetUid) => ResolveReplayIdForPeer(targetUid, out _).Length > 0;
 
-        internal void SubmitFeedback(long targetUid, string targetNick, string reason, string detail, Action<string> done = null)
+        internal void SubmitFeedback(long targetUid, string targetNick, string reason, string detail, Action<string> done = null, CreditMatch from = null)
         {
             if (targetUid <= 0)
             {
@@ -1447,15 +1471,28 @@ namespace XingShuRuntime.Utilities
                 return;
             }
             var parts = new List<Dictionary<string, object>>(4);
-            foreach (RoomPeerModel peer in ActivePeers)
+            if (from != null)
             {
-                parts.Add(new Dictionary<string, object>
+                parts.Add(new Dictionary<string, object> { ["uid"] = LocalUid.ToString(CultureInfo.InvariantCulture), ["nick"] = _localNick ?? string.Empty });
+                foreach (CreditMate mate in from.Mates) parts.Add(new Dictionary<string, object> { ["uid"] = mate.Id, ["nick"] = mate.Name });
+            }
+            else
+            {
+                foreach (RoomPeerModel peer in ActivePeers)
                 {
-                    ["uid"] = peer.UidStr,
-                    ["nick"] = peer.PlainNick,
-                });
+                    parts.Add(new Dictionary<string, object>
+                    {
+                        ["uid"] = peer.UidStr,
+                        ["nick"] = peer.PlainNick,
+                    });
+                }
             }
             string replayId = ResolveReplayIdForPeer(targetUid, out long matchTime);
+            if (from != null)
+            {
+                replayId = from.Replay;
+                matchTime = from.Time;
+            }
             var body = new Dictionary<string, object>
             {
                 ["targetUid"] = targetUid.ToString(CultureInfo.InvariantCulture),
@@ -1464,7 +1501,7 @@ namespace XingShuRuntime.Utilities
                 ["detail"] = (detail ?? string.Empty).Trim(),
                 ["replayId"] = replayId,
                 ["matchTime"] = matchTime,
-                ["roomId"] = _currentRoomId > 0 ? _currentRoomId.ToString(CultureInfo.InvariantCulture) : string.Empty,
+                ["roomId"] = from?.Room ?? (_currentRoomId > 0 ? _currentRoomId.ToString(CultureInfo.InvariantCulture) : string.Empty),
                 ["participants"] = parts
             };
             SendJsonRequest("POST", "/api/credit/reports", body, requireAuth: true, (ok, code, text) =>
@@ -2575,7 +2612,7 @@ namespace XingShuRuntime.Utilities
             _currentSquad = sq;
         }
 
-        private static CreditProfileModel ParseProfile(Dictionary<string, object> d, double fetchedAt)
+        private static CreditProfileModel ParseProfile(Dictionary<string, object> d, double fetchedAt, bool signed = true)
         {
             var tags = new List<string>(4);
             if (d.TryGetValue("tags", out object tObj) && tObj is List<object> tList)
@@ -2605,7 +2642,8 @@ namespace XingShuRuntime.Utilities
                 TagsText = string.Join(" · ", tags.ToArray()),
                 MyNote = d.ContainsKey("myBlacklistNote") ? Str(d, "myBlacklistNote").Trim() : null,
                 Parts = d.TryGetValue("breakdown", out object parts) ? ParseParts(parts as Dictionary<string, object>) : null,
-                FetchedAt = fetchedAt
+                FetchedAt = fetchedAt,
+                Signed = signed
             };
         }
 
@@ -2679,6 +2717,7 @@ namespace XingShuRuntime.Utilities
         {
             CancelDeviceLogin();
             DisposeCardOverlays();
+            _stickers?.Clear();
             for (int i = 0; i < _httpInFlight.Count; i++)
             {
                 try { _httpInFlight[i].Request.Dispose(); } catch { }

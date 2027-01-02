@@ -315,6 +315,7 @@ namespace XingShu.Runtime
                     if (p != null && !p.IsBot && p.Id > 0) settledUids.Add(p.Id);
                 }
                 XingShuRuntime.Utilities.CreditGuardRuntime.ObserveSettlement(finish.RoomId, finish.ReplayId, finish.FinishTime, settledUids);
+                XingShuRuntime.Utilities.CreditGuardRuntime.KeepMatch(finish, room, pid);
             }
             catch { }
             Request(2f);

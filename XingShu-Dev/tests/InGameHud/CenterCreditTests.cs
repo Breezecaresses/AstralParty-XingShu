@@ -24,7 +24,11 @@ internal static class CenterCreditTests
     public static void Main()
     {
         WhoIsLookedAt();
+        OneselfIsAlwaysThere();
+        TheLastMatches();
+        ByNumber();
         BackToTheGame();
+        StraightToIt();
         OneThingAtATime();
         WhoLeavesCanStillBeReported();
         TooLateToSayItThere();
@@ -67,10 +71,10 @@ internal static class CenterCreditTests
     // Whose name stands large on the right.
     private static string Shown(CenterWindow window) => Seen(window).Single(node => node.Shape == CenterShape.Text && node.Size == 32f && node.Text.EndsWith("号", StringComparison.Ordinal)).Text;
 
-    private static CenterWindow Page(Outside outside, int part = 0, string who = null, bool alone = false)
+    private static CenterWindow Page(Outside outside, int part = 0, string who = null, bool alone = false, PersonDeed deed = PersonDeed.None)
     {
         var window = new CenterWindow(outside) { Open = true };
-        window.BeginCrediting(part, who, alone);
+        window.BeginCrediting(part, who, alone, deed);
         return window;
     }
 
@@ -88,7 +92,95 @@ internal static class CenterCreditTests
         Check(Says(window, "现在没有同房的玩家"), "nobody is there and it is not said");
         outside.Now.Room = false;
         outside.Now.All.Add(outside.Person(5, 90));
-        Check(Says(window, "上一间房的人"), "the last room is not called that");
+        Check(CanPress(window, "上一间房"), "the last room is not called that");
+    }
+
+    private static void OneselfIsAlwaysThere()
+    {
+        var outside = new Outside();
+        outside.Now.Self = outside.Person(3, 92);
+        outside.Now.Self.Credit.Me = true;
+        CenterWindow window = Page(outside);
+        Check(Says(window, "你自己") && Says(window, "同房的人"), "who is who");
+        Same(Seen(window).Count(node => node.Press != null && node.Says != null && node.Says.StartsWith("三号", StringComparison.Ordinal)).ToString(), "1", "oneself is there twice or not at all");
+        outside.Now.All.Clear();
+        window = Page(outside);
+        Same(Shown(window), "三号", "one can look at oneself without a room");
+        Check(Says(window, "现在没有同房的玩家") && !CanPress(window, "点赞"), "there is nobody else");
+        Check(Says(window, "信誉正常"), "what it means for oneself");
+        outside.Now.Self.Credit.Score = 70;
+        Check(Says(window, "低于 85 分，别人那里默认会标红"), "the others see it in red");
+    }
+
+    private static void TheLastMatches()
+    {
+        var outside = new Outside();
+        CenterWindow window = Page(outside);
+        Press(window, "前几局");
+        Same(outside.Now.Part.ToString(), "4", "what is asked for");
+        Check(Says(window, "还没有打过的对局") && !CanPress(window, "点赞"), "there has been none");
+        CreditMatch first = new CreditMatch { Replay = "r1" }, second = new CreditMatch { Replay = "r2" };
+        CenterPerson In(CreditMatch match, int id)
+        {
+            CenterPerson who = outside.Person(id, 90);
+            who.Past = match;
+            return who;
+        }
+        outside.Now.Past.Add(new CenterMatch { Title = "甲图，赢了", When = "刚刚", People = { In(second, 5), In(second, 6) } });
+        outside.Now.Past.Add(new CenterMatch { Title = "乙图，输了", When = "2 小时前", People = { In(first, 5) } });
+        outside.Now.Host = true;
+        Same(Shown(window), "五号", "the first one of the last match");
+        Check(Says(window, "刚刚一起打过") && !CanPress(window, "移出"), "when it was, and nobody can be removed");
+        Seen(window).FindAll(node => node.Press != null && node.Says != null && node.Says.StartsWith("五号", StringComparison.Ordinal))[1].Press();
+        Check(Says(window, "2 小时前一起打过"), "the same one in the other match");
+        Press(window, "反馈");
+        Check(Says(window, "那一局的玩家名单和回放"), "what goes along with it");
+        window.Back();
+        Press(window, "点赞");
+        Same(outside.Now.Asked, "like 5;", "it is asked for");
+        Press(window, "这间房");
+        Same(Shown(window), "二号", "back in the room");
+    }
+
+    private static void ByNumber()
+    {
+        var outside = new Outside();
+        CenterWindow window = Page(outside);
+        Press(window, "按编号查");
+        Check(Says(window, "还没有查过玩家"), "nobody has been looked up");
+        CenterNode Field() => Seen(window).Single(node => node.Shape == CenterShape.Input);
+        Press(window, "查询");
+        Check(Says(window, "请先填玩家编号"), "there is no number");
+        Field().Typed("12a");
+        Press(window, "查询");
+        Check(Says(window, "编号只有数字") && outside.Now.Asked == "", "that is no number");
+        Field().Typed(" 7 ");
+        Press(window, "查询");
+        Same(outside.Now.Asked, "look 7;", "whom it asks for");
+        Check(Says(window, "正在查询"), "nothing says that it is being done");
+        outside.Now.Answer("星枢没有这名玩家的记录，请核对编号");
+        Check(Says(window, "星枢没有这名玩家的记录"), "why not");
+        Press(window, "查询");
+        CenterPerson Found(int id, bool stranger)
+        {
+            CenterPerson who = outside.Person(id, 88);
+            who.Looked = true;
+            who.Stranger = stranger;
+            return who;
+        }
+        outside.Now.Numbers.Add(Found(7, true));
+        outside.Now.Answer(null);
+        Same(Shown(window), "七号", "who has been found");
+        Check(!CanPress(window, "点赞") && !CanPress(window, "反馈") && CanPress(window, "拉黑") && Says(window, "一起打过的人才能点赞和反馈"), "what can be done with a stranger");
+        CenterPerson known = Found(8, false);
+        known.Past = new CreditMatch { Replay = "r1" };
+        outside.Now.Past.Add(new CenterMatch { Title = "甲图，赢了", When = "3 天前", People = { known } });
+        outside.Now.Numbers.Insert(0, known);
+        Press(window, "八号");
+        Check(Says(window, "3 天前一起打过，编号 8"), "when that was");
+        Check(CanPress(window, "点赞") && CanPress(window, "反馈"), "one has played with this one");
+        Press(window, "反馈");
+        Check(Says(window, "那一局的玩家名单和回放"), "what goes along with it");
     }
 
     private static void BackToTheGame()
@@ -108,6 +200,62 @@ internal static class CenterCreditTests
         Press(window, "修改标准");
         Same(window.Chosen, "credit-guard", "its settings are not there");
         Same(outside.Closed.ToString(), "1", "the settings went away again");
+    }
+
+    // On a phone each thing has a button of its own on the card of a player.
+    private static void StraightToIt()
+    {
+        var outside = new Outside();
+        outside.Now.Host = true;
+        CenterWindow window = Page(outside, who: "1", alone: true, deed: PersonDeed.Like);
+        Same(Shown(window), "一号", "whom it is about");
+        Same(outside.Now.Asked, "like 1;", "it is done at once, as by pressing it here");
+        outside.Now.Answer(null);
+        Check(Says(window, "已给 一号 点赞"), "and it is said that it was");
+        window.Back();
+        Same(outside.Closed.ToString(), "1", "and then back to the game");
+        window = Page(outside, who: "1", deed: PersonDeed.Block);
+        Check(Says(window, "为什么拉黑？"), "first one is asked why");
+        window = Page(outside, who: "1", deed: PersonDeed.Report);
+        Check(Says(window, "发生了什么？"), "the form is open");
+        window = Page(outside, who: "1", deed: PersonDeed.Remove);
+        Check(CanPress(window, "再点一次，移出房间"), "nobody is removed by one press");
+        Same(outside.Now.Asked, "like 1;", "nothing else has been asked for");
+        outside.Now.All[0].Credit.Blacklisted = true;
+        window = Page(outside, who: "1", deed: PersonDeed.Block);
+        Check(!Says(window, "为什么拉黑？"), "blocked already");
+        window = Page(outside, who: "1", deed: PersonDeed.Free);
+        Same(outside.Now.Asked, "like 1;free 1;", "off the list again");
+        outside.Now.Answer(null);
+        window = Page(outside, who: "3", deed: PersonDeed.Report);
+        Check(!Says(window, "发生了什么？"), "never about oneself");
+        outside.Now.Host = false;
+        window = Page(outside, who: "1", deed: PersonDeed.Remove);
+        Check(!Says(window, "再点一次，移出房间"), "only the host");
+        // Nothing starts long after the press.
+        window = Page(outside, who: "9", deed: PersonDeed.Report);
+        window.Tick(3f, false);
+        outside.Now.All.Add(outside.Person(9, 90));
+        window.Tick(.1f, false);
+        Check(!Says(window, "发生了什么？"), "too late");
+        // While somebody is asked about: a report and removing do not depend on it, the others wait a little.
+        outside = new Outside();
+        outside.Now.Host = true;
+        outside.Now.All[0].Credit.Asking = true;
+        window = Page(outside, who: "1", deed: PersonDeed.Report);
+        Check(Says(window, "发生了什么？"), "a report at once");
+        window = Page(outside, who: "1", deed: PersonDeed.Remove);
+        Check(CanPress(window, "再点一次，移出房间"), "removing at once");
+        window = Page(outside, who: "1", deed: PersonDeed.Block);
+        Check(!Says(window, "为什么拉黑？"), "may be blocked already");
+        window.Tick(3f, false);
+        Check(Says(window, "为什么拉黑？"), "but it is not forgotten");
+        window = Page(outside, who: "1", deed: PersonDeed.Block);
+        outside.Now.All[0].Credit.Asking = false;
+        outside.Now.All[0].Credit.Blacklisted = true;
+        window.Tick(.1f, false);
+        window.Tick(3f, false);
+        Check(!Says(window, "为什么拉黑？"), "blocked already, as it turns out");
     }
 
     private static void OneThingAtATime()
@@ -199,12 +347,12 @@ internal static class CenterCreditTests
         Check(Says(window, "已给 一号 点赞"), "nobody can read that so fast");
         window.Tick(10f, false);
         Check(!Says(window, "已给 一号 点赞"), "it stays for ever");
-        int asked = outside.Now.Looked;
+        int asked = outside.Now.Times;
         window.Tick(10f, false);
-        Check(outside.Now.Looked == asked + 1, "what is missing is not asked for");
+        Check(outside.Now.Times == asked + 1, "what is missing is not asked for");
         window.Back();
         window.Tick(10f, false);
-        Check(outside.Now.Looked == asked + 1, "it goes on asking without the page");
+        Check(outside.Now.Times == asked + 1, "it goes on asking without the page");
     }
 
     private static void ReportNeedsAReason()
@@ -257,7 +405,7 @@ internal static class CenterCreditTests
         var outside = new Outside();
         outside.Now.Host = true;
         CenterWindow window = Page(outside, who: "3");
-        Check(Says(window, "这是你自己的信誉"), "it is not said who that is");
+        Check(Says(window, "信誉正常。低于 85 分时"), "it is not said what that means for oneself");
         foreach (string deed in new[] { "点赞", "拉黑", "反馈", "移出房间" }) Check(!CanPress(window, deed), "one can do that to oneself: " + deed);
     }
 
@@ -483,6 +631,40 @@ internal static class CenterCreditTests
             now.Black = Enumerable.Range(10, 21).Select(id => outside.Person(id, 30)).ToList();
             now.Black[0].Name = now.Black[0].Note = Long;
             CenterWindow window = Page(outside, part, "1");
+            if (part == 0)
+            {
+                now.Self = outside.Person(3, 100);
+                now.Self.Credit.Me = true;
+                now.Self.Name = Long;
+                for (int i = 0; i < CreditMatches.Most; i++)
+                {
+                    var match = new CenterMatch { Title = Long + "，赢了", When = "23 小时前" };
+                    for (int k = 20; k < 23; k++)
+                    {
+                        CenterPerson who = outside.Person(k, 100);
+                        who.Past = new CreditMatch { Replay = "r" + i };
+                        who.Gone = k == 20;
+                        if (k < 22) who.Name = Long;
+                        match.People.Add(who);
+                    }
+                    now.Past.Add(match);
+                }
+                for (int i = 0; i < CreditMatches.MostLooked; i++)
+                {
+                    CenterPerson who = outside.Person(30 + i, 100);
+                    who.Id = "99999999999999999" + i;
+                    who.Name = Long;
+                    who.Looked = true;
+                    who.Stranger = asking;
+                    now.Numbers.Add(who);
+                }
+                foreach (string tab in new[] { "前几局", "按编号查", "这间房" })
+                {
+                    Press(window, tab);
+                    foreach (CenterNode node in Seen(window)) Fits(node, tab + ", " + account);
+                }
+                window = Page(outside, part, "1");
+            }
             if (account == CenterAccount.Shared && part == 0 && busy > 0) Press(window, busy == 1 ? "反馈" : busy == 2 ? "解除拉黑" : asking ? "反馈" : "改原因");
             if (account == CenterAccount.Shared && part == 3 && busy == 3) Press(window, "改原因");
             if (now.Waiting.Count > 0) now.Answer(Long + Long + Long);
@@ -511,7 +693,7 @@ internal static class CenterCreditTests
         internal bool Room = true, Host, Replay, In, Offered;
         internal CenterAccount Signed = CenterAccount.Own;
         internal string Asked = "", Trouble, Follow_, FollowProblem, Copied, SignInProblem, BlackProblem;
-        internal int Looked;
+        internal int Times, Part;
         internal List<CenterTeam> Rooms;
         internal List<CenterPerson> Black;
         internal CenterSquad Group;
@@ -538,7 +720,19 @@ internal static class CenterCreditTests
         internal override CenterAccount Account => Signed;
         internal override void SignIn() => Signed = CenterAccount.Waiting;
         internal override void CancelSignIn() => Signed = CenterAccount.SignedOut;
-        internal override void Look(int part, bool anew) => Looked++;
+        internal override void Look(int part, bool anew)
+        {
+            Times++;
+            Part = part;
+        }
+
+        internal CenterPerson Self;
+        internal List<CenterMatch> Past = new List<CenterMatch>();
+        internal List<CenterPerson> Numbers = new List<CenterPerson>();
+        internal override CenterPerson Me => Self;
+        internal override List<CenterMatch> Matches => Past;
+        internal override List<CenterPerson> Looked => Numbers;
+        internal override void LookUp(string id, Action<string> done) => Ask("look " + id, done);
         internal override void Like(CenterPerson who, Action<string> done) => Ask("like " + who.Id, done);
         internal override void Block(CenterPerson who, bool block, string note, Action<string> done) => Ask((block ? "block " : "free ") + who.Id + (string.IsNullOrEmpty(note) ? "" : " " + note), done);
         internal override void Report(CenterPerson who, string reason, string words, Action<string> done) => Ask("report " + who.Id + " " + reason + " " + words, done);
