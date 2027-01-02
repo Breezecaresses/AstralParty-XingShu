@@ -197,7 +197,7 @@ export function popPlace(dock: { left: number; right: number; top: number }, sid
   const stop = dock.right - 250;
   const beside = side / 2 + 2 * BESIDE;
   // 板最多伸到和启动栏左边对齐，再长就把字缩小。
-  const room = Math.min(words, stop - dock.left - beside - RIM);
+  const room = Math.max(0, Math.min(words, stop - dock.left - beside - RIM));
   return { stop, floor: dock.top + 1, side, words: room, full: room + beside, high: popSizes(side).high };
 }
 

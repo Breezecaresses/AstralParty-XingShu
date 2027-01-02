@@ -158,10 +158,11 @@ function Pop({ news, name, hurry, scheme, onRead, onDone }: Showing) {
         { text: line, size: small, weight: 400, fill: WHITE, y: lineY },
       ];
     };
-    for (const { text, size, weight } of linesOf(0)) void document.fonts.load(fontOf(size, weight), text);
+    for (const { text, size, weight } of linesOf(0)) document.fonts?.load(fontOf(size, weight), text).catch(() => {});
     const coin = coinSheet(medal);
     const start = performance.now();
     let frame = 0;
+    let marked = false;
     let leaves: number = POP.leaves;
     leave.current = () => { leaves = Math.min(leaves, popLeaves(performance.now() - start)); };
 
@@ -171,8 +172,12 @@ function Pop({ news, name, hurry, scheme, onRead, onDone }: Showing) {
       // 每次都重新量，窗口大小变了也跟得上。
       const dock = document.querySelector('.xs-dock')?.getBoundingClientRect();
       if (!dock || t >= leaves + POP.ends - POP.leaves) return onDone();
-      if (t >= POP.named && leaves >= POP.named) onRead();
+      if (!marked && t >= POP.named && leaves >= POP.named) {
+        marked = true;
+        onRead();
+      }
       frame = requestAnimationFrame(draw);
+      if (dock.width <= 0 || dock.height <= 0) return;
       const dpr = window.devicePixelRatio || 1;
       // 一格取整数个点，每一格才一样宽。
       const cell = Math.max(1, Math.round((window.innerHeight < 700 ? 1.2 : 1.6) * dpr));
@@ -188,6 +193,7 @@ function Pop({ news, name, hurry, scheme, onRead, onDone }: Showing) {
       // 画布的四边都在整个的点上；下边就是启动栏的上沿，奖章像从它后面出来。
       const [left, top] = [place.stop - place.full - 6, dock.top - side - POP.up - 6].map((v) => Math.floor(v * dpr));
       const [wide, high] = [Math.ceil((place.stop + POP.from + side * 0.6) * dpr) - left, Math.round(dock.top * dpr) - top];
+      if (wide <= 0 || high <= 0) return;
       if (box.width !== wide || box.height !== high) Object.assign(box, { width: wide, height: high });
       Object.assign(box.style, { left: `${left / dpr}px`, top: `${top / dpr}px`, width: `${wide / dpr}px`, height: `${high / dpr}px` });
       ink.setTransform(1, 0, 0, 1, 0, 0);
@@ -211,7 +217,8 @@ function Pop({ news, name, hurry, scheme, onRead, onDone }: Showing) {
         ink.globalAlpha = words;
         ink.textBaseline = 'middle';
         lines.forEach(({ text, size, weight, fill, y: down }, i) => {
-          ink.font = fontOf(size * Math.min(1, place.words / wides[i]), weight);
+          const fitRatio = wides[i] > 0 ? Math.min(1, place.words / wides[i]) : 1;
+          ink.font = fontOf(size * fitRatio, weight);
           ink.fillStyle = fill;
           ink.fillText(text, board.left, board.y + down);
         });

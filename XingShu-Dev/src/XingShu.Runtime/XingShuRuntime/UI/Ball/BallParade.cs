@@ -234,7 +234,7 @@ internal sealed class BallHop
     }
 
     // Its cells would be blurred between two pixels.
-    private static double Even(double middle, double size, float pixel) => Math.Round((middle - size * .5) / pixel) * pixel + size * .5;
+    private static double Even(double middle, double size, float pixel) => pixel > 0f ? Math.Round((middle - size * .5) / pixel) * pixel + size * .5 : middle;
 }
 
 /// <summary>How a medal is held. Only Spin and Sheen change its picture, as in BallCoin. Without the others it stands upright.</summary>
