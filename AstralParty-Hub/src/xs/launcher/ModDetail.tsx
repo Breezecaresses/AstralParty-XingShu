@@ -163,7 +163,13 @@ export function ModCard({ item, onFlip }: DetailProps) {
         {normalizeModuleSlug(item.id) === 'hand-monitor' && !item.paused && !launch.waitsForPlugin && <HandMonitorLinkNote zh={zh} on={item.enabled} compact />}
         {item.hasInGameSettings && (
           <p className="xs-mcard-hint">
-            {zh ? `如需调整设置：进入游戏后点击悬浮球，在功能中心找到“${item.name}”。` : `To adjust it: open the floating ball in game and find “${item.name}”.`}
+            {normalizeModuleSlug(item.id) === 'game-speed'
+              ? zh
+                ? '可在下方直接配置加速方式与安装系统组件，也可进入游戏后点悬浮球在功能中心调节。'
+                : 'Configure the speed engine and system component below, or adjust inside the game via the floating ball.'
+              : zh
+                ? `如需调整设置：进入游戏后点击悬浮球，在功能中心找到“${item.name}”。`
+                : `To adjust it: open the floating ball in game and find “${item.name}”.`}
           </p>
         )}
       </div>
@@ -180,7 +186,12 @@ export function ModCard({ item, onFlip }: DetailProps) {
             {zh ? '前往游戏外观 · 自定义手牌' : 'Open Custom card art'}
           </Link>
         )}
-        {item.workshopId && (
+        {normalizeModuleSlug(item.id) === 'game-speed' && (
+          <Link className="xs-btn xs-btn--outline" to={`/mod/${encodeURIComponent(item.workshopId ?? item.id)}`}>
+            {zh ? '加速设置与系统组件' : 'Speed settings & system component'}
+          </Link>
+        )}
+        {item.workshopId && normalizeModuleSlug(item.id) !== 'game-speed' && (
           <Link className="xs-btn xs-btn--outline" to={`/mod/${encodeURIComponent(item.workshopId)}`}>
             {zh ? '查看完整介绍和更新记录' : 'Full description and changelog'}
           </Link>
@@ -217,9 +228,9 @@ export function ModBar({ item, onFlip }: DetailProps) {
       ) : (
         <p title={item.adaptation || line}>{line}</p>
       )}
-      {item.workshopId && (
-        <Link className="xs-btn xs-btn--quiet" to={`/mod/${encodeURIComponent(item.workshopId)}`}>
-          {zh ? '查看介绍' : 'Details'}
+      {(item.workshopId || normalizeModuleSlug(item.id) === 'game-speed') && (
+        <Link className="xs-btn xs-btn--quiet" to={`/mod/${encodeURIComponent(item.workshopId ?? item.id)}`}>
+          {normalizeModuleSlug(item.id) === 'game-speed' ? (zh ? '加速设置' : 'Speed settings') : zh ? '查看介绍' : 'Details'}
         </Link>
       )}
       {/* 有介绍页的在那里卸载；从文件安装的没有介绍页，窄窗口里只剩这一条，所以放在这里。 */}

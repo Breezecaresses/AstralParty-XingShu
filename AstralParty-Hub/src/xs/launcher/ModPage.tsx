@@ -203,8 +203,8 @@ function ModPageBody({ modId }: { modId: string }) {
   }, [hash, whole, item?.needsVersionChoice]);
 
   const speedMod = normalizeModuleSlug(modId) === 'game-speed' ? mods.items.find((entry) => normalizeModuleSlug(entry.id) === 'game-speed') : undefined;
-  const speedSettings = (speedMod?.officialMod?.installed || speedMod?.enabled) && launch.installationId && (
-    <GameSpeedSection key={launch.installationId} installationId={launch.installationId} enabled={speedMod.enabled} zh={zh} />
+  const speedSettings = normalizeModuleSlug(modId) === 'game-speed' && launch.installationId && (
+    <GameSpeedSection key={launch.installationId} installationId={launch.installationId} enabled={Boolean(speedMod?.enabled)} zh={zh} />
   );
 
   if (!detail) {
@@ -227,7 +227,7 @@ function ModPageBody({ modId }: { modId: string }) {
               </div>
             )}
           </header>
-          {!loading && speedSettings}
+          {speedSettings}
         </div>
       </div>
     );

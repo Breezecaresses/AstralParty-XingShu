@@ -2551,6 +2551,15 @@ pub async fn launcher_uninstall_all_official_mods(
                 skipped += 1;
             }
         }
+        // Clean up our own game-speed version.dll when uninstalling all official mods.
+        if let Err(e) = crate::system_clock::take_away(&root).and_then(|took| {
+            if took {
+                crate::game_speed::leave_system(&root)?;
+            }
+            Ok(())
+        }) {
+            tracing::warn!(code = %e.code, "The system component of the speed-up stays after uninstalling all official mods: {}", e.message);
+        }
         crate::workshop::emit_mod_progress(
             &app,
             "xingshu.official.batch",
@@ -2651,6 +2660,12 @@ fn describe_conflict_reason(item: &ConflictInspectItem) -> String {
     let cat = item.category.to_ascii_lowercase();
     let plugin = item.plugin_name.to_ascii_lowercase();
     let rel = item.relative_path.to_ascii_lowercase();
+    if rel.ends_with("version.dll")
+        && !item.full_path.trim().is_empty()
+        && crate::system_clock::is_ours(Path::new(&item.full_path))
+    {
+        return "说明：该文件是星枢加速模组自带的系统组件（version.dll），与星枢兼容；可在启动器的“游戏变速 -> 加速设置”中随时移除。".to_string();
+    }
     if plugin.contains("apx") || cat.contains("apx") || rel.contains("apx_") {
         return "冲突原因：检测到第三方 APX 插件资源/组件；它与星枢共同挂载辅助界面及核心资产（如 dependence 或 __data），共存会导致功能中心重叠、按钮错位或钩子互冲。".to_string();
     }

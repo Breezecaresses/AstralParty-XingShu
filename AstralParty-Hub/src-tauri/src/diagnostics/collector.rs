@@ -57,13 +57,25 @@ impl DiagnosticCollector {
             let cn_version_dll = root.join("8vJXn6CN").join("version.dll");
             let root_version_dll = root.join("version.dll");
 
+            let is_own_speed_dll = |p: &Path| {
+                #[cfg(feature = "web-ui")]
+                {
+                    crate::system_clock::is_ours(p)
+                }
+                #[cfg(not(feature = "web-ui"))]
+                {
+                    let _ = p;
+                    false
+                }
+            };
+
             if cn_xingshu.exists() {
                 (true, Some(cn_xingshu.display().to_string()))
             } else if root_xingshu.exists() {
                 (true, Some(root_xingshu.display().to_string()))
-            } else if cn_version_dll.exists() {
+            } else if is_own_speed_dll(&cn_version_dll) {
                 (true, Some(cn_version_dll.display().to_string()))
-            } else if root_version_dll.exists() {
+            } else if is_own_speed_dll(&root_version_dll) {
                 (true, Some(root_version_dll.display().to_string()))
             } else {
                 (false, None)

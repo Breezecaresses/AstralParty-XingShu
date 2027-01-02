@@ -35,14 +35,16 @@ internal sealed class SpeedNetwork
     {
         if (Heartbeat == null || Requests == null || Asked == null) throw new MissingFieldException("NetManager clocks");
         float game = Time.unscaledTime;
-        double ahead = _real < 0d ? 0d : game - _game - (real - _real);
+        double realDelta = _real < 0d ? 0d : real - _real;
+        // Skip scene loads / pause stalls so a negative or huge delta never leaves debt in _rest.
+        double ahead = _real < 0d || realDelta <= 0d || realDelta > 0.5d ? 0d : (game - _game) - realDelta;
         _real = real;
         _game = game;
         NetManager net = MonoSingletonProvider<NetManager>.hasInstance ? MonoSingletonProvider<NetManager>.inst : null;
         if (net == null || net.TimerSystem == null) return;
 
-        // Frames are never exactly as long on both clocks, so what falls short is taken off the next one.
-        _rest += ahead;
+        // Frames are never exactly as long on both clocks, so what falls short is carried forward without building negative debt.
+        _rest = Math.Max(0d, _rest + ahead);
         uint late = _rest >= .001d ? (uint)(_rest * 1000d) : 0u;
         _rest -= late / 1000d;
         if (late > 0u) Heartbeat.SetValue(net, (float)Heartbeat.GetValue(net) + late / 1000f);
@@ -67,7 +69,7 @@ internal sealed class SpeedNetwork
         int at = (int)Answered.GetValue(net);
         if (_answered != null && at != _answered && net.PingTime > 0)
         {
-            net.PingTime = (int)(net.PingTime / speed);
+            net.PingTime = Math.Max(1, (int)(net.PingTime / speed));
             // A slow one makes the game connect again, which it has already looked into.
             if (net.PingTime < TooSlow) Judge?.Invoke(net, new object[] { (float)net.PingTime });
         }

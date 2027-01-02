@@ -60,9 +60,11 @@ namespace XingShuRuntime.Features
 
         private static StatusData _latestStatus;
         private static DateTime _lastStatusReadTime = DateTime.MinValue;
+        private static int _lastRuntimeError = 0;
 
         internal static bool IsAvailable => _isAvailable;
         internal static NativeAdapterStatus Status => _status;
+        internal static int LastRuntimeError => _lastRuntimeError;
 
         // 星枢自己的组件（tools/system_clock/version.rs）多报这一项：只加快游戏本身，视频和声音不动，最高 100 倍。
         private const uint OWN_COMPONENT = 0x10;
@@ -171,20 +173,33 @@ namespace XingShuRuntime.Features
                     bw.Flush();
                 }
 
-                // 原子替换/移动 command.bin
+                // 原子替换 command.bin，避免 File.Copy 先截断为 0 字节导致原生组件读到半包 (TOO_SHORT)
                 try
                 {
-                    File.Copy(tmpPath, binPath, overwrite: true);
-                    File.Delete(tmpPath);
+                    if (File.Exists(binPath))
+                    {
+                        File.Replace(tmpPath, binPath, null, ignoreMetadataErrors: true);
+                    }
+                    else
+                    {
+                        File.Move(tmpPath, binPath);
+                    }
                 }
                 catch
                 {
-                    // 备用 fallback
-                    if (File.Exists(binPath))
+                    try
                     {
-                        File.Delete(binPath);
+                        File.Copy(tmpPath, binPath, overwrite: true);
+                        File.Delete(tmpPath);
                     }
-                    File.Move(tmpPath, binPath);
+                    catch
+                    {
+                        if (File.Exists(binPath))
+                        {
+                            File.Delete(binPath);
+                        }
+                        File.Move(tmpPath, binPath);
+                    }
                 }
 
                 _hasSentCommand = true;
@@ -274,6 +289,7 @@ namespace XingShuRuntime.Features
             }
 
             _latestStatus = st;
+            _lastRuntimeError = 0;
             _status = NativeAdapterStatus.Ready;
             _isAvailable = true;
             _lastErrorMessage = string.Empty;
@@ -308,20 +324,36 @@ namespace XingShuRuntime.Features
 
         private static int _readFrame = -1;
         private static ulong _readFor;
-        private static float _nextRead, _effective = 1.0f;
+        private static double _nextRead;
+        private static float _effective = 1.0f;
 
-        /// <summary>组件写下的实际倍数。状态文件不必每帧都打开，发出新指令后会立刻再看。</summary>
+        /// <summary>组件写下的实际倍数。按真实墙钟节流，避免高倍速下 Time.unscaledTime 放大导致每帧高频读盘。</summary>
         internal static float GetEffectiveSpeed()
         {
             if (_readFrame == Time.frameCount) return _effective;
             _readFrame = Time.frameCount;
-            if (_readFor == _sequence && Time.unscaledTime < _nextRead) return _effective;
-            if (TryReadStatus(out StatusData st))
+            double now = Utilities.ThinkingClock.RealSeconds();
+            if (_readFor == _sequence && now < _nextRead) return _effective;
+            if (TryReadStatus(out StatusData st) && st.Magic == STATUS_MAGIC && st.Version == IPC_VERSION)
             {
+                _latestStatus = st;
                 _effective = st.EffectiveSpeed;
                 _readFor = st.AckSequence;
+                if (st.ErrorCode != _lastRuntimeError)
+                {
+                    _lastRuntimeError = st.ErrorCode;
+                    if (st.ErrorCode != 0)
+                    {
+                        _lastErrorMessage = $"原生组件汇报错误码: {st.ErrorCode}";
+                        UnityEngine.Debug.LogWarning("[XingShu NativeSpeed IPC] " + _lastErrorMessage);
+                    }
+                    else
+                    {
+                        _lastErrorMessage = string.Empty;
+                    }
+                }
             }
-            _nextRead = Time.unscaledTime + 0.25f;
+            _nextRead = now + 0.25d;
             return _effective;
         }
 
@@ -340,7 +372,11 @@ namespace XingShuRuntime.Features
             switch (_status)
             {
                 case NativeAdapterStatus.Ready:
-                    return "● 原生时间加速已就绪 (Session IPC v1)";
+                    if (_lastRuntimeError != 0)
+                        return $"✕ 系统组件运行异常 (错误码 {_lastRuntimeError})";
+                    return OnlyTheGame
+                        ? "● 星枢系统组件已就绪 (version.dll v1 · 进程独立时钟)"
+                        : "● 旧版系统组件已就绪 (建议在启动器升级至星枢内置版)";
                 case NativeAdapterStatus.NotRunning:
                     return "○ 原生组件未运行 (请在启动器的加速设置里安装)";
                 case NativeAdapterStatus.WaitingForNative:

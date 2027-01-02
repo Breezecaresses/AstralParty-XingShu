@@ -68,12 +68,13 @@ fn main() {
                 std::thread::scope(|scope| {
                     for _ in 0..4 {
                         scope.spawn(|| {
-                            let (mut last, mut last_real, mut times) = (unsafe { counter() }, own(), 0u64);
+                            let (mut last, mut last_real, mut times) = (unsafe { counter() }, SystemTime::now(), 0u64);
                             while !stop.load(Relaxed) {
-                                let (now, real) = (unsafe { counter() }, own());
+                                let (now, real) = (unsafe { counter() }, SystemTime::now());
                                 worst.fetch_min(now - last, Relaxed);
+                                let real_ticks = real.duration_since(last_real).map_or(0, |d| (d.as_secs_f64() * frequency as f64) as i64);
                                 // More than the highest speed in use could explain.
-                                longest.fetch_max(now - last - 10 * (real - last_real), Relaxed);
+                                longest.fetch_max(now - last - 10 * real_ticks, Relaxed);
                                 (last, last_real) = (now, real);
                                 times += 1;
                             }

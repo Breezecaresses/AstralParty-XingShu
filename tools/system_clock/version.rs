@@ -29,6 +29,7 @@ type Handle = *mut c_void;
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetModuleHandleW(name: *const u16) -> Handle;
+    fn GetModuleFileNameW(module: Handle, buffer: *mut u16, size: u32) -> u32;
     fn LoadLibraryW(path: *const u16) -> Handle;
     fn GetProcAddress(module: Handle, name: *const c_char) -> *const c_void;
     fn GetSystemDirectoryW(buffer: *mut u16, size: u32) -> u32;
@@ -39,6 +40,7 @@ unsafe extern "system" {
     fn GetLastError() -> u32;
     fn FindFirstChangeNotificationW(path: *const u16, deep: i32, filter: u32) -> Handle;
     fn FindNextChangeNotification(handle: Handle) -> i32;
+    fn FindCloseChangeNotification(handle: Handle) -> i32;
     fn WaitForSingleObject(handle: Handle, milliseconds: u32) -> u32;
     fn QueryPerformanceCounter(ticks: *mut i64) -> i32;
     fn GetTickCount64() -> u64;
@@ -231,7 +233,13 @@ fn run_at(speed: f64) {
 // ── Import tables ───────────────────────────────────────────────────────────
 
 const MODULES: [&str; 3] = ["UnityPlayer.dll", "GameAssembly.dll", "baselib.dll"];
+const UNITY_PLAYER_WIDE: [u16; 16] = [
+    b'U' as u16, b'n' as u16, b'i' as u16, b't' as u16, b'y' as u16, b'P' as u16, b'l' as u16, b'a' as u16,
+    b'y' as u16, b'e' as u16, b'r' as u16, b'.' as u16, b'd' as u16, b'l' as u16, b'l' as u16, 0,
+];
 static DONE: [AtomicBool; MODULES.len()] = [const { AtomicBool::new(false) }; MODULES.len()];
+static HOST_DONE: AtomicBool = AtomicBool::new(false);
+static STARTED: AtomicBool = AtomicBool::new(false);
 
 unsafe fn read<T: Copy>(base: *const u8, at: u32) -> T {
     unsafe { base.add(at as usize).cast::<T>().read_unaligned() }
@@ -297,6 +305,14 @@ fn redirect_all() -> bool {
             if !base.is_null() {
                 done.store(unsafe { redirect(base.cast()) } > 0, Relaxed);
             }
+        }
+    }
+    if DONE[0].load(Relaxed) && !HOST_DONE.load(Relaxed) {
+        // Also redirect the main game executable once the engine is loaded.
+        let host = unsafe { GetModuleHandleW(std::ptr::null()) };
+        if !host.is_null() {
+            unsafe { redirect(host.cast()) };
+            HOST_DONE.store(true, Relaxed);
         }
     }
     DONE[0].load(Relaxed)
@@ -447,12 +463,42 @@ fn forget_old(all: &Path) {
     }
 }
 
+fn is_crash_handler() -> bool {
+    let mut path = [0u16; 512];
+    let length = unsafe { GetModuleFileNameW(std::ptr::null_mut(), path.as_mut_ptr(), path.len() as u32) } as usize;
+    if length == 0 || length >= path.len() {
+        return false;
+    }
+    let name = PathBuf::from(OsString::from_wide(&path[..length]))
+        .file_name()
+        .map(|part| part.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    name.starts_with("unitycrashhandler")
+}
+
+/// Wait briefly for `UnityPlayer.dll` when the host executable loads `version.dll` first.
+fn wait_for_engine() -> bool {
+    if is_crash_handler() {
+        return false;
+    }
+    for _ in 0..100 {
+        if unsafe { !GetModuleHandleW(UNITY_PLAYER_WIDE.as_ptr()).is_null() } {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    false
+}
+
 extern "system" fn work(_: *mut c_void) -> u32 {
     let _ = std::panic::catch_unwind(|| {
+        if !wait_for_engine() {
+            return;
+        }
         let Some(mut talk) = Talk::begin() else { return };
         // Names, sizes and writes. If there is no watching here, looking again now and then has to do.
         let watch = unsafe { FindFirstChangeNotificationW(wide(&talk.folder).as_ptr(), 0, 1 | 8 | 16) };
-        let watched = watch as isize != -1;
+        let watched = !watch.is_null() && watch as isize != -1;
         while talk.listen() {
             if watched {
                 unsafe {
@@ -463,17 +509,23 @@ extern "system" fn work(_: *mut c_void) -> u32 {
                 std::thread::sleep(Duration::from_millis(50));
             }
         }
+        if watched {
+            unsafe { FindCloseChangeNotification(watch) };
+        }
     });
     0
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn DllMain(_: Handle, reason: u32, _: *mut c_void) -> i32 {
-    // Other programs in the folder of the game load this as well, such as its crash handler.
-    if reason == 1 && unsafe { !GetModuleHandleW(wide(MODULES[0]).as_ptr()).is_null() } {
+    // Keep DllMain allocation-free under the Windows loader lock; the worker thread verifies UnityPlayer.dll
+    // and skips helper executables such as UnityCrashHandler*.
+    if reason == 1 && !STARTED.swap(true, AcqRel) {
         let thread = unsafe { CreateThread(std::ptr::null(), 0, work, std::ptr::null_mut(), 0, std::ptr::null_mut()) };
         if !thread.is_null() {
             unsafe { CloseHandle(thread) };
+        } else {
+            STARTED.store(false, Release);
         }
     }
     1

@@ -71,9 +71,10 @@ class SystemClockTests(unittest.TestCase):
         return self.game.stdout.readline().split()
 
     def wait(self, milliseconds=300):
-        """How often each clock went round for one real second: four of the engine, then code, program, wall."""
+        """How often each clock went round for one real second: four of the engine, then code, host program, wall."""
         found = [float(each) for each in self.ask(f'wait {milliseconds}')]
-        return [each / found[5] for each in found]
+        # found[6] is SystemTime::now() (wall clock); found[5] is the main game executable's QPC (also accelerated).
+        return [each / found[6] for each in found]
 
     def status(self):
         for _ in range(200):
@@ -119,7 +120,7 @@ class SystemClockTests(unittest.TestCase):
         for speed in (2, .5, 10, 100, 3.25):
             said = self.say(ENABLED, speed)
             self.assertEqual((said['flags'], said['configured'], said['effective'], said['error']), (ENABLED, speed, speed, 0))
-            self.near(self.wait(), speed, speed, speed, speed, speed, 1, 1)
+            self.near(self.wait(), speed, speed, speed, speed, speed, speed, 1)
         said = self.say(0, 4)
         self.assertEqual((said['flags'], said['configured'], said['effective']), (0, 4, 1))
         self.near(self.wait(), 1, 1, 1, 1, 1, 1, 1)
@@ -134,7 +135,22 @@ class SystemClockTests(unittest.TestCase):
         self.start()
         self.assertEqual(self.ask('load Sound.dll'), ['true'])
         self.say(ENABLED, 4)
-        self.near(self.wait(), 4, 4, 4, 4, 1, 1, 1)
+        self.near(self.wait(), 4, 4, 4, 4, 1, 4, 1)
+
+    def test_crash_handler_does_not_open_ipc_session(self):
+        env = dict(os.environ, TEMP=self.temp_folder.name, TMP=self.temp_folder.name)
+        crash_exe = self.at / 'UnityCrashHandler64.exe'
+        if not crash_exe.exists():
+            shutil.copy2(self.at / 'game.exe', crash_exe)
+        proc = subprocess.Popen([str(crash_exe)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env, cwd=self.at)
+        try:
+            pid = proc.stdout.readline().split()[1]
+            time.sleep(.25)
+            self.assertFalse((self.talk / pid / 'status.bin').exists())
+        finally:
+            proc.stdin.close()
+            self.assertEqual(proc.wait(10), 0)
+            proc.stdout.close()
 
     def test_what_makes_no_sense_leaves_the_original_speed(self):
         self.start()

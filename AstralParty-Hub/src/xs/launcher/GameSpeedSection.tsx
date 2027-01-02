@@ -139,7 +139,8 @@ function EngineRow({
   const pick = (next: SpeedEngine) => {
     setIssue(null);
     setAsking(false);
-    if (next === 'game' || component?.state === 'ready' || component?.state === 'old') onPick(next);
+    if (next === 'game' || component?.state === 'ready') onPick(next);
+    else if (component?.state === 'old' && component.running) onPick(next);
     else install();
   };
 
@@ -165,10 +166,16 @@ function EngineRow({
     : lost
     ? zh ? '没有找到系统组件，现在不会加速。请安装组件，或改用“游戏内”。' : 'The system component is missing, so nothing is sped up. Install it, or choose “In the game”.'
     : state === 'old'
-    ? zh ? '系统组件有新版本，退出游戏后可以更新。' : 'There is a newer system component. You can update it once the game is closed.'
+    ? component?.running
+      ? zh ? '当前仍是旧版系统组件，退出游戏后点击“更新组件”即可升级到星枢内置新版。' : 'An older system component is installed. Close the game and click “Update” to install the newer built-in build.'
+      : zh ? '当前仍是旧版系统组件，点击下方“更新组件”或重新选择“系统组件”即可升级到星枢内置新版。' : 'An older system component is installed. Click “Update” or select “System component” to upgrade to the built-in build.'
+    : state === 'ready'
+    ? zh
+      ? '星枢内置系统组件已安装（version.dll），切到“系统组件”后将由底层系统时钟独立加速。'
+      : 'The built-in XingShu system component (version.dll) is installed. Choose “System component” to accelerate via the OS clock.'
     : zh
-    ? '“游戏内”适合大多数情况。“系统组件”直接加快整个游戏程序，会在游戏文件夹里放一个 version.dll，退出游戏后才能安装。'
-    : '“In the game” suits most players. “System component” speeds up the whole program. It puts a version.dll into the game folder, so the game has to be closed to install it.';
+    ? '“游戏内”通过 Unity 引擎时钟加速（已同步界面与视频）。“系统组件”会安装星枢自带的 version.dll，由底层系统时钟驱动游戏进程，退出游戏后才能安装。'
+    : '“In the game” uses the Unity engine clock (with UI & video sync). “System component” installs XingShu’s own version.dll to drive the game via the OS clock; close the game to install it.';
   // 不能点时不用 disabled，和别处一样：点了会说为什么。
   const waits = busy !== null;
   const button = (text: string, act: () => void, quiet = false) => (

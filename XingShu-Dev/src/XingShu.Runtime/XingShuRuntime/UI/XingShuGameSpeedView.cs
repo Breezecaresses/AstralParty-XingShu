@@ -71,6 +71,10 @@ namespace XingShuRuntime.UI
         private int _lastShortcutRevision = -1;
         private bool _lastObservedSuspended = false;
         private bool _lastObservedSmartPauseEnabled = false;
+        private bool _lastObservedNativeAvailable = false;
+        private XingShuNativeSpeedAdapter.NativeAdapterStatus _lastObservedNativeStatus = XingShuNativeSpeedAdapter.NativeAdapterStatus.NotRunning;
+        private float _lastObservedNativeEffective = -1f;
+        private int _lastObservedNativeRuntimeError = 0;
         private bool _suppressCallbacks = false;
 
         internal GameObject Root => _root;
@@ -817,11 +821,7 @@ namespace XingShuRuntime.UI
                 {
                     _speedSlider.minValue = XingShuConfigKeys.NativeSpeedValueMin;
                     _speedSlider.maxValue = SpeedRules.Handy;
-                    float nativeSpeed = XingShuConfigService.GetFloat(
-                        XingShuConfigKeys.NativeSpeedValue,
-                        XingShuConfigKeys.NativeSpeedValueDefault,
-                        XingShuConfigKeys.NativeSpeedValueMin,
-                        XingShuConfigKeys.NativeSpeedValueMax);
+                    float nativeSpeed = XingShuSpeedEngineCoordinator.NativeSpeed;
                     _speedSlider.value = nativeSpeed;
                     _speedValueText.text = $"{nativeSpeed:F2}x";
                     if (_speedCardTitle != null)
@@ -830,9 +830,11 @@ namespace XingShuRuntime.UI
                     }
 
                     bool nativeAvail = XingShuSpeedEngineCoordinator.IsNativeAvailable;
-                    bool nativeEnabled = XingShuConfigService.GetBool(
-                        XingShuConfigKeys.NativeSpeedEnabled,
-                        XingShuConfigKeys.NativeSpeedEnabledDefault);
+                    bool nativeEnabled = XingShuSpeedEngineCoordinator.NativeEnabled;
+                    _lastObservedNativeAvailable = nativeAvail;
+                    _lastObservedNativeStatus = XingShuSpeedEngineCoordinator.NativeStatus;
+                    _lastObservedNativeEffective = XingShuSpeedEngineCoordinator.NativeEffectiveSpeed;
+                    _lastObservedNativeRuntimeError = XingShuNativeSpeedAdapter.LastRuntimeError;
 
                     _enableToggle.isOn = nativeEnabled;
                     _enableToggle.interactable = nativeAvail;
@@ -926,9 +928,17 @@ namespace XingShuRuntime.UI
                     }
                     else
                     {
-                        float eff = XingShuSpeedEngineCoordinator.NativeEffectiveSpeed;
-                        _statusIndicatorText.text = $"● 原生已启用 · {eff:F2}x";
-                        _statusIndicatorText.color = XingShuUITheme.Positive;
+                        if (XingShuNativeSpeedAdapter.LastRuntimeError != 0)
+                        {
+                            _statusIndicatorText.text = $"✕ 组件异常 ({XingShuNativeSpeedAdapter.LastRuntimeError})";
+                            _statusIndicatorText.color = XingShuUITheme.SecondaryText;
+                        }
+                        else
+                        {
+                            float eff = XingShuSpeedEngineCoordinator.NativeEffectiveSpeed;
+                            _statusIndicatorText.text = $"● 原生已启用 · {eff:F2}x";
+                            _statusIndicatorText.color = XingShuUITheme.Positive;
+                        }
                     }
                 }
             }
@@ -993,11 +1003,15 @@ namespace XingShuRuntime.UI
             }
             else // NativeHook
             {
-                float curSpeed = XingShuConfigService.GetFloat(
-                    XingShuConfigKeys.NativeSpeedValue,
-                    XingShuConfigKeys.NativeSpeedValueDefault,
-                    XingShuConfigKeys.NativeSpeedValueMin,
-                    XingShuConfigKeys.NativeSpeedValueMax);
+                bool nativeAvail = XingShuSpeedEngineCoordinator.IsNativeAvailable;
+                XingShuNativeSpeedAdapter.NativeAdapterStatus nativeStatus = XingShuSpeedEngineCoordinator.NativeStatus;
+                int nativeRuntimeError = XingShuNativeSpeedAdapter.LastRuntimeError;
+                if (nativeAvail != _lastObservedNativeAvailable || nativeStatus != _lastObservedNativeStatus || nativeRuntimeError != _lastObservedNativeRuntimeError)
+                {
+                    RefreshEngineModeVisuals(currentMode);
+                }
+
+                float curSpeed = XingShuSpeedEngineCoordinator.NativeSpeed;
                 if (Mathf.Abs(curSpeed - _lastObservedSpeed) > 0.01f)
                 {
                     _lastObservedSpeed = curSpeed;
@@ -1020,9 +1034,7 @@ namespace XingShuRuntime.UI
                     UpdatePresetButtonVisuals(curSpeed);
                 }
 
-                bool curEnabled = XingShuConfigService.GetBool(
-                    XingShuConfigKeys.NativeSpeedEnabled,
-                    XingShuConfigKeys.NativeSpeedEnabledDefault);
+                bool curEnabled = XingShuSpeedEngineCoordinator.NativeEnabled;
                 if (curEnabled != _lastObservedEnabled)
                 {
                     _lastObservedEnabled = curEnabled;
@@ -1038,6 +1050,13 @@ namespace XingShuRuntime.UI
                             _suppressCallbacks = false;
                         }
                     }
+                    UpdateStatusText(curEnabled);
+                }
+
+                float curEff = XingShuSpeedEngineCoordinator.NativeEffectiveSpeed;
+                if (Mathf.Abs(curEff - _lastObservedNativeEffective) > 0.01f)
+                {
+                    _lastObservedNativeEffective = curEff;
                     UpdateStatusText(curEnabled);
                 }
 

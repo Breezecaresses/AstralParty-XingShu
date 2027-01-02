@@ -90,16 +90,27 @@ private static int SpeedChoice() => _speedByHand ? SpeedSteps.Length : SpeedStep
 
 private static int SpeedOf(float[] speeds, float speed) => Math.Max(0, Array.FindIndex(speeds, each => Mathf.Abs(each - speed) < .005f));
 
-// Only when there is something the player cannot see from the settings below.
+// Always show which engine is driving speed on PC (plus any warnings), so players can tell Unity Time.timeScale vs version.dll apart.
 private static string SpeedSays()
 {
     if (!SpeedControls.CanChange) return "没有检测到系统组件，现在不会加速。请把加速方式换成“游戏内”，或者在启动器的加速设置里安装组件后重开游戏。";
+    if (SpeedControls.Native && XingShuNativeSpeedAdapter.LastRuntimeError != 0)
+        return "系统组件未能接管游戏时钟（错误码 " + XingShuNativeSpeedAdapter.LastRuntimeError + "），当前保持原速。请把加速方式换成“游戏内”或重开游戏。";
     if (GameSpeedControllerGUI.PartsFailed) return "有一部分动画、视频或倒计时没能跟上，已保持原来的快慢。重开游戏后会再试。";
     float others = SpeedControls.Native ? 1f : SpeedControls.Others;
     if (others > 1.05f) return "检测到别的变速工具，正在把游戏加速到 " + SpeedRules.Name(others) + "。两边取快的那个，不会相乘。";
     float real = GameSpeedControllerGUI.FallsBehindAt;
     if (SpeedControls.IsOn && real > 0f) return "这台设备跑不到设定的倍数，现在实际约为 " + SpeedRules.Name(Mathf.Round(real * 10f) / 10f) + "。";
-    return null;
+    if (!XingShuSpeedEngineCoordinator.SupportsNativeEngine) return null;
+    if (SpeedControls.Native)
+    {
+        float eff = XingShuSpeedEngineCoordinator.NativeEffectiveSpeed;
+        string rev = XingShuNativeSpeedAdapter.OnlyTheGame ? "星枢内置 v1" : "旧版兼容组件，建议在启动器升级";
+        string rate = SpeedControls.IsOn ? "当前实测 " + SpeedRules.Name(Mathf.Round(eff * 100f) / 100f) : "已就绪，未开启";
+        return "当前引擎：系统组件（version.dll · " + rev + "），" + rate + "（Unity Time.timeScale 保持 1.0x）。";
+    }
+    string unityRate = SpeedControls.IsOn ? "当前 " + SpeedRules.Name(Mathf.Round(GameSpeedControllerGUI.EffectiveTimeScale * 100f) / 100f) : "未开启";
+    return "当前引擎：游戏内（Unity Time.timeScale，已同步界面与视频），" + unityRate + "。";
 }
 
 private static CenterBinding SpeedClock(SpeedClockKind kind) =>
@@ -142,7 +153,8 @@ private static void BindViewSpeed(CenterStore s)
         {
             // Otherwise the slider would vanish while it is dragged over 1.5, 2, 3 or 5.
             _speedByHand = SpeedChoice() == SpeedSteps.Length;
-            SpeedControls.SetSpeed(Mathf.Round(value * 20f) / 20f);
+            float snapped = Mathf.Round(value * 20f) / 20f;
+            SpeedControls.SetSpeed(Mathf.Max(SpeedControls.Least, snapped));
         },
         XingShuConfigKeys.TimeScaleDefault);
 
