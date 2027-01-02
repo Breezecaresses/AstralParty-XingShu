@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "desk-ball",
+  "description": "Events for the ball on the desktop and its small window",
+  "windows": ["desk-ball", "desk-ball-panel"],
+  "permissions": ["core:default"]
+}

@@ -1,3 +1,4 @@
+import { BRAND_HERO, inksOfHero, SIDE } from '../../../brand/figure';
 import { initialOf } from '../../Avatar';
 import { cellAt, inksOf, pathsOf } from '../../figures/draw';
 import { heroPicture } from '../../figures/heroes';
@@ -17,7 +18,6 @@ const DOT = 2.5;
 const ART = 216;
 const GAP = 26;
 const SITE = 'astralparty-xingshu.lanxichaxu.cn/xingshu-hub/stats';
-const STAR = 'M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6z';
 
 interface Type {
   size: number;
@@ -242,13 +242,9 @@ export async function paintPoster(poster: Poster, look: Look, dark: boolean): Pr
   fill(line, PAD, under, width - 2 * PAD, 1);
   write(poster.notesTitle, PAD, under + 40, { size: 20, serif: true, colour: ink });
   notes.forEach((words, i) => write(words, PAD, under + 76 + i * 24, { size: 14, colour: ink3 }));
-  fill(read('--xs-raised'), PAD, brand, 36, 36, 10);
-  ctx.save();
-  ctx.translate(PAD + 7, brand + 7);
-  ctx.scale(22 / 24, 22 / 24);
-  ctx.fillStyle = read('--xs-yellow');
-  ctx.fill(new Path2D(STAR));
-  ctx.restore();
+  inksOfHero(BRAND_HERO).forEach((ink, i) => {
+    if (ink) fill(ink, PAD + 2 + (i % SIDE) * 2, brand + 2 + Math.floor(i / SIDE) * 2, 2, 2);
+  });
   write('星枢', PAD + 48, brand + 18, { size: 22, serif: true, colour: ink });
   write(SITE, PAD + 48 + wide('星枢', { size: 22, serif: true }) + 16, brand + 19, { size: 15, colour: ink3 });
   write(poster.made, width - PAD, brand + 19, { size: 15, right: true, colour: ink3 });

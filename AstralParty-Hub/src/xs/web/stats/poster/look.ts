@@ -1,6 +1,6 @@
 /** 画排行图用得到的颜色和字体，都是 tokens.css、web.css 和 stats.css 里的变量。 */
 const NAMES = [
-  '--xs-bg', '--xs-surface', '--xs-raised', '--xs-tile', '--xs-line', '--xs-outline', '--xs-text', '--xs-text-2', '--xs-text-3', '--xs-pink', '--xs-yellow',
+  '--xs-bg', '--xs-surface', '--xs-raised', '--xs-tile', '--xs-line', '--xs-outline', '--xs-text', '--xs-text-2', '--xs-text-3', '--xs-pink',
   '--xs-font-serif', '--xs-font-sans', '--xsw-piece-side', '--side',
 ] as const;
 export type Look = Record<(typeof NAMES)[number], string>;

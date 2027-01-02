@@ -98,6 +98,45 @@ internal static class AutoFrontTests
         Check(asks.Count == 0, "cleared");
     }
 
+    private static void Waits()
+    {
+        var waits = new FrontWaiting();
+        bool counting = false, answered = false;
+        FrontMoment? not = null;
+        bool Look(double now) => waits.Look(_ => counting, _ => answered, now, (kind, waited) => kind != not || waited >= 2);
+        Check(!Look(0), "nothing is asked");
+        waits.Add(1, 5021, true, 0);
+        Check(!Look(9), "no clock yet");
+        counting = true;
+        Check(!Look(10) && !Look(10.2), "the clock has just begun");
+        Check(Look(10.31) && Look(11) && Look(20), "for as long as the clock runs");
+        not = FrontMoment.Turn;
+        Check(Look(21), "the window should have come back by itself long ago");
+        not = null;
+        counting = false;
+        Check(!Look(22), "the clock is gone");
+        counting = true;
+        Check(!Look(23) && Look(23.4), "and runs again");
+        answered = true;
+        Check(!Look(24) && waits.Count == 0, "answered");
+        answered = false;
+        not = FrontMoment.Turn;
+        waits.Add(5, 5021, true, 25);
+        Check(!Look(25) && !Look(25.4) && !Look(27.2) && Look(27.4), "it is given time to come back by itself");
+        answered = true;
+        Look(28);
+        not = null;
+        answered = counting = false;
+        waits.Add(2, 5061, false, 30);
+        Check(!Look(31) && Look(31.3) && Look(90), "without a clock until it is answered");
+        waits.Add(3, 5037, false, 91);
+        Check(Look(91), "what the game answers changes nothing");
+        waits.Add(4, 5061, false, 92);
+        Check(waits.Count == 1 && !Look(92) && Look(93.3), "the next question ends the one before");
+        waits.Clear();
+        Check(!Look(94), "the match is left");
+    }
+
     private static void Rooms()
     {
         var watch = new FrontWatch();
@@ -212,6 +251,7 @@ internal static class AutoFrontTests
         Kinds();
         Settings();
         Asks();
+        Waits();
         Rooms();
         Stages();
         Dialogs();
