@@ -10,8 +10,8 @@ export interface Picture {
   /** 每一格是第几种颜色，从 0 数起。空着的和描边的见下面两个。 */
   cells: number[];
 }
-const EMPTY = -1;
-const EDGE = -2;
+export const EMPTY = -1;
+export const EDGE = -2;
 
 export function pictureOf(text: string): Picture {
   const [colours, body] = text.split('|');

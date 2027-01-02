@@ -78,7 +78,7 @@ export function Lens() {
   );
 }
 
-/** 透明底色的星枢原版标志（四角星 + 立体星轨 + 金色卫星球），与启动器左上角共用同一套自适应图标。 */
+/** 星枢的标志，和启动器左上角是同一个。 */
 export function BrandMark() {
-  return <XsMark size={30} className="xsw-mark" />;
+  return <XsMark className="xsw-mark" />;
 }
