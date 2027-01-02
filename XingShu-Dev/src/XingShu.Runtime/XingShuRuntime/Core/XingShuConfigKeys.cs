@@ -329,6 +329,11 @@ internal static class XingShuConfigKeys
 	// The medals for them, and what has to be remembered to give them.
 	internal const string AssistGreetingMedals = "XINGSHU_ASSIST_GREETING_MEDALS";
 
+	// Whether a new medal is shown in the lobby. It is given all the same.
+	internal const string AssistMedalShow = "XINGSHU_ASSIST_MEDAL_SHOW";
+
+	internal const bool AssistMedalShowDefault = true;
+
 	// Wave 3: 对局增强 · 击飞概率 (MonsterKillProbability)
 	internal const string MatchKillEnabled = "XINGSHU_MATCH_KILL_ENABLED_V1";
 

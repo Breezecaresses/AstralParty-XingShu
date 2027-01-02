@@ -25,6 +25,8 @@ internal static class BallMedalsTests
             Stances();
             Turns();
             Parade();
+            Hop();
+            HopCutShort();
             Merge();
             Console.WriteLine("Medals: " + _done + " checks passed");
             return 0;
@@ -501,6 +503,137 @@ internal static class BallMedalsTests
             parade.Step(BallParade.Ends, width, phone, cells);
             Check(parade.Dim < .001 && parade.BarW < 1 && parade.RaysSize < 1 && parade.NameAlpha < .001 && parade.LineAlpha < .001 && parade.MedalX - parade.MedalSide * .5 > width, where + "nothing is left of it");
         }
+    }
+
+    private static BallHop.Room RoomOf(bool phone, float width, float ballX, float ballY)
+    {
+        // A phone has something in its corners.
+        float side = phone ? 90f : 0f, below = phone ? 30f : 0f, r = phone ? 50f : 38f;
+        return new BallHop.Room
+        {
+            Width = width, Left = side, Top = 0f, Right = width - side, Bottom = 1080f - below, Pixel = 1f, BallR = r,
+            BallX = side + r + (width - 2f * side - 2f * r) * ballX, BallY = r + (1080f - below - 2f * r) * ballY,
+        };
+    }
+
+    // Everything that is seen of it, but for the sway of the medal.
+    private static void Seen(BallHop hop, out float left, out float top, out float right, out float bottom)
+    {
+        float wide = hop.MedalSide * hop.MedalWide * .5f, high = hop.MedalSide * hop.MedalHigh * .5f;
+        left = hop.MedalX - wide;
+        right = hop.MedalX + wide;
+        top = hop.MedalY - high;
+        bottom = hop.MedalY + high;
+        if (hop.PlateW == 0f) return;
+        float edges = 2f * BallHop.Edge * hop.Unit, half = BallHop.High * .5f * hop.Unit + edges;
+        if (hop.Mirrored) right = Math.Max(right, hop.PlateX + hop.PlateW + edges);
+        else left = Math.Min(left, hop.PlateX - hop.PlateW - edges);
+        top = Math.Min(top, hop.PlateY - half);
+        bottom = Math.Max(bottom, hop.PlateY + half);
+    }
+
+    private static void Hop()
+    {
+        foreach (bool phone in new[] { false, true })
+        foreach (float width in phone ? new[] { 1920f, 2340f } : new[] { 1440f, 1920f, 2560f })
+        foreach (float ballX in new[] { 0f, .3f, .49f, .51f, .7f, 1f })
+        foreach (float ballY in new[] { 0f, .03f, .07f, .12f, .5f, .95f, 1f })
+        foreach (int letters in new[] { 2, 5, 9 })
+        {
+            string where = width + (phone ? " on a phone" : "") + ", ball at " + ballX + ", " + ballY + ", " + letters + " letters: ";
+            BallHop.Room room = RoomOf(phone, width, ballX, ballY);
+            var hop = new BallHop(phone) { Words = letters * 26f * BallHop.UnitOf(phone) };
+            float side = BallCoin.Cells * BallHop.Cell(phone), whole = side * .5f + hop.Words + 40f * hop.Unit;
+            hop.Step(0, BallHop.Leaves, room);
+            Check(hop.MedalSide == 0 && hop.PlateW == 0 && hop.Alpha == 0, where + "it begins with nothing");
+            hop.Step(1, BallHop.Leaves, room);
+            Check(hop.Mirrored == ballX < .5f && hop.MedalSide > 0 && hop.MedalSide < side * .3f && Math.Abs(hop.MedalX - room.BallX) < 4 && Math.Abs(hop.MedalY - room.BallY) < 4, where + "it comes out of the ball");
+            float x = 0, y = 0, size = 0, plate = 0, roll = 0;
+            for (double t = 0; t <= BallHop.Leaves + BallHop.Going; t += 8)
+            {
+                hop.Step(t, BallHop.Leaves, room);
+                foreach (float one in new[] { hop.MedalX, hop.MedalY, hop.MedalSide, hop.MedalWide, hop.MedalHigh, hop.MedalRoll, hop.PlateX, hop.PlateY, hop.PlateW, hop.NameX, hop.NameY, hop.LineY, hop.Alpha, (float)hop.Spin }) Check(!float.IsNaN(one) && !float.IsInfinity(one), where + "no number at " + t);
+                Check(hop.PlateW >= 0 && hop.PlateW <= whole + .01f && hop.MedalSide >= 0 && hop.MedalSide <= side && hop.Alpha >= 0 && hop.Alpha <= 1 && hop.Sheen <= 1, where + "neither less than nothing nor more than all at " + t);
+                Seen(hop, out float left, out float top, out float right, out float bottom);
+                if (hop.MedalSide > 0) Check(left >= room.Left - 1 && right <= room.Right + 1 && top >= room.Top - 1 && bottom <= room.Bottom + 1, where + "it reaches out at " + t + ": " + left + ", " + top + ", " + right + ", " + bottom);
+                if (t < BallHop.Lands) Check(hop.PlateW == 0 && hop.MedalRoll == 0 && hop.MedalHigh > 1, where + "nothing but the medal while it flies");
+                if (t > BallHop.Lands) Check(hop.Spin == 0, where + "it has turned around once");
+                if (t > BallHop.Lands && t <= BallHop.Lands + 100) Check(hop.MedalRoll == 0, where + "it does not rock yet");
+                if (t > BallHop.Leaves - 100 && t < BallHop.Leaves + BallHop.Going)
+                {
+                    if (x != 0) Check(Math.Abs(hop.MedalX - x) < whole * .1 && Math.Abs(hop.MedalY - y) < 20 && Math.Abs(hop.MedalSide - size) < side * .1 && Math.Abs(hop.PlateW - plate) < whole * .15 && Math.Abs(hop.MedalRoll - roll) < .5, where + "it does not jump when it leaves, at " + t);
+                    x = hop.MedalX;
+                    y = hop.MedalY;
+                    size = hop.MedalSide;
+                    plate = hop.PlateW;
+                    roll = hop.MedalRoll;
+                }
+            }
+            hop.Step(BallHop.Lands + 1, BallHop.Leaves, room);
+            Check(hop.MedalHigh < .9 && hop.MedalWide > 1.08 && hop.MedalRoll == 0 && hop.MedalSide == side, where + "it is squashed when it lands");
+            hop.Step(BallHop.Lands + 250, BallHop.Leaves, room);
+            Check((hop.Mirrored ? -hop.MedalRoll : hop.MedalRoll) > 4, where + "then it rocks, away from the plate first");
+            hop.Step(BallHop.Lands + 1250, BallHop.Leaves, room);
+            Check(Math.Abs(hop.Sheen - .5) < .001, where + "and light goes over it");
+            hop.Step(BallHop.Named - 1, BallHop.Leaves, room);
+            Check(hop.PlateW < whole && hop.Alpha < 1, where + "not yet");
+            hop.Step(BallHop.Named, BallHop.Leaves, room);
+            Check(Math.Abs(hop.PlateW - whole) < .01 && hop.Alpha == 1, where + "now it can be read");
+            hop.Step(2700, BallHop.Leaves, room);
+            Check(Math.Abs(hop.MedalRoll) < .1 && Math.Abs(hop.MedalHigh - 1) < .001 && hop.Sheen < 0, where + "it stands still");
+            float end = hop.NameX + hop.Words, near = hop.Mirrored ? hop.NameX - hop.MedalX : hop.MedalX - end, outer = hop.Mirrored ? hop.PlateX + hop.PlateW - end : hop.NameX - hop.PlateX + hop.PlateW;
+            Check(near > side * .5f + 19 * hop.Unit && outer > 19 * hop.Unit, where + "the words are between the medal and the end of the plate");
+            Check(hop.NameY - hop.NameSize * .5f > hop.PlateY - 30 * hop.Unit && hop.NameY + hop.NameSize * .5f < hop.LineY - hop.LineSize * .4f && hop.LineY + hop.LineSize * .5f < hop.PlateY + 30 * hop.Unit, where + "one below the other, on the plate");
+            if (ballY > .1f && ballY < .9f && letters < 9)
+                Check(Math.Abs(Math.Abs(hop.MedalX - room.BallX) - room.BallR - side * .5f - 14 * hop.Unit) < 1 && Math.Abs(hop.MedalY - room.BallY) < 1, where + "beside the ball, where nothing is in its way");
+            float stood = hop.MedalY;
+            hop.Step(BallHop.Lands * .5, BallHop.Leaves, room);
+            if (ballY > .1f) Check(hop.MedalY < stood - 40 * hop.Unit, where + "it hops");
+            hop.Step(BallHop.Leaves + BallHop.Going - 1, BallHop.Leaves, room);
+            Check(hop.MedalSide < side * .3f && Math.Abs(hop.MedalX - room.BallX) < 4 && Math.Abs(hop.MedalY - room.BallY) < 4 && hop.PlateW == 0, where + "it goes back into the ball");
+            hop.Step(BallHop.Leaves + BallHop.Going, BallHop.Leaves, room);
+            Check(hop.MedalSide == 0 && hop.PlateW == 0, where + "nothing is left of it");
+        }
+
+        foreach (bool phone in new[] { false, true })
+        {
+            BallHop.Room here = RoomOf(phone, 1920f, .8f, .5f), there = RoomOf(phone, 1920f, .2f, .5f);
+            BallHop right = new BallHop(phone) { Words = 150f }, left = new BallHop(phone) { Words = 150f };
+            for (double t = 0; t < BallHop.Leaves + BallHop.Going; t += 10)
+            {
+                right.Step(t, BallHop.Leaves, here);
+                left.Step(t, BallHop.Leaves, there);
+                Check(Math.Abs(right.MedalX + left.MedalX - 1920f) < 1.01 && right.MedalY == left.MedalY && right.MedalSide == left.MedalSide && Math.Abs(right.MedalRoll + left.MedalRoll) < .001 && right.PlateW == left.PlateW && Math.Abs(right.PlateX + left.PlateX - 1920f) < 1.01, "on the left it is the other way round at " + t);
+                Check(Math.Abs(Math.Sin(right.Spin) + Math.Sin(left.Spin)) < 1e-6 && Math.Abs(Math.Cos(right.Spin) - Math.Cos(left.Spin)) < 1e-6, "and turns the other way at " + t);
+            }
+        }
+    }
+
+    private static void HopCutShort()
+    {
+        BallHop.Room room = RoomOf(false, 1920f, .9f, .5f);
+        float side = BallCoin.Cells * BallHop.Cell(false), x = 0, y = 0, size = 0, plate = 0;
+        foreach (double cut in new double[] { 40, 200, 380, 500, 600, 760, 890, 1300, 2500 })
+        {
+            var hop = new BallHop(false) { Words = 150f };
+            for (double t = Math.Max(0, cut - 40); t < cut + BallHop.Going; t += 4)
+            {
+                hop.Step(t, t < cut ? BallHop.Leaves : cut, room);
+                // When it lands it is squashed at once.
+                if (t > cut - 20 && t > 4) Check(Math.Abs(hop.MedalX - x) < 12 && Math.Abs(hop.MedalY - y) < 16 && Math.Abs(hop.MedalSide - size) < side * .06 && Math.Abs(hop.PlateW - plate) < 24, "cut short at " + cut + " it does not jump at " + t);
+                x = hop.MedalX;
+                y = hop.MedalY;
+                size = hop.MedalSide;
+                plate = hop.PlateW;
+            }
+            Check(size < side * .3f && Math.Abs(x - room.BallX) < 4 && Math.Abs(y - room.BallY) < 4 && plate == 0 && Math.Abs(Math.Cos(hop.Spin) - 1) < .01, "cut short at " + cut + " it is back in the ball");
+            hop.Step(cut + BallHop.Going, cut, room);
+            Check(hop.MedalSide == 0 && hop.PlateW == 0, "and then it is gone");
+        }
+        var carried = new BallHop(false);
+        carried.Step(1000, BallHop.Leaves, room);
+        carried.Step(1100, 1000, RoomOf(false, 1920f, .1f, .5f));
+        Check(!carried.Mirrored, "it does not change sides while the ball is carried");
     }
 
     private static void Merge()

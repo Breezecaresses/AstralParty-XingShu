@@ -31,6 +31,7 @@ internal static class CenterMedalsTests
             WaysOut(phone);
             PlayingTells(phone);
             EverythingFits(phone);
+            TheSwitchFits(phone);
         }
         SamePicture();
         Console.WriteLine("CenterMedalsTests: " + _checks + " checks passed");
@@ -314,6 +315,23 @@ internal static class CenterMedalsTests
         }
     }
 
+    private static void TheSwitchFits(bool phone)
+    {
+        foreach (int look in new[] { CenterWindow.Tiles, CenterWindow.Beside })
+        {
+            var world = new Outside(phone, "") { Look = look };
+            var window = new CenterWindow(world) { Open = true };
+            window.Choose(CenterWindow.LookPage);
+            List<CenterNode> seen = Seen(window, world);
+            CenterNode page = seen.Single(node => node.Shape == CenterShape.Scroll && All(node).Any(one => one.Key == "medal-show")), line = All(page).Single(node => node.Key == "medal-show");
+            CenterNode next = All(page).Single(node => node.Key == "quick"), before = All(page).Single(node => node.Key == "eggs");
+            foreach (CenterNode node in line.Children) Inside(node, line.W, next.Y - line.Y, "the switch");
+            CenterNode flip = line.Children.Single(node => node.Press != null);
+            Check(line.Y > before.Y + before.Children.Max(node => node.Y + node.H) - 1f && flip.H >= 44f, "it has a place of its own");
+            Check(line.Children.Where(node => node.Shape == CenterShape.Text).All(node => node.X + node.W <= flip.X), "the words do not reach the switch");
+        }
+    }
+
     private static void Inside(CenterNode node, float w, float h, string with)
     {
         string name = with + ": " + (node.Key ?? node.Text ?? node.Shape.ToString());
@@ -359,6 +377,7 @@ internal static class CenterMedalsTests
             foreach (string one in seen) _saw[one.Substring(0, one.IndexOf('='))] = BallMoment.Read(one.Substring(one.IndexOf('=') + 1));
             if (medals != null) _case = new BallCase(medals, EggSeen);
             Store.Switch("look/ball-greeting", () => true, value => { }, true);
+            Store.Switch("look/medal-show", () => true, value => { }, true);
         }
 
         // A letter is half as wide as a Chinese character.

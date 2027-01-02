@@ -118,6 +118,125 @@ internal sealed class BallParade
     }
 }
 
+/// <summary>
+/// How a medal that is not one of the great ones is shown: it hops out of the ball, stands beside it while its name unfolds from
+/// behind it, and goes back into the ball. In the same units as BallParade. On the left half of the screen all of it is the other way round.
+/// </summary>
+internal sealed class BallHop
+{
+    internal const double Lands = 520, Leaves = 2800;
+    /// <summary>How long it takes to go, whenever that begins.</summary>
+    internal const double Going = 350;
+    /// <summary>From when on the medal and its name can be read.</summary>
+    internal const double Named = 900;
+    // The name goes first.
+    private const double Folds = 200, Waits = 120;
+    /// <summary>The plate, in Unit: how high it is, how round, how wide its edges are, and how far something of it may be seen around it.</summary>
+    internal const float High = 60f, Round = 12f, Edge = 1.5f, Around = 6f;
+    // From the end of the plate to the words, and from them to the medal. Then how far the medal is from the ball, and how high it hops.
+    private const float Side = 20f, Apart = 14f, Hop = 96f * .7f;
+    // How much smaller it is inside of the ball.
+    private const double Small = .25;
+    // While it flies it is stretched, and its foot does not move for that.
+    private const double Stretched = -.04;
+    private const float Taller = 1.08f;
+    // Close to the upper edge it cannot hop, so it is thrown to the side and comes down so much lower.
+    private const float Drop = 40f;
+
+    /// <summary>What it needs to know of the screen. Left to Bottom is what nothing covers.</summary>
+    internal struct Room
+    {
+        internal float Width, Left, Top, Right, Bottom;
+        internal float BallX, BallY, BallR;
+        /// <summary>How large a pixel of the screen is.</summary>
+        internal float Pixel;
+    }
+
+    internal static float Cell(bool phone) => phone ? 2.5f : 2f;
+
+    internal static float UnitOf(bool phone) => phone ? 1.62f : 1.35f;
+
+    internal readonly float Unit, NameSize, LineSize;
+    private readonly float _side;
+    private bool _began;
+
+    /// <summary>How wide the longer one of the two lines is.</summary>
+    internal float Words;
+
+    /// <summary>The plate is to the right of the medal.</summary>
+    internal bool Mirrored { get; private set; }
+
+    // As in BallParade.
+    internal float MedalX, MedalY, MedalSide, MedalWide, MedalHigh, MedalRoll;
+    internal double Spin, Sheen;
+    // From behind the middle of the medal to the other end of the plate, and the middle of its height.
+    internal float PlateX, PlateY, PlateW;
+    // Where the words begin, and the middle of each line.
+    internal float NameX, NameY, LineY, Alpha;
+
+    internal BallHop(bool phone)
+    {
+        Unit = UnitOf(phone);
+        NameSize = 26f * Unit;
+        LineSize = 14.5f * Unit;
+        _side = BallCoin.Cells * Cell(phone);
+    }
+
+    /// <summary>t: milliseconds since it began. leaves: when it begins to go, which is earlier than Leaves if something has come up.</summary>
+    internal void Step(double t, double leaves, Room room)
+    {
+        // It does not change sides, also if the ball is carried over the middle.
+        if (!_began) Mirrored = room.BallX < room.Width * .5f;
+        _began = true;
+        float half = _side * .5f, whole = half + Words + 2f * Side * Unit, edges = 2f * Edge * Unit, far = room.BallR + half + Apart * Unit;
+        float standsX = Mirrored
+            ? Math.Max(Math.Min(room.BallX + far, room.Right - whole - edges), room.Left + half)
+            : Math.Min(Math.Max(room.BallX - far, room.Left + whole + edges), room.Right - half);
+        float top = room.Top + half * Taller, standsY = Math.Min(Math.Max(room.BallY, top + Drop * Unit), room.Bottom - half);
+        float hop = Math.Max(0f, Math.Min((room.BallY + standsY) * .5f - top, Hop * Unit));
+
+        // Also when it has to go before it has landed, it goes from where it is.
+        double flies = BallParade.Part(Math.Min(t, leaves + Waits), 0, Lands), gone = BallParade.Both(BallParade.Part(t, leaves + Waits, leaves + Going));
+        double x = BallParade.Mix(BallParade.Mix(room.BallX, standsX, flies), room.BallX, gone);
+        double y = BallParade.Mix(BallParade.Mix(room.BallY, standsY, flies) - hop * 4 * flies * (1 - flies), room.BallY, gone);
+        double size = _side * BallParade.Mix(Math.Min(1, Small + flies * 1.5), Small, gone);
+        x = Even(x, size, room.Pixel);
+        y = Even(y, size, room.Pixel);
+
+        var stance = new BallStance();
+        double since = t - Lands;
+        Spin = 0;
+        Sheen = -1;
+        if (flies < 1)
+        {
+            Spin = 2 * Math.PI * (Mirrored ? 1 - flies : flies) * (1 - gone);
+            stance.Squash = Stretched;
+        }
+        else
+        {
+            stance.Squash = BallTurn.Landed(since, .15);
+            stance.Tilt = BallTurn.Ring(since - 100, Mirrored ? -.2 : .2, 420, 620);
+            if (since > 1000 && since < 1500) Sheen = BallParade.Part(since, 1000, 1500);
+        }
+        stance.Place(false, out float aside, out float down, out MedalWide, out MedalHigh, out MedalRoll);
+        MedalSide = t <= 0 || t >= leaves + Going ? 0f : (float)size;
+        MedalX = (float)(x + aside * size / BallCoin.Cells);
+        MedalY = (float)(y + down * size / BallCoin.Cells);
+
+        double shown = Math.Min(t, leaves), open = BallParade.Out(BallParade.Part(shown, 640, Named)) * (1 - BallParade.Both(BallParade.Part(t, leaves, leaves + Folds)));
+        PlateX = (float)x;
+        PlateY = (float)y + _side * .04f;
+        PlateW = open > .02 ? whole * (float)open : 0f;
+        NameX = PlateX + (Mirrored ? half + Side * Unit : Side * Unit - whole);
+        NameY = PlateY - 9f * Unit;
+        LineY = PlateY + 18f * Unit;
+        Alpha = (float)BallParade.Part(shown, 760, Named);
+    }
+
+    // Its cells would be blurred between two pixels.
+    private static double Even(double middle, double size, float pixel) => Math.Round((middle - size * .5) / pixel) * pixel + size * .5;
+}
+
 /// <summary>How a medal is held. Only Spin and Sheen change its picture, as in BallCoin. Without the others it stands upright.</summary>
 internal struct BallStance
 {
@@ -158,10 +277,10 @@ internal static class BallTurn
 
     private const double Crouches = 350, Crouched = 530, Jumps = 550, Lands = 1150, Shines = 2700;
 
-    private static double Ring(double t, double most, double slow, double fast) => t <= 0 ? 0 : most * Math.Exp(-t / slow) * Math.Sin(2 * Math.PI * t / fast);
+    internal static double Ring(double t, double most, double slow, double fast) => t <= 0 ? 0 : most * Math.Exp(-t / slow) * Math.Sin(2 * Math.PI * t / fast);
 
     /// <summary>How much it is squashed so long after it came down.</summary>
-    internal static double Landed(double t) => .17 * Math.Exp(-t / 110) * Math.Cos(2 * Math.PI * t / 300);
+    internal static double Landed(double t, double most = .17) => most * Math.Exp(-t / 110) * Math.Cos(2 * Math.PI * t / 300);
 
     /// <summary>It leans to both sides, less and less, so long after it was pushed.</summary>
     internal static double Rocking(double t, bool large) => Ring(t, large ? .1 : .3, 550, 720);

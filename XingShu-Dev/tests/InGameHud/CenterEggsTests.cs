@@ -28,6 +28,7 @@ internal static class CenterEggsTests
             AllOfThem(phone);
             WaysOut(phone);
             SwitchedOff(phone);
+            MedalShow(phone);
         }
         Console.WriteLine("CenterEggsTests: " + _checks + " checks passed");
     }
@@ -192,11 +193,26 @@ internal static class CenterEggsTests
         Check(!Reads(Opened(world), "节日彩蛋现在是关闭的"), "nothing to wait for");
     }
 
+    private static void MedalShow(bool phone)
+    {
+        var world = new Outside(phone, 20270103, "sparkler=20270101");
+        var window = new CenterWindow(world) { Open = true };
+        window.Choose(CenterWindow.LookPage);
+        Check(Named(window, "medal-show").Y > Named(window, "eggs").Y, "it is below the collection");
+        Press(window, "获得成就时弹出动画");
+        Check(!world.ShowsMedals && world.Greets, "one click, and no medal is shown");
+        Press(window, "获得成就时弹出动画");
+        Check(world.ShowsMedals && world.Greets, "and back");
+        world.ShowsMedals = world.Greets = false;
+        Press(window, "外观恢复默认");
+        Check(world.ShowsMedals && world.Greets, "as it was in the beginning");
+    }
+
     private sealed class Outside : CenterWorld
     {
         internal readonly Dictionary<string, long> Saw = new Dictionary<string, long>();
         internal int Day;
-        internal bool Greets = true;
+        internal bool Greets = true, ShowsMedals = true;
         private readonly bool _phone;
 
         internal Outside(bool phone, int day, params string[] seen)
@@ -205,6 +221,7 @@ internal static class CenterEggsTests
             Day = day;
             foreach (string one in seen) Saw[one.Substring(0, one.IndexOf('='))] = BallMoment.Read(one.Substring(one.IndexOf('=') + 1));
             Store.Switch("look/ball-greeting", () => Greets, value => Greets = value, true);
+            Store.Switch("look/medal-show", () => ShowsMedals, value => ShowsMedals = value, true);
         }
 
         internal override long EggSeen(string id) => id != null && Saw.TryGetValue(id, out long when) ? when : 0;

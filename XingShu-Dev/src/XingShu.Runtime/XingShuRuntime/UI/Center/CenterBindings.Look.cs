@@ -76,6 +76,16 @@ private static void BindLook(CenterStore s)
         },
         XingShuConfigKeys.AssistGreetingDefault);
 
+    s.Switch("look/medal-show",
+        () => XingShuConfigService.GetBool(XingShuConfigKeys.AssistMedalShow, XingShuConfigKeys.AssistMedalShowDefault),
+        v =>
+        {
+            XingShuConfigService.SetBool(XingShuConfigKeys.AssistMedalShow, v);
+            XingShuConfigService.Save();
+            AssistBallGUI.RefreshLook();
+        },
+        XingShuConfigKeys.AssistMedalShowDefault);
+
     // The old page could also make the ball larger as a whole, up to three times.
     s.Also("look", () =>
     {

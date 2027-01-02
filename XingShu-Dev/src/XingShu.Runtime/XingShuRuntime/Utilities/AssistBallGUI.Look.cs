@@ -152,7 +152,8 @@ internal sealed partial class AssistBallGUI
 		float solid = lit ? 1f : _ballAlpha;
 		if (_ballCg.alpha != solid) _ballCg.alpha = Mathf.MoveTowards(_ballCg.alpha, solid, Time.unscaledDeltaTime / FadeTime);
 
-		if (_isHoveringUGUI && !_isDragging && !BallOpen && !greets) _uguiHoverTimer += Time.unscaledDeltaTime;
+		// A medal hops out to where the tip would be.
+		if (_isHoveringUGUI && !_isDragging && !BallOpen && !greets && _parade == null) _uguiHoverTimer += Time.unscaledDeltaTime;
 		else _uguiHoverTimer = 0f;
 		if (_uguiHoverTimer >= TipWait) ShowTip();
 		else if (_uguiTooltipObj != null && _uguiTooltipObj.activeSelf) _uguiTooltipObj.SetActive(false);
