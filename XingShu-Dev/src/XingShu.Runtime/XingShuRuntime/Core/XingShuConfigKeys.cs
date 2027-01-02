@@ -41,7 +41,11 @@ internal static class XingShuConfigKeys
 	// Wave 4: 双变速引擎与原生加速 (Phase 2D-2B2)
 	internal const string GameSpeedEngineMode = "XINGSHU_GAME_SPEED_ENGINE_MODE";
 
+#if XINGSHU_ANDROID_PREVIEW
 	internal const int GameSpeedEngineModeDefault = 0;
+#else
+	internal const int GameSpeedEngineModeDefault = 1;
+#endif
 
 	// 加速模式下右侧标点/表情延长时长 (秒)
 	internal const string PingAccelExtendSeconds = "XINGSHU_PING_ACCEL_EXTEND_SECONDS";

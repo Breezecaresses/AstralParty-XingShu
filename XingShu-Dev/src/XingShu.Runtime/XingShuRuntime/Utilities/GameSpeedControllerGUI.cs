@@ -31,7 +31,7 @@ internal sealed class GameSpeedControllerGUI : MonoBehaviour
 
 	private SpeedSystemClock _systemClock = new SpeedSystemClock();
 
-	private XingShuSpeedEngineMode _measuredEngine;
+	private bool _measuredUsingNative;
 
 	private float _applied = 1f;
 
@@ -114,7 +114,7 @@ internal sealed class GameSpeedControllerGUI : MonoBehaviour
 		SpeedPad.Install(host);
 		try
 		{
-			AssistBall.RegisterAction("game_speed", "游戏全局变速", Toggle, 20, "统一客户端逻辑与动画倍速 (0.0x ~ 10.0x)，不改变服务器计时", "⚡", () => IsSpeedEnabled);
+			AssistBall.RegisterAction("game_speed", "游戏全局变速", Toggle, 20, "统一客户端逻辑与动画倍速 (0.0x ~ 10.0x)，不改变服务器计时", "⚡", () => SpeedControls.IsOn);
 		}
 		catch (Exception ex)
 		{
@@ -298,16 +298,22 @@ internal sealed class GameSpeedControllerGUI : MonoBehaviour
 	private void TickSpeed(double real)
 	{
 		// The own clock of the game is not part of this, so only other tools and the system component show here.
-		if (_measuredEngine != XingShuSpeedEngineCoordinator.CurrentEngine)
+		bool usingNative = SpeedControls.UsingNative;
+		if (_measuredUsingNative != usingNative)
 		{
-			_measuredEngine = XingShuSpeedEngineCoordinator.CurrentEngine;
+			if (_measuredUsingNative && !usingNative)
+			{
+				XingShuNativeSpeedAdapter.Reset();
+			}
+			_measuredUsingNative = usingNative;
 			_systemClock = new SpeedSystemClock();
+			SpeedControls.Applies();
 		}
 		_systemClock.Look(real, Time.realtimeSinceStartup);
 
 		float wanted = SpeedControls.Wanted(XingShuHotkeys.IsHeld(XingShuShortcut.SpeedHold, HotkeyOwner), real);
 		float before = _applied;
-		if (SpeedControls.Native)
+		if (usingNative)
 		{
 			XingShuSpeedEngineCoordinator.Drive(wanted);
 			_applied = 1f;
@@ -333,7 +339,7 @@ internal sealed class GameSpeedControllerGUI : MonoBehaviour
 		SpeedStretch.Follow(SpeedControls.Applied);
 
 		_effects.Tick(_applied, SpeedControls.System, SpeedControls.VideosAlready, real);
-		_log.Tick(SpeedControls.Applied, SpeedControls.Native, real);
+		_log.Tick(SpeedControls.Applied, usingNative, real);
 		if (_lastReal >= 0.0)
 		{
 			_meter.Add(SpeedControls.Applied, Time.deltaTime, real - _lastReal);

@@ -771,10 +771,10 @@ namespace XingShuRuntime.UI
                 }
                 else
                 {
-                    bool nativeAvail = XingShuSpeedEngineCoordinator.IsNativeAvailable;
-                    _subtitleText.text = nativeAvail
-                        ? "原生时间加速拦截底层 QPC/GTC 高精度时钟，物理引擎与动画平滑推进"
-                        : XingShuNativeSpeedAdapter.GetStatusDescription();
+                    bool usingNative = XingShuSpeedEngineCoordinator.UsingNative;
+                    _subtitleText.text = usingNative
+                        ? "系统组件拦截游戏底层时钟，平滑加速且不改变服务器计时（电脑端默认）"
+                        : XingShuNativeSpeedAdapter.GetStatusDescription() + " · 已自动回退至游戏内加速";
                 }
             }
 
@@ -830,24 +830,25 @@ namespace XingShuRuntime.UI
                     }
 
                     bool nativeAvail = XingShuSpeedEngineCoordinator.IsNativeAvailable;
+                    bool usingNative = XingShuSpeedEngineCoordinator.UsingNative;
                     bool nativeEnabled = XingShuSpeedEngineCoordinator.NativeEnabled;
                     _lastObservedNativeAvailable = nativeAvail;
                     _lastObservedNativeStatus = XingShuSpeedEngineCoordinator.NativeStatus;
-                    _lastObservedNativeEffective = XingShuSpeedEngineCoordinator.NativeEffectiveSpeed;
+                    _lastObservedNativeEffective = usingNative ? XingShuSpeedEngineCoordinator.NativeEffectiveSpeed : GameSpeedControllerGUI.EffectiveTimeScale;
                     _lastObservedNativeRuntimeError = XingShuNativeSpeedAdapter.LastRuntimeError;
 
                     _enableToggle.isOn = nativeEnabled;
-                    _enableToggle.interactable = nativeAvail;
+                    _enableToggle.interactable = true;
                     if (_toggleLabelText != null)
                     {
-                        _toggleLabelText.text = nativeAvail ? "启用原生时间加速" : "启用原生时间加速 (组件未就绪)";
+                        _toggleLabelText.text = usingNative ? "启用系统组件加速" : "启用加速（自动回退至游戏内）";
                     }
 
                     if (_smartPauseToggle != null)
                     {
                         _smartPauseToggle.gameObject.SetActive(true);
                         _smartPauseToggle.isOn = XingShuSpeedEngineCoordinator.SmartPauseEnabled;
-                        _smartPauseToggle.interactable = nativeAvail;
+                        _smartPauseToggle.interactable = true;
                     }
                     RectTransform toggleRt = _enableToggle.GetComponent<RectTransform>();
                     toggleRt.anchorMin = new Vector2(0f, 0.5f);
@@ -891,28 +892,26 @@ namespace XingShuRuntime.UI
             }
             else
             {
-                bool nativeAvail = XingShuSpeedEngineCoordinator.IsNativeAvailable;
-                if (!nativeAvail)
+                if (XingShuSpeedEngineCoordinator.IsFallingBackToManaged)
                 {
-                    switch (XingShuNativeSpeedAdapter.Status)
+                    if (!enabled)
                     {
-                        case XingShuNativeSpeedAdapter.NativeAdapterStatus.NotRunning:
-                            _statusIndicatorText.text = "○ 原生组件未运行";
-                            break;
-                        case XingShuNativeSpeedAdapter.NativeAdapterStatus.WaitingForNative:
-                            _statusIndicatorText.text = "◌ 正在等待原生组件";
-                            break;
-                        case XingShuNativeSpeedAdapter.NativeAdapterStatus.IncompatibleVersion:
-                            _statusIndicatorText.text = "✕ IPC版本不兼容";
-                            break;
-                        case XingShuNativeSpeedAdapter.NativeAdapterStatus.Error:
-                            _statusIndicatorText.text = "✕ 原生组件错误";
-                            break;
-                        default:
-                            _statusIndicatorText.text = "○ 未就绪";
-                            break;
+                        _statusIndicatorText.text = XingShuNativeSpeedAdapter.LastRuntimeError != 0
+                            ? $"○ 组件异常 ({XingShuNativeSpeedAdapter.LastRuntimeError}) · 启用后回退游戏内"
+                            : "○ 未检测到组件 · 启用后回退游戏内";
+                        _statusIndicatorText.color = XingShuUITheme.SecondaryText;
                     }
-                    _statusIndicatorText.color = XingShuUITheme.SecondaryText;
+                    else if (XingShuSpeedEngineCoordinator.IsSuspended)
+                    {
+                        _statusIndicatorText.text = "◌ 自身本回合原速 · 1.00x";
+                        _statusIndicatorText.color = XingShuUITheme.CyanAccent;
+                    }
+                    else
+                    {
+                        float eff = GameSpeedControllerGUI.EffectiveTimeScale;
+                        _statusIndicatorText.text = $"● 已回退至游戏内 · {eff:F2}x";
+                        _statusIndicatorText.color = XingShuUITheme.CyanAccent;
+                    }
                 }
                 else
                 {
@@ -928,17 +927,9 @@ namespace XingShuRuntime.UI
                     }
                     else
                     {
-                        if (XingShuNativeSpeedAdapter.LastRuntimeError != 0)
-                        {
-                            _statusIndicatorText.text = $"✕ 组件异常 ({XingShuNativeSpeedAdapter.LastRuntimeError})";
-                            _statusIndicatorText.color = XingShuUITheme.SecondaryText;
-                        }
-                        else
-                        {
-                            float eff = XingShuSpeedEngineCoordinator.NativeEffectiveSpeed;
-                            _statusIndicatorText.text = $"● 原生已启用 · {eff:F2}x";
-                            _statusIndicatorText.color = XingShuUITheme.Positive;
-                        }
+                        float eff = XingShuSpeedEngineCoordinator.NativeEffectiveSpeed;
+                        _statusIndicatorText.text = $"● 原生已启用 · {eff:F2}x";
+                        _statusIndicatorText.color = XingShuUITheme.Positive;
                     }
                 }
             }
@@ -1053,7 +1044,9 @@ namespace XingShuRuntime.UI
                     UpdateStatusText(curEnabled);
                 }
 
-                float curEff = XingShuSpeedEngineCoordinator.NativeEffectiveSpeed;
+                float curEff = XingShuSpeedEngineCoordinator.UsingNative
+                    ? XingShuSpeedEngineCoordinator.NativeEffectiveSpeed
+                    : GameSpeedControllerGUI.EffectiveTimeScale;
                 if (Mathf.Abs(curEff - _lastObservedNativeEffective) > 0.01f)
                 {
                     _lastObservedNativeEffective = curEff;

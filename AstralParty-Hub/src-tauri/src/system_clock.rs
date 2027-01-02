@@ -171,6 +171,47 @@ pub(crate) fn take_away(root: &Path) -> HubResult<bool> {
     Ok(true)
 }
 
+/// 当 PC 端默认或已选择“系统组件”且游戏未运行时，静默安装内置 rev 1 `version.dll`（并把旧版 rev 0 升级到新版）。
+/// 绝不覆盖第三方未知 `version.dll`（`Found::Other`），绝不覆盖用户明确选好的 `engine=game`，也不阻塞安装/启动流程。
+pub(crate) fn ensure_default_installed(root: &Path, exe: &Path, running: bool) -> bool {
+    ensure_default_installed_with_settle(root, exe, running, Duration::from_millis(200))
+}
+
+fn ensure_default_installed_with_settle(root: &Path, exe: &Path, running: bool, settle: Duration) -> bool {
+    if running || !game_speed::prefers_system(root) || !is_64_bit(exe) {
+        return false;
+    }
+    let path = match game_speed::path_in(root, FILE) {
+        Ok(path) => path,
+        Err(e) => {
+            tracing::warn!(code = %e.code, "Skipped auto-installing speed system component: {}", e.message);
+            return false;
+        }
+    };
+    let latest = revision(COMPONENT).unwrap_or(u32::MAX);
+    match found(&path) {
+        Ok(Found::Ours(rev)) if rev >= latest => false,
+        Ok(Found::Nothing) | Ok(Found::Ours(_)) => match put(root, false, settle) {
+            Ok(()) => {
+                tracing::info!("Installed/upgraded built-in speed system component (version.dll) at {}", root.display());
+                true
+            }
+            Err(e) => {
+                tracing::warn!(code = %e.code, "Auto-install of speed system component skipped (game will fall back to managed): {}", e.message);
+                false
+            }
+        },
+        Ok(Found::Other) => {
+            tracing::info!("Skipped auto-installing speed system component: third-party version.dll is present at {}", root.display());
+            false
+        }
+        Err(e) => {
+            tracing::warn!(code = %e.code, "Skipped auto-installing speed system component: {}", e.message);
+            false
+        }
+    }
+}
+
 /// 诊断包里的一句。
 pub(crate) fn summary(root: &Path) -> &'static str {
     match state_of(root) {
@@ -321,5 +362,49 @@ mod tests {
         fs::create_dir(game.path().join(FILE)).unwrap();
         assert_eq!(state_of(game.path()).unwrap(), "other");
         assert!(put(game.path(), false, NOW).is_err() && game.path().join(FILE).is_dir());
+    }
+
+    #[test]
+    fn ensure_default_installs_upgrades_and_respects_managed_foreign_and_running() {
+        let game = tempfile::tempdir().unwrap();
+        let root = game.path();
+        let exe = root.join("AstralParty_CN.exe");
+        // Built-in component itself is a valid 64-bit PE image, so reuse its header bytes for the test exe.
+        fs::write(&exe, COMPONENT).unwrap();
+
+        // 1. Running game: never touches disk.
+        assert!(!ensure_default_installed_with_settle(root, &exe, true, NOW));
+        assert_eq!(state_of(root).unwrap(), "none");
+
+        // 2. Default (no game-speed.ini): auto-installs built-in rev 1 version.dll.
+        assert!(ensure_default_installed_with_settle(root, &exe, false, NOW));
+        assert_eq!(state_of(root).unwrap(), "ready");
+        // Already up to date -> idempotent false.
+        assert!(!ensure_default_installed_with_settle(root, &exe, false, NOW));
+
+        // 3. Old rev 0 component -> auto-upgrades to rev 1.
+        fs::write(root.join(FILE), "XINGSHU-SYSTEM-CLOCK/0\n").unwrap();
+        assert_eq!(state_of(root).unwrap(), "old");
+        assert!(ensure_default_installed_with_settle(root, &exe, false, NOW));
+        assert_eq!(state_of(root).unwrap(), "ready");
+
+        // 4. Explicit engine=game -> never installs or touches disk.
+        assert!(take_away(root).unwrap());
+        game_speed::choose_engine(root, false).unwrap();
+        assert!(!ensure_default_installed_with_settle(root, &exe, false, NOW));
+        assert_eq!(state_of(root).unwrap(), "none");
+
+        // 5. Foreign third-party version.dll -> never overwritten even when system is preferred.
+        game_speed::choose_engine(root, true).unwrap();
+        fs::write(root.join(FILE), "foreign-loader").unwrap();
+        assert!(!ensure_default_installed_with_settle(root, &exe, false, NOW));
+        assert_eq!(fs::read_to_string(root.join(FILE)).unwrap(), "foreign-loader");
+        assert_eq!(state_of(root).unwrap(), "other");
+
+        // 6. Non-64-bit executable -> never installs.
+        fs::remove_file(root.join(FILE)).unwrap();
+        fs::write(&exe, b"not-a-pe").unwrap();
+        assert!(!ensure_default_installed_with_settle(root, &exe, false, NOW));
+        assert_eq!(state_of(root).unwrap(), "none");
     }
 }

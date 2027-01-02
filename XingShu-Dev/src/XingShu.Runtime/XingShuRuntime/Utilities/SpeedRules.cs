@@ -142,6 +142,28 @@ internal static class SpeedRules
         if (IsNormal(speed)) return "原速";
         return speed.ToString("0.##", CultureInfo.InvariantCulture) + " 倍";
     }
+
+    // ── Engine choice & fallback ────────────────────────────────────────────
+
+    /// <summary>0 = game (Unity Time.timeScale), 1 = system component (version.dll). PC defaults to system; mobile stays on game.</summary>
+    internal static int DefaultEngineMode(bool supportsNative) => supportsNative ? 1 : 0;
+
+    /// <summary>Resolves requested engine mode: honors explicit saved choice on PC, defaults to system when unset/invalid, always game on non-PC.</summary>
+    internal static int ResolveRequestedEngine(bool supportsNative, int? savedMode)
+    {
+        if (!supportsNative) return 0;
+        if (savedMode == 0) return 0;
+        if (savedMode == 1) return 1;
+        return 1;
+    }
+
+    /// <summary>True only when PC selected system component and version.dll is loaded and healthy.</summary>
+    internal static bool UsesNativeClock(bool supportsNative, int requestedEngine, bool nativeAvailable, int nativeRuntimeError) =>
+        supportsNative && requestedEngine == 1 && nativeAvailable && nativeRuntimeError == 0;
+
+    /// <summary>True when PC wants system component but version.dll is absent or errored, so runtime transparently falls back to managed Time.timeScale.</summary>
+    internal static bool FallsBackToManaged(bool supportsNative, int requestedEngine, bool nativeAvailable, int nativeRuntimeError) =>
+        supportsNative && requestedEngine == 1 && (!nativeAvailable || nativeRuntimeError != 0);
 }
 
 /// <summary>

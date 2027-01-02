@@ -25,6 +25,7 @@ internal static class SpeedRulesTests
         TestSystemClock();
         TestKeyRepeat();
         TestMeter();
+        TestDefaultEngineAndFallback();
         Console.WriteLine("SpeedRulesTests: PASS (" + _checks + " checks)");
         return 0;
     }
@@ -247,5 +248,36 @@ internal static class SpeedRulesTests
         Check(!meter.Behind, "nothing asked for");
         meter.Add(5f, 0d, 1d / 60d);
         Check(meter.Measured == 0f && !meter.Behind, "says nothing right after a change");
+    }
+
+    private static void TestDefaultEngineAndFallback()
+    {
+        // PC defaults to system component (1); Android / non-PC stays on managed (0).
+        Check(SpeedRules.DefaultEngineMode(true) == 1, "PC default is system component");
+        Check(SpeedRules.DefaultEngineMode(false) == 0, "non-PC default is managed");
+
+        // Requested engine respects explicit saved choices on PC, defaults to system when unset/invalid, always managed on non-PC.
+        Check(SpeedRules.ResolveRequestedEngine(true, null) == 1, "PC unset -> system");
+        Check(SpeedRules.ResolveRequestedEngine(true, 0) == 0, "PC explicit managed preserved");
+        Check(SpeedRules.ResolveRequestedEngine(true, 1) == 1, "PC explicit system preserved");
+        Check(SpeedRules.ResolveRequestedEngine(true, 99) == 1, "PC invalid value -> default system");
+        Check(SpeedRules.ResolveRequestedEngine(false, null) == 0, "Android unset -> managed");
+        Check(SpeedRules.ResolveRequestedEngine(false, 1) == 0, "Android never picks system even if saved");
+
+        // Healthy system component uses native clock; missing or errored component transparently falls back to managed.
+        Check(SpeedRules.UsesNativeClock(true, 1, true, 0), "PC system + available + no error -> native");
+        Check(!SpeedRules.FallsBackToManaged(true, 1, true, 0), "healthy native does not fall back");
+
+        Check(!SpeedRules.UsesNativeClock(true, 1, false, 0), "PC system without version.dll -> not native");
+        Check(SpeedRules.FallsBackToManaged(true, 1, false, 0), "PC system without version.dll -> falls back to managed");
+
+        Check(!SpeedRules.UsesNativeClock(true, 1, true, 5), "PC system with runtime error -> not native");
+        Check(SpeedRules.FallsBackToManaged(true, 1, true, 5), "PC system with runtime error -> falls back to managed");
+
+        Check(!SpeedRules.UsesNativeClock(true, 0, true, 0), "PC explicit managed -> not native");
+        Check(!SpeedRules.FallsBackToManaged(true, 0, true, 0), "PC explicit managed is not a fallback");
+
+        Check(!SpeedRules.UsesNativeClock(false, 0, false, 0), "Android -> never native");
+        Check(!SpeedRules.FallsBackToManaged(false, 1, false, 0), "Android -> never native fallback");
     }
 }

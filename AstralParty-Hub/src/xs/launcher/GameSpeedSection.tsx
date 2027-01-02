@@ -145,7 +145,8 @@ function EngineRow({
   };
 
   const state = component?.state;
-  const lost = engine === 'system' && (state === 'none' || state === 'other');
+  const effectiveEngine: SpeedEngine = engine ?? 'system';
+  const lost = effectiveEngine === 'system' && (state === 'none' || state === 'other');
   const away = state === 'none' && component?.kept;
   const note = busy === 'install'
     ? zh ? '正在安装系统组件…' : 'Installing the system component…'
@@ -163,19 +164,29 @@ function EngineRow({
     ? zh
       ? '系统组件不见了，可能被杀毒软件移走。别的工具原来的 version.dll 还留着，可以放回，也可以重新安装组件。'
       : 'The system component is gone, perhaps taken by antivirus software. The version.dll of the other tool is still kept: put it back, or install the component again.'
+    : lost && state === 'other'
+    ? zh
+      ? '游戏文件夹里已有别的工具的 version.dll，未自动覆盖。游戏内会自动回退到“游戏内”加速；如需使用系统组件请点击下方“安装组件”备份替换。'
+      : 'Another tool’s version.dll is present and was left untouched. The game will fall back to “In the game” speed; click “Install” to back it up and switch to the system component.'
     : lost
-    ? zh ? '没有找到系统组件，现在不会加速。请安装组件，或改用“游戏内”。' : 'The system component is missing, so nothing is sped up. Install it, or choose “In the game”.'
+    ? zh
+      ? '电脑端默认使用“系统组件”。下次通过启动器启动游戏或点击下方“安装组件”时会自动部署；若未安装，游戏内会自动回退为“游戏内”加速。'
+      : 'PC defaults to “System component”. It installs automatically on launch or when you click “Install”; if unavailable, the game falls back to “In the game”.'
     : state === 'old'
     ? component?.running
       ? zh ? '当前仍是旧版系统组件，退出游戏后点击“更新组件”即可升级到星枢内置新版。' : 'An older system component is installed. Close the game and click “Update” to install the newer built-in build.'
       : zh ? '当前仍是旧版系统组件，点击下方“更新组件”或重新选择“系统组件”即可升级到星枢内置新版。' : 'An older system component is installed. Click “Update” or select “System component” to upgrade to the built-in build.'
     : state === 'ready'
-    ? zh
-      ? '星枢内置系统组件已安装（version.dll），切到“系统组件”后将由底层系统时钟独立加速。'
-      : 'The built-in XingShu system component (version.dll) is installed. Choose “System component” to accelerate via the OS clock.'
+    ? effectiveEngine === 'system'
+      ? zh
+        ? '电脑端默认使用星枢内置系统组件（version.dll），由底层系统时钟独立加速。'
+        : 'PC defaults to the built-in XingShu system component (version.dll), driving speed via the OS clock.'
+      : zh
+        ? '星枢内置系统组件已安装（version.dll），当前已手动切为“游戏内”加速；随时可切回“系统组件”。'
+        : 'The built-in XingShu system component (version.dll) is installed, while “In the game” is currently selected. Switch back any time.'
     : zh
-    ? '“游戏内”通过 Unity 引擎时钟加速（已同步界面与视频）。“系统组件”会安装星枢自带的 version.dll，由底层系统时钟驱动游戏进程，退出游戏后才能安装。'
-    : '“In the game” uses the Unity engine clock (with UI & video sync). “System component” installs XingShu’s own version.dll to drive the game via the OS clock; close the game to install it.';
+    ? '电脑端默认使用“系统组件”（安装星枢自带的 version.dll，由底层系统时钟驱动游戏进程）。也可随时改用“游戏内”（Unity 引擎时钟）。'
+    : 'PC defaults to “System component” (XingShu’s built-in version.dll via the OS clock). You can also switch to “In the game” (Unity engine clock) any time.';
   // 不能点时不用 disabled，和别处一样：点了会说为什么。
   const waits = busy !== null;
   const button = (text: string, act: () => void, quiet = false) => (
@@ -187,10 +198,10 @@ function EngineRow({
     <SettingRow title={zh ? '加速方式' : 'Way of speeding up'} note={<span aria-live="polite">{note}</span>} stack>
       <Choice<SpeedEngine | ''>
         label={zh ? '加速方式' : 'Way of speeding up'}
-        value={engine ?? ''}
+        value={effectiveEngine}
         options={[
+          ['system', zh ? '系统组件（默认）' : 'System component (default)'],
           ['game', zh ? '游戏内' : 'In the game'],
-          ['system', zh ? '系统组件' : 'System component'],
         ]}
         disabled={waits || !component}
         onChange={(next) => {
@@ -436,7 +447,7 @@ export function GameSpeedSection({ installationId, enabled, zh }: { installation
                 <Range
                   label={zh ? '自定义倍数' : 'Custom speed'}
                   value={Math.round((speed ?? 1) * 100)}
-                  min={settings.engine === 'system' ? 25 : 10}
+                  min={(settings.engine ?? 'system') === 'system' ? 25 : 10}
                   max={1000}
                   onCommit={(next) => change({ speed: next / 100 })}
                 />

@@ -434,6 +434,34 @@ class CenterContracts(unittest.TestCase):
         self.assertIn("SkillVideoSeconds(cfg.Mode, in ctx)", watch)
         self.assertIn("_characterClipDurations", watch)
 
+    def test_pc_defaults_to_system_clock_with_managed_fallback(self):
+        """PC defaults to system component (version.dll) while Android stays managed; missing/errored DLL transparently falls back to managed."""
+        keys = (ROOT / "Core/XingShuConfigKeys.cs").read_text(encoding="utf-8-sig")
+        self.assertRegex(
+            keys,
+            r"#if XINGSHU_ANDROID_PREVIEW\s+internal const int GameSpeedEngineModeDefault = 0;\s+#else\s+internal const int GameSpeedEngineModeDefault = 1;\s+#endif",
+        )
+
+        coord = (ROOT / "Features/XingShuSpeedEngineCoordinator.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("SpeedRules.DefaultEngineMode(SupportsNativeEngine)", coord)
+        self.assertIn("SpeedRules.ResolveRequestedEngine(SupportsNativeEngine, saved)", coord)
+        self.assertIn("SpeedRules.UsesNativeClock(", coord)
+        self.assertIn("SpeedRules.FallsBackToManaged(", coord)
+        self.assertIn("if (!UsingNative) return;", coord)
+
+        controls = (ROOT / "Utilities/SpeedControls.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("internal static bool CanChange => true;", controls)
+        self.assertIn("private static bool Component => UsingNative;", controls)
+
+        gui = (ROOT / "Utilities/GameSpeedControllerGUI.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("bool usingNative = SpeedControls.UsingNative;", gui)
+        self.assertIn("if (usingNative)", gui)
+        self.assertIn("_log.Tick(SpeedControls.Applied, usingNative, real);", gui)
+
+        self.assertIn("(int)XingShuSpeedEngineCoordinator.DefaultEngine", BINDINGS)
+        self.assertIn("SpeedControls.FallingBackToManaged", BINDINGS)
+        self.assertIn("已自动回退为“游戏内”加速", BINDINGS)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -25,12 +25,17 @@ internal static class SpeedControls
 
     internal static bool Native => XingShuSpeedEngineCoordinator.CurrentEngine == XingShuSpeedEngineMode.NativeHook;
 
+    internal static bool UsingNative => XingShuSpeedEngineCoordinator.UsingNative;
+
+    internal static bool FallingBackToManaged => XingShuSpeedEngineCoordinator.IsFallingBackToManaged;
+
     /// <summary>Goes up with every change, so others need not compare.</summary>
     internal static int Revision { get; private set; }
 
-    internal static bool CanChange => !Native || XingShuSpeedEngineCoordinator.IsNativeAvailable;
+    /// <summary>Always changeable: when PC prefers system component without version.dll, runtime transparently falls back to managed Time.timeScale.</summary>
+    internal static bool CanChange => true;
 
-    /// <summary>What the player has set, also while the system component is missing.</summary>
+    /// <summary>What the player has set, also while falling back from a missing system component.</summary>
     internal static bool Switched => Native ? XingShuSpeedEngineCoordinator.NativeEnabled : GameSpeedControllerGUI.IsSpeedEnabled;
 
     internal static bool IsOn => CanChange && Switched;
@@ -63,7 +68,7 @@ internal static class SpeedControls
     /// <summary>The share that videos follow by themselves. Our own component leaves everything alone that is not the game itself.</summary>
     internal static float VideosAlready => Component && XingShuNativeSpeedAdapter.OnlyTheGame ? 1f : System;
 
-    private static bool Component => Native && XingShuSpeedEngineCoordinator.IsNativeAvailable;
+    private static bool Component => UsingNative;
 
     /// <summary>How fast another tool makes the game by its system clock. 1 when there is none.</summary>
     internal static float Others => GameSpeedControllerGUI.OtherToolsSpeed;

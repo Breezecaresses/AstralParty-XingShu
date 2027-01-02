@@ -93,16 +93,27 @@ private static int SpeedOf(float[] speeds, float speed) => Math.Max(0, Array.Fin
 // Always show which engine is driving speed on PC (plus any warnings), so players can tell Unity Time.timeScale vs version.dll apart.
 private static string SpeedSays()
 {
-    if (!SpeedControls.CanChange) return "没有检测到系统组件，现在不会加速。请把加速方式换成“游戏内”，或者在启动器的加速设置里安装组件后重开游戏。";
-    if (SpeedControls.Native && XingShuNativeSpeedAdapter.LastRuntimeError != 0)
-        return "系统组件未能接管游戏时钟（错误码 " + XingShuNativeSpeedAdapter.LastRuntimeError + "），当前保持原速。请把加速方式换成“游戏内”或重开游戏。";
+    if (SpeedControls.FallingBackToManaged && XingShuNativeSpeedAdapter.LastRuntimeError != 0)
+    {
+        string errRate = SpeedControls.IsOn
+            ? "当前 " + SpeedRules.Name(Mathf.Round(GameSpeedControllerGUI.EffectiveTimeScale * 100f) / 100f)
+            : "未开启";
+        return "系统组件未能接管游戏时钟（错误码 " + XingShuNativeSpeedAdapter.LastRuntimeError + "），已自动回退为“游戏内”加速（" + errRate + "）。请在启动器检查系统组件或重开游戏。";
+    }
     if (GameSpeedControllerGUI.PartsFailed) return "有一部分动画、视频或倒计时没能跟上，已保持原来的快慢。重开游戏后会再试。";
-    float others = SpeedControls.Native ? 1f : SpeedControls.Others;
+    float others = SpeedControls.UsingNative ? 1f : SpeedControls.Others;
     if (others > 1.05f) return "检测到别的变速工具，正在把游戏加速到 " + SpeedRules.Name(others) + "。两边取快的那个，不会相乘。";
     float real = GameSpeedControllerGUI.FallsBehindAt;
     if (SpeedControls.IsOn && real > 0f) return "这台设备跑不到设定的倍数，现在实际约为 " + SpeedRules.Name(Mathf.Round(real * 10f) / 10f) + "。";
     if (!XingShuSpeedEngineCoordinator.SupportsNativeEngine) return null;
-    if (SpeedControls.Native)
+    if (SpeedControls.FallingBackToManaged)
+    {
+        string fallbackRate = SpeedControls.IsOn
+            ? "当前 " + SpeedRules.Name(Mathf.Round(GameSpeedControllerGUI.EffectiveTimeScale * 100f) / 100f)
+            : "未开启";
+        return "未检测到系统组件（version.dll），已自动回退为“游戏内”加速（" + fallbackRate + "）。下次通过启动器启动游戏或在启动器加速设置里安装后将自动启用。";
+    }
+    if (SpeedControls.UsingNative)
     {
         float eff = XingShuSpeedEngineCoordinator.NativeEffectiveSpeed;
         string rev = XingShuNativeSpeedAdapter.OnlyTheGame ? "星枢内置 v1" : "旧版兼容组件，建议在启动器升级";
@@ -199,29 +210,44 @@ private static void BindViewSpeed(CenterStore s)
             if (engine < 0 || engine == (int)XingShuSpeedEngineCoordinator.CurrentEngine) return;
             if (XingShuSpeedEngineCoordinator.SwitchEngine((XingShuSpeedEngineMode)engine)) _speedByHand = false;
         },
-        XingShuConfigKeys.GameSpeedEngineModeDefault)
+        (int)XingShuSpeedEngineCoordinator.DefaultEngine)
         .ShownIf(() => XingShuSpeedEngineCoordinator.SupportsNativeEngine);
     s.Also("game-speed", () =>
     {
         // A choice only remembers that a number was set by hand, not which one. This is undone last.
+        bool supportsNative = XingShuSpeedEngineCoordinator.SupportsNativeEngine;
         float own = GameSpeedControllerGUI.CurrentTimeScale, stay = PingDisplayTiming.ExtensionSeconds;
-        bool same = Mathf.Abs(own - XingShuConfigKeys.TimeScaleDefault) < .005f && Mathf.Abs(stay - XingShuConfigKeys.PingAccelExtendSecondsDefault) < .05f;
-        Action numbers = same ? (Action)null : () =>
+        bool gameOn = GameSpeedControllerGUI.IsSpeedEnabled;
+        bool systemOn = supportsNative && XingShuSpeedEngineCoordinator.NativeEnabled;
+        float system = supportsNative ? XingShuSpeedEngineCoordinator.NativeSpeed : XingShuConfigKeys.NativeSpeedValueDefault;
+        bool same = Mathf.Abs(own - XingShuConfigKeys.TimeScaleDefault) < .005f
+            && Mathf.Abs(stay - XingShuConfigKeys.PingAccelExtendSecondsDefault) < .05f
+            && gameOn == XingShuConfigKeys.SpeedEnabledDefault
+            && (!supportsNative
+                || (systemOn == XingShuConfigKeys.NativeSpeedEnabledDefault
+                    && Mathf.Abs(system - XingShuConfigKeys.NativeSpeedValueDefault) < .005f));
+        if (same) return null;
+        // Both engines keep their own speed/toggle; reset the inactive one here while the active one is reset by bindings above.
+        if (XingShuSpeedEngineCoordinator.DefaultEngine == XingShuSpeedEngineMode.NativeHook)
         {
-            GameSpeedControllerGUI.SetTimeScale(own);
-            PingDisplayTiming.ExtensionSeconds = stay;
-        };
-        // What is not in use keeps its own speed, so it is set back here and not by the lines above.
-        if (!SpeedControls.Native) return numbers;
-        bool gameOn = GameSpeedControllerGUI.IsSpeedEnabled, systemOn = XingShuSpeedEngineCoordinator.NativeEnabled;
-        float system = XingShuSpeedEngineCoordinator.NativeSpeed;
-        XingShuSpeedEngineCoordinator.SetNativeSpeed(XingShuConfigKeys.NativeSpeedValueDefault);
+            GameSpeedControllerGUI.SetEnabled(XingShuConfigKeys.SpeedEnabledDefault);
+            GameSpeedControllerGUI.SetTimeScale(XingShuConfigKeys.TimeScaleDefault);
+        }
+        else if (supportsNative)
+        {
+            XingShuSpeedEngineCoordinator.SetNativeEnabled(XingShuConfigKeys.NativeSpeedEnabledDefault);
+            XingShuSpeedEngineCoordinator.SetNativeSpeed(XingShuConfigKeys.NativeSpeedValueDefault);
+        }
         return () =>
         {
             GameSpeedControllerGUI.SetEnabled(gameOn);
-            XingShuSpeedEngineCoordinator.SetNativeEnabled(systemOn);
-            XingShuSpeedEngineCoordinator.SetNativeSpeed(system);
-            numbers?.Invoke();
+            GameSpeedControllerGUI.SetTimeScale(own);
+            if (supportsNative)
+            {
+                XingShuSpeedEngineCoordinator.SetNativeEnabled(systemOn);
+                XingShuSpeedEngineCoordinator.SetNativeSpeed(system);
+            }
+            PingDisplayTiming.ExtensionSeconds = stay;
         };
     });
 }

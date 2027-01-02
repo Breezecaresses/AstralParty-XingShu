@@ -12,6 +12,8 @@ use crate::{
 };
 
 const FILE: &str = "xingshu/game-speed.ini";
+/// PC 端没有显式选过“游戏内”时的默认加速方式。
+pub(crate) const DEFAULT_ENGINE: &str = "system";
 const MAX_BYTES: u64 = 16 * 1024;
 /// 按键一行最多认这么长，游戏里最长的组合不到它的一半。
 const MAX_KEY: usize = 64;
@@ -197,6 +199,23 @@ fn read(root: &Path) -> HubResult<GameSpeed> {
     Ok(parse(&raw))
 }
 
+/// PC 端当前生效的加速方式：明确写过 `engine=game` 才算“游戏内”，缺省或写 `engine=system` 默认用系统组件。
+pub(crate) fn prefers_system(root: &Path) -> bool {
+    match read(root) {
+        Ok(settings) => settings.engine.as_deref() != Some("game"),
+        Err(_) => false,
+    }
+}
+
+/// 给前端展示用：文件里没写 `engine=` 时，PC 端默认视为 `system`。
+fn read_for_ui(root: &Path) -> HubResult<GameSpeed> {
+    let mut settings = read(root)?;
+    if settings.engine.is_none() {
+        settings.engine = Some(DEFAULT_ENGINE.to_string());
+    }
+    Ok(settings)
+}
+
 fn save(root: &Path, change: GameSpeedChange) -> HubResult<GameSpeed> {
     let mut next = read(root)?;
     if change.on.is_some() {
@@ -215,7 +234,8 @@ fn save(root: &Path, change: GameSpeedChange) -> HubResult<GameSpeed> {
         }
         next.engine = Some(engine);
     }
-    if (change.speed.is_some() || engine_changed) && next.engine.as_deref() == Some("system") {
+    let effective_system = next.engine.as_deref().unwrap_or(DEFAULT_ENGINE) == "system";
+    if (change.speed.is_some() || engine_changed) && effective_system {
         next.speed = next.speed.map(|speed| speed.max(SYSTEM_LEAST));
     }
     let wanted = [change.toggle, change.faster, change.slower, change.hold];
@@ -256,7 +276,7 @@ pub(crate) fn summary(root: &Path) -> String {
     format!("{}，设的是 {} 倍，加速方式是{}",
         match s.on { Some(true) => "开着", Some(false) => "关着", None => "不知道开没开" },
         s.speed.map_or_else(unknown, |speed| speed.to_string()),
-        match s.engine.as_deref() { Some("system") => "系统组件", Some(_) => "游戏内", None => "不知道哪种" })
+        match s.engine.as_deref() { Some("system") => "系统组件", Some("game") => "游戏内", _ => "系统组件（默认）" })
 }
 
 async fn at_game<T: Send + 'static>(
@@ -272,7 +292,7 @@ async fn at_game<T: Send + 'static>(
 
 #[tauri::command]
 pub async fn launcher_get_game_speed(installation_id: String, center: State<'_, ExtensionCenter>) -> HubResult<GameSpeed> {
-    at_game(&installation_id, &center, read).await
+    at_game(&installation_id, &center, read_for_ui).await
 }
 
 #[tauri::command]
@@ -281,7 +301,14 @@ pub async fn launcher_save_game_speed(
     change: GameSpeedChange,
     center: State<'_, ExtensionCenter>,
 ) -> HubResult<GameSpeed> {
-    at_game(&installation_id, &center, move |root| save(root, change)).await
+    at_game(&installation_id, &center, move |root| {
+        let mut saved = save(root, change)?;
+        if saved.engine.is_none() {
+            saved.engine = Some(DEFAULT_ENGINE.to_string());
+        }
+        Ok(saved)
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -372,12 +399,19 @@ mod tests {
     #[test]
     fn the_way_is_one_of_two_and_goes_into_the_report() {
         let game = tempfile::tempdir().unwrap();
-        assert_eq!(summary(game.path()), "不知道开没开，设的是 不知道 倍，加速方式是不知道哪种");
+        assert_eq!(summary(game.path()), "不知道开没开，设的是 不知道 倍，加速方式是系统组件（默认）");
+        assert!(prefers_system(game.path()));
+        assert_eq!(read_for_ui(game.path()).unwrap().engine.as_deref(), Some("system"));
+        assert!(!game.path().join("xingshu").exists(), "defaulting for UI must not create game-speed.ini");
         assert_eq!(save(game.path(), change(serde_json::json!({ "engine": "magic" }))).unwrap_err().code, "GAME_SPEED_ENGINE");
         save(game.path(), change(serde_json::json!({ "on": true, "speed": 3 }))).unwrap();
         choose_engine(game.path(), true).unwrap();
+        assert!(prefers_system(game.path()));
         assert_eq!(summary(game.path()), "开着，设的是 3 倍，加速方式是系统组件");
         choose_engine(game.path(), false).unwrap();
+        assert!(!prefers_system(game.path()));
+        assert_eq!(read_for_ui(game.path()).unwrap().engine.as_deref(), Some("game"));
+        assert_eq!(summary(game.path()), "开着，设的是 3 倍，加速方式是游戏内");
         assert_eq!(fs::read_to_string(game.path().join(FILE)).unwrap(), "from=launcher\non=1\nengine=game\nspeed=3.00\n");
     }
 
@@ -392,6 +426,25 @@ mod tests {
         leave_system(game.path()).unwrap();
         assert_eq!(read(game.path()).unwrap().engine.as_deref(), Some("game"));
         assert_eq!(speed(serde_json::json!({ "speed": 0.1 })), Some(0.1));
+    }
+
+    #[test]
+    fn the_speed_stays_in_range() {
+        let game = tempfile::tempdir().unwrap();
+        for speed in [0.0, 0.09, 100.01, -2.0, 1e300] {
+            assert_eq!(save(game.path(), GameSpeedChange { speed: Some(speed), ..Default::default() }).unwrap_err().code, "GAME_SPEED_RANGE", "{speed}");
+        }
+        assert!(rounded(f64::NAN, SPEED).is_none() && rounded(f64::INFINITY, SPEED).is_none());
+        for step in [0.0, 0.04, 10.01, -1.0] {
+            assert_eq!(save(game.path(), GameSpeedChange { step: Some(step), ..Default::default() }).unwrap_err().code, "GAME_SPEED_RANGE", "{step}");
+        }
+        assert_eq!(save(game.path(), GameSpeedChange { step: Some(0.25), ..Default::default() }).unwrap().step, Some(0.25));
+        // When engine is unset, PC defaults to system (min 0.25); explicit game engine allows down to 0.1.
+        assert_eq!(save(game.path(), GameSpeedChange { speed: Some(0.1), ..Default::default() }).unwrap().speed, Some(0.25));
+        assert_eq!(save(game.path(), GameSpeedChange { engine: Some("game".into()), speed: Some(0.1), ..Default::default() }).unwrap().speed, Some(0.1));
+        for speed in [0.25, 10.0, 100.0] {
+            assert_eq!(save(game.path(), GameSpeedChange { speed: Some(speed), ..Default::default() }).unwrap().speed, Some(speed));
+        }
     }
 
     #[test]
@@ -431,21 +484,5 @@ mod tests {
         save(game.path(), change(serde_json::json!({ "faster": "", "slower": "" }))).unwrap();
         save(game.path(), change(serde_json::json!({ "slower": "Alt+Minus" }))).unwrap();
         assert_eq!(save(game.path(), change(serde_json::json!({ "hold": "Alt+Minus" }))).unwrap_err().code, "GAME_SPEED_KEY_TAKEN");
-    }
-
-    #[test]
-    fn the_speed_stays_in_range() {
-        let game = tempfile::tempdir().unwrap();
-        for speed in [0.0, 0.09, 100.01, -2.0, 1e300] {
-            assert_eq!(save(game.path(), GameSpeedChange { speed: Some(speed), ..Default::default() }).unwrap_err().code, "GAME_SPEED_RANGE", "{speed}");
-        }
-        assert!(rounded(f64::NAN, SPEED).is_none() && rounded(f64::INFINITY, SPEED).is_none());
-        for step in [0.0, 0.04, 10.01, -1.0] {
-            assert_eq!(save(game.path(), GameSpeedChange { step: Some(step), ..Default::default() }).unwrap_err().code, "GAME_SPEED_RANGE", "{step}");
-        }
-        assert_eq!(save(game.path(), GameSpeedChange { step: Some(0.25), ..Default::default() }).unwrap().step, Some(0.25));
-        for speed in [0.1, 10.0, 100.0] {
-            assert_eq!(save(game.path(), GameSpeedChange { speed: Some(speed), ..Default::default() }).unwrap().speed, Some(speed));
-        }
     }
 }

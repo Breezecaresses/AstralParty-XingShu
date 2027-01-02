@@ -20,10 +20,13 @@ namespace XingShuRuntime.Features
         private static double _nextLook;
 
         internal static XingShuSpeedEngineMode CurrentEngine => _currentEngine;
+        internal static XingShuSpeedEngineMode DefaultEngine => (XingShuSpeedEngineMode)SpeedRules.DefaultEngineMode(SupportsNativeEngine);
         internal static bool IsInitialized => _initialized;
         internal static bool SupportsNativeEngine => Application.platform == RuntimePlatform.WindowsPlayer || Application.platform == RuntimePlatform.WindowsEditor;
 
         internal static bool IsNativeAvailable => XingShuNativeSpeedAdapter.IsAvailable;
+        internal static bool UsingNative => SpeedRules.UsesNativeClock(SupportsNativeEngine, (int)_currentEngine, IsNativeAvailable, XingShuNativeSpeedAdapter.LastRuntimeError);
+        internal static bool IsFallingBackToManaged => SpeedRules.FallsBackToManaged(SupportsNativeEngine, (int)_currentEngine, IsNativeAvailable, XingShuNativeSpeedAdapter.LastRuntimeError);
         internal static XingShuNativeSpeedAdapter.NativeAdapterStatus NativeStatus => XingShuNativeSpeedAdapter.Status;
         internal static string NativeStatusDescription => XingShuNativeSpeedAdapter.GetStatusDescription();
 
@@ -38,13 +41,13 @@ namespace XingShuRuntime.Features
 
         internal static void SetSmartPauseEnabled(bool enabled) => SpeedSettings.MyTurn = enabled ? 1f : 0f;
 
-        internal static float ManagedEffectiveSpeed => _currentEngine == XingShuSpeedEngineMode.ManagedXingShu ? GameSpeedControllerGUI.EffectiveTimeScale : 1f;
+        internal static float ManagedEffectiveSpeed => !UsingNative ? GameSpeedControllerGUI.EffectiveTimeScale : 1f;
 
         internal static float NativeEffectiveSpeed
         {
             get
             {
-                if (_currentEngine != XingShuSpeedEngineMode.NativeHook || !XingShuNativeSpeedAdapter.IsAvailable) return 1f;
+                if (!UsingNative) return 1f;
                 float speed = XingShuNativeSpeedAdapter.GetEffectiveSpeed();
                 return speed > .01f ? speed : 1f;
             }
@@ -75,12 +78,12 @@ namespace XingShuRuntime.Features
             if (_initialized) return;
             _initialized = true;
             LoadNative();
-            int saved = XingShuConfigService.GetInt(XingShuConfigKeys.GameSpeedEngineMode, XingShuConfigKeys.GameSpeedEngineModeDefault);
-            _currentEngine = SupportsNativeEngine && saved == (int)XingShuSpeedEngineMode.NativeHook
-                ? XingShuSpeedEngineMode.NativeHook
-                : XingShuSpeedEngineMode.ManagedXingShu;
+            int? saved = XingShuConfigService.HasKey(XingShuConfigKeys.GameSpeedEngineMode)
+                ? XingShuConfigService.GetInt(XingShuConfigKeys.GameSpeedEngineMode, (int)DefaultEngine)
+                : (int?)null;
+            _currentEngine = (XingShuSpeedEngineMode)SpeedRules.ResolveRequestedEngine(SupportsNativeEngine, saved);
             Look(force: true);
-            Debug.Log($"[XingShu SpeedCoordinator] 加速方式 = {_currentEngine}, 系统组件 = {XingShuNativeSpeedAdapter.Status}");
+            Debug.Log($"[XingShu SpeedCoordinator] 加速方式 = {_currentEngine}, 系统组件 = {XingShuNativeSpeedAdapter.Status}, 实际使用系统组件 = {UsingNative}");
         }
 
         private static void Look(bool force)
@@ -90,6 +93,11 @@ namespace XingShuRuntime.Features
             if (!force && now < _nextLook) return;
             _nextLook = now + LookAgain;
             if (!XingShuNativeSpeedAdapter.CheckAvailability(forceRefresh: true)) return;
+            // 若此前在组件未就绪时自动回退到“游戏内”加速，先恢复 Time.timeScale = 1 再交给系统组件，避免叠加。
+            if (_currentEngine == XingShuSpeedEngineMode.NativeHook)
+            {
+                GameSpeedControllerGUI.Instance?.ForceEffectiveResetToOne();
+            }
             // 从原速开始，之后每帧由控制器给出倍数。
             XingShuNativeSpeedAdapter.Reset();
             SpeedControls.Changed();
@@ -145,7 +153,7 @@ namespace XingShuRuntime.Features
         /// <summary>把这一帧该用的倍数交给系统组件；和上一次相同时不会重复写。</summary>
         internal static void Drive(float speed)
         {
-            if (_currentEngine != XingShuSpeedEngineMode.NativeHook || !IsNativeAvailable) return;
+            if (!UsingNative) return;
             bool on = !SpeedRules.IsNormal(speed);
             XingShuNativeSpeedAdapter.Drive(on, on ? Mathf.Clamp(speed, XingShuConfigKeys.NativeSpeedValueMin, XingShuNativeSpeedAdapter.Most) : 1f);
         }

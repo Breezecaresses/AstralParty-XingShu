@@ -1255,7 +1255,21 @@ async fn install_core_component_for_game(
     let result = install_core(game, &bundle, launching, replace_conflicts, &Online(app), &|stage, done, total, percent, detail| {
         emit_component_progress(app, &game.platform, stage, done, total, percent, detail);
     }).await;
-    if result.is_ok() { notify_module_panel_changed(app); }
+    if result.is_ok() {
+        if !launching {
+            let game_owned = game.clone();
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                if installed_module_state(&game_owned, "game-speed").is_ok_and(|s| s == "enabled") {
+                    if let Ok((root, exe)) = canonical_game(&game_owned) {
+                        let running = is_game_running(&game_owned);
+                        crate::system_clock::ensure_default_installed(&root, &exe, running);
+                    }
+                }
+            })
+            .await;
+        }
+        notify_module_panel_changed(app);
+    }
     result
 }
 
@@ -1659,6 +1673,16 @@ pub async fn launcher_start(installation_id: String, center: State<'_, Extension
     let (root, exe) = canonical_game(&game)?;
     crate::workshop::recover_interrupted_plugins(&root, &game)?;
     if has_unsettled_runtime(&game, &root) { settle_before_start(&game, cached_or_embedded_core_manifest()).await; }
+    // Ensure PC default system clock component is installed/upgraded before launch when game-speed is active.
+    if installed_module_state(&game, "game-speed").is_ok_and(|s| s == "enabled") {
+        let root_for_clock = root.clone();
+        let exe_for_clock = exe.clone();
+        let running = is_game_running(&game);
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            crate::system_clock::ensure_default_installed(&root_for_clock, &exe_for_clock, running);
+        })
+        .await;
+    }
     // Non-Steam launch is limited to a recognized game binary's install root.
     if !game.platform.starts_with("STEAM_") {
         let bundle = resolve_core_manifest(false).await?;
@@ -2073,6 +2097,9 @@ fn install_official_module_sync(
         if target.is_file() {
             module.normalize_marker_if_matched(&target)?;
             let _ = std::fs::remove_file(&disabled_target);
+            if module.id == "game-speed" {
+                crate::system_clock::ensure_default_installed(&root, &exe, false);
+            }
             return Ok("skipped");
         }
         module.normalize_marker_if_matched(&disabled_target)?;
@@ -2080,12 +2107,18 @@ fn install_official_module_sync(
             std::fs::create_dir_all(parent).map_err(|e| error("MOD_TOGGLE", e.to_string()))?;
         }
         std::fs::rename(&disabled_target, &target).map_err(|e| error("MOD_TOGGLE", e.to_string()))?;
+        if module.id == "game-speed" {
+            crate::system_clock::ensure_default_installed(&root, &exe, false);
+        }
         return Ok("enabled");
     }
 
     if target.is_file() {
         // verify_marker_if_present already proved this is an authentic official marker.
         module.normalize_marker_if_matched(&target)?;
+        if module.id == "game-speed" {
+            crate::system_clock::ensure_default_installed(&root, &exe, false);
+        }
         return Ok("skipped");
     }
     if target.exists() && records.is_empty() {
@@ -2112,6 +2145,9 @@ fn install_official_module_sync(
         .install_mod_package_in_locked_root(file.path(), game)?;
     if transaction.state != "COMPLETED" {
         return Err(error("MOD_INSTALL", "模组安装未完成。"));
+    }
+    if module.id == "game-speed" {
+        crate::system_clock::ensure_default_installed(&root, &exe, false);
     }
     Ok("installed")
 }
@@ -2259,6 +2295,9 @@ fn toggle_module_sync(
         if source.is_file() {
             std::fs::remove_file(source).map_err(|e| error("MOD_TOGGLE", e.to_string()))?;
         }
+        if enabled && module.id == "game-speed" {
+            crate::system_clock::ensure_default_installed(&root, &exe, false);
+        }
         return Ok(next_state);
     }
     if !source.is_file() {
@@ -2268,6 +2307,9 @@ fn toggle_module_sync(
     let parent = target.parent().ok_or_else(|| error("MOD_PATH", "无效的模块路径。"))?;
     std::fs::create_dir_all(parent).map_err(|e| error("MOD_TOGGLE", e.to_string()))?;
     std::fs::rename(source, target).map_err(|e| error("MOD_TOGGLE", e.to_string()))?;
+    if enabled && module.id == "game-speed" {
+        crate::system_clock::ensure_default_installed(&root, &exe, false);
+    }
     Ok(next_state)
 }
 
@@ -2403,6 +2445,15 @@ pub async fn launcher_install_all_official_mods(
 
         match pre {
             "already_active" => {
+                if module.id == "game-speed" {
+                    let game_owned = game.clone();
+                    let _ = tauri::async_runtime::spawn_blocking(move || {
+                        if let Ok((root, exe)) = canonical_game(&game_owned) {
+                            crate::system_clock::ensure_default_installed(&root, &exe, false);
+                        }
+                    })
+                    .await;
+                }
                 skipped_count += 1;
             }
             "disabled" => {
@@ -3354,5 +3405,64 @@ mod tests {
         assert!(p0.is_file());
         assert!(p1.is_file());
         assert!(p2.is_file());
+    }
+
+    #[test]
+    fn game_speed_module_install_and_toggle_auto_deploys_system_clock_and_respects_overrides() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("AstralParty_CN.exe");
+        let mut pe64 = vec![0u8; 0x80];
+        pe64[0..2].copy_from_slice(b"MZ");
+        pe64[0x3c..0x40].copy_from_slice(&0x40u32.to_le_bytes());
+        pe64[0x40..0x46].copy_from_slice(b"PE\0\0\x64\x86");
+        std::fs::write(&exe, &pe64).unwrap();
+        std::fs::write(dir.path().join("GameAssembly.dll"), b"stub-ga").unwrap();
+        std::fs::create_dir_all(dir.path().join("AstralParty_CN_Data")).unwrap();
+        let backup_root = dir.path().join("backups");
+        let db = crate::storage::database::Database::in_memory().unwrap();
+        let game = GameInstallation {
+            id: "inst-speed-default".to_string(),
+            platform: "STEAM_CN".to_string(),
+            platform_app_id: None,
+            install_path: dir.path().to_string_lossy().to_string(),
+            executable_path: Some(exe.to_string_lossy().to_string()),
+            detected_build_id: None,
+            detected_version: None,
+            detection_method: "TEST".to_string(),
+            is_valid: true,
+            is_primary: true,
+            last_verified_at: None,
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+        };
+        let speed = ModuleDefinition {
+            id: "game-speed".to_string(),
+            name: "游戏变速".to_string(),
+            description: "测试".to_string(),
+            min_runtime_version: None,
+        };
+        let dll = dir.path().join(crate::system_clock::FILE);
+
+        // 1) Installing game-speed deploys built-in version.dll by default on 64-bit PC.
+        let archive = build_official_module_xspkg(&speed).unwrap();
+        assert_eq!(
+            install_official_module_sync(&db, &backup_root, &game, &speed, archive, false).unwrap(),
+            "installed"
+        );
+        assert!(crate::system_clock::is_ours(&dll));
+
+        // 2) Removing version.dll + choosing engine=game -> re-enabling game-speed respects engine=game.
+        assert!(crate::system_clock::take_away(dir.path()).unwrap());
+        crate::game_speed::choose_engine(dir.path(), false).unwrap();
+        assert_eq!(toggle_module_sync(&game, &speed, false).unwrap(), "disabled");
+        assert_eq!(toggle_module_sync(&game, &speed, true).unwrap(), "enabled");
+        assert!(!dll.exists());
+
+        // 3) Choosing engine=system again + foreign version.dll present -> toggle never overwrites foreign DLL.
+        crate::game_speed::choose_engine(dir.path(), true).unwrap();
+        std::fs::write(&dll, b"foreign-version-dll").unwrap();
+        assert_eq!(toggle_module_sync(&game, &speed, false).unwrap(), "disabled");
+        assert_eq!(toggle_module_sync(&game, &speed, true).unwrap(), "enabled");
+        assert_eq!(std::fs::read(&dll).unwrap(), b"foreign-version-dll");
     }
 }
