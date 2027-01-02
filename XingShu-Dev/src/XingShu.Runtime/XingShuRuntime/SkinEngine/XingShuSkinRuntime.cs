@@ -47,7 +47,6 @@ namespace XingShuRuntime.SkinEngine
         private SkinVfxDirector _vfx;
         private SkinBattleChoreographer _choreographer;
         private SkinActorDriver _driver;
-        private int _audioInterceptLogCount;
 
         private bool _masterEnabled = true;
         private string _skinsDirectory = string.Empty;
@@ -204,13 +203,7 @@ namespace XingShuRuntime.SkinEngine
                 }
                 catch { }
 
-                bool ok = inst._audio.PlayFile(rule.FullPath, rule.Volume * volScale);
-                if (ok && inst._audioInterceptLogCount < 15)
-                {
-                    inst._audioInterceptLogCount++;
-                    XingShuRuntimeHost.LogLifecycle($"[XingShu SkinAudio] 拦截替换语音/音效: {evt.EventName} -> {Path.GetFileName(rule.FullPath)} (vol={rule.Volume * volScale:0.##})");
-                }
-                return ok;
+                return inst._audio.PlayFile(rule.FullPath, rule.Volume * volScale);
             }
             catch
             {

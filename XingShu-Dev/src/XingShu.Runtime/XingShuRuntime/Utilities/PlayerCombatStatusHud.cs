@@ -48,7 +48,7 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         internal PlayerHeadView Head;
         internal PlayerHeadTop Top;
         internal HeadSpot Spot;
-        internal float NextText, ThoughtUntil, HiddenUntil;
+        internal double NextText, ThoughtUntil, HiddenUntil;
         // Its full size for PlateCrowd.
         internal Vector2 Full;
         internal GComponent Panel;
@@ -103,10 +103,11 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
     private bool _showFigure = XingShuConfigKeys.PlayerCombatHudShowFigureDefault;
 
     private GComponent _attachedHeadLayer;
-    private float _nextTextRefresh, _nextErrorLog;
+    private double _nextTextRefresh, _nextErrorLog;
     // How large the plates over the heads are because of the camera, since when that is so, and
     // the one of these sizes they are drawn for.
-    private float _headZoom = 1f, _headZoomFrom, _headDrawnZoom = 1f;
+    private float _headZoom = 1f, _headDrawnZoom = 1f;
+    private double _headZoomFrom;
     // When there have been plates over the heads, and what makes a screen pixel of them full size.
     private int _headFrame;
     private float _headFull = 1f;
@@ -406,8 +407,9 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
     // plates were gone.
     private void LogError(Exception ex)
     {
-        if (Time.unscaledTime < _nextErrorLog) return;
-        _nextErrorLog = Time.unscaledTime + 10f;
+        double now = ThinkingClock.RealSeconds();
+        if (now < _nextErrorLog) return;
+        _nextErrorLog = now + 10d;
         XingShu.Runtime.XingShuRuntimeHost.LogLifecycle("[XingShu PlayerHud] " + ex);
     }
 
@@ -446,7 +448,8 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
             return;
         }
 
-        bool refreshText = Time.unscaledTime >= _nextTextRefresh;
+        double now = ThinkingClock.RealSeconds();
+        bool refreshText = now >= _nextTextRefresh;
         EnsureBuffSignalBound(logic);
         if (_showCd)
         {
@@ -454,7 +457,7 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         }
         if (refreshText)
         {
-            _nextTextRefresh = Time.unscaledTime + TextRefreshIntervalSeconds;
+            _nextTextRefresh = now + TextRefreshIntervalSeconds;
         }
 
         try
@@ -518,6 +521,7 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         float pixel = PlayerHeadLayout.Coarser(1f / (usual * unit.x), _headDrawnZoom);
         if (refreshText || _headCovers.Count == 0) CollectHeadCovers(battleInfoUi, margin);
         bool busy = false, drawn = false;
+        double now = ThinkingClock.RealSeconds();
 
         for (int i = 0; i < players.Count; i++)
         {
@@ -539,21 +543,21 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
             if (head.x < 0f || head.x > Screen.width || headY > Screen.height + 24f * unit.y ||
                 HeadOwnerHidden(head.x, headY + .3f * (feetY - headY)))
             {
-                slot.HiddenUntil = Time.unscaledTime + ReturnDelaySeconds;
+                slot.HiddenUntil = now + ReturnDelaySeconds;
             }
-            if (Time.unscaledTime < slot.HiddenUntil) continue;
+            if (now < slot.HiddenUntil) continue;
 
             // Also in turns, except for a plate that is about to be drawn for the first time. Texts
             // do not count here: with few frames per second there is one in each of them.
             if ((!drawn || !slot.Head.Initialized || !slot.Panel.visible) && slot.Head.Fit(pixel, font)) busy = drawn = true;
             // The end of a round changes all plates at once. They take turns, one in every
             // frame, unless somebody has waited for too long.
-            float late = Time.unscaledTime - slot.NextText;
+            double late = now - slot.NextText;
             if (!slot.Head.Initialized || (slot.Head.HasContent && !slot.Panel.visible) ||
-                late > TextRefreshIntervalSeconds || (late >= 0f && !busy))
+                late > TextRefreshIntervalSeconds || (late >= 0d && !busy))
             {
                 RefreshHead(p, slot.Head);
-                slot.NextText = Time.unscaledTime + TextRefreshIntervalSeconds;
+                slot.NextText = now + TextRefreshIntervalSeconds;
                 busy = true;
             }
             if (!slot.Head.HasContent) continue;
@@ -609,7 +613,7 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
     private float HeadZoom()
     {
         float zoom = MapCameraProjection.LabelZoom >= 0.999f ? 1f : MapCameraProjection.HeadSize(MapCameraGUI.LeastHead);
-        float now = Time.unscaledTime;
+        double now = ThinkingClock.RealSeconds();
         if (Mathf.Abs(zoom - _headZoom) > .001f)
         {
             _headZoom = zoom;
@@ -732,8 +736,9 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         HeadSpot spot = slot.Spot;
         PlayerHeadSigns.Find(owner.EffectContainer, camera, spot.X, spot.Width * .5f, margin, out PlateBox sign, out PlateBox thought);
         spot.Carry(ref spot.Sign, sign, 1.5f * margin);
-        if (thought.W > 0f) slot.ThoughtUntil = Time.unscaledTime + ThoughtHoldSeconds;
-        else if (Time.unscaledTime < slot.ThoughtUntil) return;
+        double now = ThinkingClock.RealSeconds();
+        if (thought.W > 0f) slot.ThoughtUntil = now + ThoughtHoldSeconds;
+        else if (now < slot.ThoughtUntil) return;
         spot.Carry(ref spot.Thought, thought, 1.5f * margin);
     }
 

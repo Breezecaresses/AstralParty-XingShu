@@ -61,7 +61,8 @@ class MutatorAid(unittest.TestCase):
         self.assertNotIn("Slips.Put(", shop)
         settle = AID.split("private void Settle(", 1)[1].split("private void LookAround(", 1)[0]
         self.assertIn("bool shop = ReferenceEquals(spot, _till);", settle)
-        self.assertIn("GRoot.inst.width, shop && _shop is LandShopWindow, Time.unscaledTime", settle)
+        self.assertIn("double now = ThinkingClock.RealSeconds();", settle)
+        self.assertIn("GRoot.inst.width, shop && _shop is LandShopWindow, RealFloat(now)", settle)
 
     def test_the_server_messages_arrive_without_the_monster_module(self):
         for name in ("Use", "Round"):

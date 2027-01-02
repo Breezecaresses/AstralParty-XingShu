@@ -41,7 +41,7 @@ internal sealed class EmmaCardPeekRuntime : MonoBehaviour
     private bool _paneWasOpaque;
     private float _lastPaneWidth = -1f;
     private float _lastPaneHeight = -1f;
-    private float _nextIdlePollAt;
+    private double _nextIdlePollAt;
 
     private EventCallback0 _onHideClick;
     private EventCallback0 _onShowClick;
@@ -69,7 +69,7 @@ internal sealed class EmmaCardPeekRuntime : MonoBehaviour
             XingShuConfigService.Save();
             if (_instance != null)
             {
-                _instance._nextIdlePollAt = 0f;
+                _instance._nextIdlePollAt = 0d;
                 if (!value)
                 {
                     _instance.DetachAndRestore();
@@ -116,7 +116,7 @@ internal sealed class EmmaCardPeekRuntime : MonoBehaviour
     private void LateUpdate()
     {
         if (!_guard.Ready) return;
-        if ((_attachedWindow == null || !_isHidden) && Time.unscaledTime < _nextIdlePollAt) return;
+        if ((_attachedWindow == null || !_isHidden) && ThinkingClock.RealSeconds() < _nextIdlePollAt) return;
 
         try
         {
@@ -136,7 +136,7 @@ internal sealed class EmmaCardPeekRuntime : MonoBehaviour
         if (!moduleAllowed || !enabled)
         {
             if (_attachedWindow != null) DetachAndRestore();
-            _nextIdlePollAt = Time.unscaledTime + IdlePollSeconds;
+            _nextIdlePollAt = ThinkingClock.RealSeconds() + IdlePollSeconds;
             return;
         }
 
@@ -151,7 +151,7 @@ internal sealed class EmmaCardPeekRuntime : MonoBehaviour
         if (!shouldAttach || win == null || pane == null)
         {
             if (_attachedWindow != null) DetachAndRestore();
-            _nextIdlePollAt = Time.unscaledTime + IdlePollSeconds;
+            _nextIdlePollAt = ThinkingClock.RealSeconds() + IdlePollSeconds;
             return;
         }
 
@@ -164,7 +164,7 @@ internal sealed class EmmaCardPeekRuntime : MonoBehaviour
         SyncLayoutAndState();
         if (!_isHidden)
         {
-            _nextIdlePollAt = Time.unscaledTime + IdlePollSeconds;
+            _nextIdlePollAt = ThinkingClock.RealSeconds() + IdlePollSeconds;
         }
     }
 

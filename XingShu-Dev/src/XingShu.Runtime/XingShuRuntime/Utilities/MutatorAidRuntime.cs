@@ -46,7 +46,7 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
         internal readonly List<MutatorSaying> Sayings = new List<MutatorSaying>(2);
         internal readonly MutatorSlips Slips = new MutatorSlips();
         internal readonly StepAside Aside = new StepAside();
-        internal float Next;
+        internal double Next;
 
         internal void Hide()
         {
@@ -97,8 +97,11 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
     private readonly List<BattlePlayerData> _order = new List<BattlePlayerData>(4);
     private readonly MonsterHeadBadgeProvider _badge;
 
+    private static readonly double _clockOrigin = ThinkingClock.RealSeconds();
     private bool _enabled, _brief, _active, _voteLeft;
-    private float _scale, _again, _rollUntil;
+    private float _scale;
+    private double _again, _rollUntil;
+    private static float RealFloat(double now) => (float)Math.Max(0d, now - _clockOrigin);
     // _forEffects: how many of the sayings about the hand are about every effect card. After them comes the one about single cards.
     private int _stopCount, _points, _offered, _forEffects;
     private long _room, _started, _self;
@@ -222,8 +225,8 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
     {
         if (player == 0L || player != _self) return;
         _points = points;
-        _rollUntil = Time.unscaledTime + RollStays;
-        _again = 0f;
+        _rollUntil = ThinkingClock.RealSeconds() + RollStays;
+        _again = 0d;
     }
 
     private void Hear(Signal<long, int, int, bool> signal)
@@ -274,9 +277,10 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
         if (!_guard.Ready) return;
         try
         {
-            if (Time.unscaledTime >= _again)
+            double now = ThinkingClock.RealSeconds();
+            if (now >= _again)
             {
-                _again = Time.unscaledTime + LookAgain;
+                _again = now + LookAgain;
                 Look();
             }
             if (!_active || GRoot.inst == null || GRoot.inst.isDisposed) return;
@@ -570,7 +574,7 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
             return;
         }
         bool walks = self.CharacterInst != null && self.CharacterInst.canStep > 0;
-        if (_battle.curPlayerId != _self || !walks && Time.unscaledTime > _rollUntil)
+        if (_battle.curPlayerId != _self || !walks && ThinkingClock.RealSeconds() > _rollUntil)
         {
             _points = 0;
             return;
@@ -664,15 +668,16 @@ internal sealed class MutatorAidRuntime : MonoBehaviour
     // x, y: where they are as long as nothing else is there.
     private void Settle(Spot spot, float x, float y, float lean, float scale)
     {
-        if (!spot.Aside.There || Time.unscaledTime >= spot.Next)
+        double now = ThinkingClock.RealSeconds();
+        if (!spot.Aside.There || now >= spot.Next)
         {
-            spot.Next = Time.unscaledTime + BetweenLooks;
+            spot.Next = now + BetweenLooks;
             LookAround(spot);
             float rim = 7f * scale;
             // In a shop the players on the left are hidden. In that for cards, they are higher up.
             bool shop = ReferenceEquals(spot, _till);
             spot.Aside.Choose(new PanelBox(x - rim, y - rim, spot.Slips.Width + 2f * rim, spot.Slips.Height + 2f * rim), _around,
-                shop ? Margin * 2f : TeamPickLook.RowsRight + TeamPickLook.FromHand, GRoot.inst.width, shop && _shop is LandShopWindow, Time.unscaledTime);
+                shop ? Margin * 2f : TeamPickLook.RowsRight + TeamPickLook.FromHand, GRoot.inst.width, shop && _shop is LandShopWindow, RealFloat(now));
         }
         spot.Aside.Move(Time.unscaledDeltaTime);
         spot.Slips.Put(x + spot.Aside.X, y + spot.Aside.Y, lean, scale);

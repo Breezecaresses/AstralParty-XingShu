@@ -56,14 +56,11 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 	private double _nextHealingSync, _healingDeadline;
 	private double _lastHealingClock = ThinkingClock.RealSeconds(), _healingClock;
 	private int _healingSlot;
-	private readonly HashSet<long> _healingConfirmed = new HashSet<long>();
 	private readonly Queue<long> _healingRefresh = new Queue<long>();
 	private readonly HashSet<long> _healingQueued = new HashSet<long>();
-	private readonly Dictionary<long, int> _healingLastValues = new Dictionary<long, int>();
 	private GetHeroInfoS2C _healingReply;
 	private long _healingRequestPlayer, _healingRequestGeneration;
 	private string _healingRequestKey;
-	private bool _healingEffectRefresh;
 
 	private float _nextBind;
 
@@ -503,7 +500,6 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 			MatchLedger.Row row;
 			if (_live.Contains(pending) && _ledger.Rows.TryGetValue(pending, out row)) selected = row;
 		}
-		bool effectRefresh = selected != null;
 		for (int offset = 0; offset < 4 && selected == null; offset++)
 		{
 			int slot = (_healingSlot + offset) % 4;
@@ -520,7 +516,6 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 		_healingRequestPlayer = playerId;
 		_healingRequestGeneration = generation;
 		_healingRequestKey = key;
-		_healingEffectRefresh = effectRefresh;
 		var rpc = battle.RequestGetHeroInfoC2S(playerId);
 		if (rpc == null) { _ledger.Issue("服务器治疗统计请求暂不可用"); return; }
 		_healingRpc = rpc;
@@ -541,13 +536,6 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 				{
 					bool authoritative = !BattleConfig.IsPVE(SimpleSingletonProvider<GameLogicManager>.inst.room.curRoomInfo.MapType);
 					_ledger.ServerHealing(key, playerId, reply.TreatmentScore, authoritative);
-					int previous;
-					bool first = _healingConfirmed.Add(playerId);
-					if (first || effectRefresh || !_healingLastValues.TryGetValue(playerId, out previous) || previous != reply.TreatmentScore)
-						XingShu.Runtime.XingShuRuntimeHost.LogLifecycle(
-							"[Stats] Typed hero-info healing observed: slot=" + (selected.Slot + 1) + ", healing=" + reply.TreatmentScore + ", authoritative=" + authoritative +
-							", effectRefresh=" + effectRefresh + ", cached=" + playerData.TreatmentScore);
-					_healingLastValues[playerId] = reply.TreatmentScore;
 				}
 				else _ledger.Issue("服务器治疗统计暂未返回，保留已确认数据");
 			}
@@ -570,7 +558,6 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 		_healingReply = null;
 		_healingRequestPlayer = 0;
 		_healingRequestKey = null;
-		_healingEffectRefresh = false;
 	}
 
 	// Observes the decoded protocol message before the official handler applies it.
@@ -583,13 +570,6 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 			if (message == null || instance == null || instance._healingRequestPlayer != message.PlayerId ||
 				!instance.SameContext(instance._battle, instance._healingRequestKey, instance._healingRequestGeneration)) return;
 			instance._healingReply = message;
-			MatchLedger.Row row;
-			if (!instance._ledger.Rows.TryGetValue(message.PlayerId, out row)) return;
-			int previous;
-			if (instance._healingEffectRefresh || !instance._healingLastValues.TryGetValue(message.PlayerId, out previous) || previous != message.TreatmentScore)
-				XingShu.Runtime.XingShuRuntimeHost.LogLifecycle("[Stats] Typed hero-info reply: slot=" + (row.Slot + 1) +
-					", healing=" + message.TreatmentScore + ", damage=" + message.TotalDamage + ", kills=" + message.KillCount +
-					", deaths=" + message.TotalDie + ", taken=" + message.TotalInjured);
 		}
 		catch (Exception ex) { Debug.LogWarning("[XingShu Stats] Hero-info observation: " + ex.GetType().Name); }
 	}
@@ -842,11 +822,6 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 				transfer.Sender.ToString(CultureInfo.InvariantCulture) + ":" +
 				transfer.Recipient.ToString(CultureInfo.InvariantCulture);
 			_ledger.Transfer(key, uniqueId, transfer.Sender, transfer.Recipient, transfer.Amount);
-			XingShu.Runtime.XingShuRuntimeHost.LogLifecycle(
-				"[Stats] Skill transfer observed: causeId=" + message.Cause.Id +
-				", sender=" + transfer.Sender +
-				", recipient=" + transfer.Recipient +
-				", amount=" + transfer.Amount);
 		}
 		_nextRefresh = 0f;
 	}
@@ -952,14 +927,6 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 							QueueHealingRefresh(message.PlayerId);
 							if (!_live.Contains(healingSource))
 								foreach (var id in _live) QueueHealingRefresh(id);
-							MatchLedger.Row target, source;
-							_ledger.Rows.TryGetValue(message.PlayerId, out target);
-							_ledger.Rows.TryGetValue(healingSource, out source);
-							XingShu.Runtime.XingShuRuntimeHost.LogLifecycle(
-								"[Stats] Healing effect observed: targetSlot=" + (target == null ? 0 : target.Slot + 1) +
-								", sourceSlot=" + (source == null ? 0 : source.Slot + 1) +
-								", effect=" + message.ChangeHp + ", reportedChange=" + message.RealChangeHp +
-								", before=" + message.OriHp + ", after=" + message.CurrHp + ", max=" + message.MaxHp);
 						}
 					}
 				}
@@ -1004,10 +971,8 @@ public sealed class BattleStatsOverlay : MonoBehaviour
 		DetachHealing();
 		_nextHealingSync = 0;
 		_healingSlot = 0;
-		_healingConfirmed.Clear();
 		_healingRefresh.Clear();
 		_healingQueued.Clear();
-		_healingLastValues.Clear();
 		_goldSeen.Clear();
 		_skillTransferSeen.Clear();
 		_skillTransferSeq = 0;

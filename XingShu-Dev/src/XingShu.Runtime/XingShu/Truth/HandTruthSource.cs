@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
 using GameLogic;
 using Tools;
 using XingShuRuntime.Utilities;
@@ -471,11 +470,16 @@ namespace XingShu.Truth
         {
             lock (_syncRoot)
             {
+                var ids = new HashSet<long>();
                 if (_currentSnapshot != null && _currentSnapshot.Players != null)
                 {
-                    return new HashSet<long>(_currentSnapshot.Players.Select(p => p.PlayerId));
+                    for (int i = 0; i < _currentSnapshot.Players.Count; i++)
+                    {
+                        var player = _currentSnapshot.Players[i];
+                        if (player != null) ids.Add(player.PlayerId);
+                    }
                 }
-                return new HashSet<long>();
+                return ids;
             }
         }
 
@@ -724,6 +728,80 @@ namespace XingShu.Truth
             catch { }
         }
 
+        private sealed class PvePlayerDraft
+        {
+            public long PlayerId;
+            public int Slot;
+            public string PlayerName;
+            public bool IsSelf;
+            public bool IsBot;
+            public bool IsAuthoritative;
+            public int HandCount;
+            public string StatusDescription;
+            public string LastPendingReason;
+            public int LastPendingHeldCount = -1;
+            public string CachedPendingStatus;
+            public readonly List<int> CardIds = new List<int>(16);
+        }
+
+        private static readonly object _pveScratchLock = new object();
+        private static readonly HashSet<long> _pveActiveHeroIds = new HashSet<long>();
+        private static readonly List<PvePlayerDraft> _pveDraftPool = new List<PvePlayerDraft>(8);
+
+        private static bool SnapshotMatchesPveDrafts(
+            HandTruthSnapshot cur,
+            HandTruthSourceMode mode,
+            long roomId,
+            long epoch,
+            long sequence,
+            int draftCount)
+        {
+            if (cur == null
+                || cur.SourceMode != mode
+                || cur.RoomId != roomId
+                || cur.Epoch != epoch
+                || cur.Sequence != sequence
+                || cur.Players == null
+                || cur.Players.Count != draftCount)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < draftCount; i++)
+            {
+                PlayerTruthState existing = cur.Players[i];
+                PvePlayerDraft draft = _pveDraftPool[i];
+                if (existing == null
+                    || existing.PlayerId != draft.PlayerId
+                    || existing.Slot != draft.Slot
+                    || existing.IsSelf != draft.IsSelf
+                    || existing.IsBot != draft.IsBot
+                    || existing.IsAuthoritative != draft.IsAuthoritative
+                    || existing.HandCount != draft.HandCount
+                    || !string.Equals(existing.PlayerName, draft.PlayerName, StringComparison.Ordinal)
+                    || !string.Equals(existing.StatusDescription, draft.StatusDescription, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                IReadOnlyList<int> curCards = existing.CardIds;
+                int curCardCount = curCards != null ? curCards.Count : 0;
+                if (curCardCount != draft.CardIds.Count)
+                {
+                    return false;
+                }
+                for (int j = 0; j < curCardCount; j++)
+                {
+                    if (curCards[j] != draft.CardIds[j])
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
         /// <summary>
         /// Synchronizes hand truth from local PVE match data structures.
         /// Strictly enforces:
@@ -750,152 +828,242 @@ namespace XingShu.Truth
             bool hasHubMirror = SpectatorStateStore.IsInSpectatorSession() && SpectatorStateStore.RoomId == (int)roomInfo.Id;
 
             HandTruthSourceMode mode = hasHubMirror ? HandTruthSourceMode.HUB_MIRROR_FROM_SPECTATOR : HandTruthSourceMode.LOCAL_PVE_AUTHORITATIVE;
+            long targetEpoch = hasHubMirror ? SpectatorStateStore.SpectatorSessionEpoch : 1;
+            long targetSequence = hasHubMirror ? SpectatorStateStore.SequenceNumber : (long)roomInfo.Round;
 
-            // Collect active hero player IDs
-            HashSet<long> activeHeroIds = new HashSet<long>();
-            if (roomInfo.Players != null && roomInfo.Players.Count > 0)
+            HandTruthSnapshot newSnap = null;
+            lock (_pveScratchLock)
             {
-                foreach (var p in roomInfo.Players)
+                // Collect active hero player IDs without per-call HashSet allocation
+                _pveActiveHeroIds.Clear();
+                if (roomInfo.Players != null && roomInfo.Players.Count > 0)
                 {
-                    if (p != null && p.Id > 0) activeHeroIds.Add(p.Id);
-                }
-            }
-            if (activeHeroIds.Count == 0)
-            {
-                foreach (BattlePlayerData bpd in battle.PlayerDatas)
-                {
-                    if (bpd?.player != null && bpd.player.Id > 0 && bpd.characterType == CharacterType.Hero)
+                    for (int i = 0; i < roomInfo.Players.Count; i++)
                     {
-                        activeHeroIds.Add(bpd.player.Id);
+                        var p = roomInfo.Players[i];
+                        if (p != null && p.Id > 0) _pveActiveHeroIds.Add(p.Id);
                     }
                 }
-            }
-
-            var playersList = new List<PlayerTruthState>();
-            var handsDict = new Dictionary<long, IReadOnlyList<int>>();
-
-            foreach (BattlePlayerData bpd in battle.PlayerDatas)
-            {
-                if (bpd?.player == null) continue;
-
-                // STRICT FILTER: Exclude all non-Hero entities (Monsters, Bosses, Event triggers)
-                if (bpd.characterType != CharacterType.Hero) continue;
-
-                long pid = bpd.player.Id;
-                if (activeHeroIds.Count > 0 && !activeHeroIds.Contains(pid)) continue;
-
-                bool isSelf = (account != null && account.IsSelf(pid));
-                bool isBot = bpd.player.IsBot;
-                string pName = bpd.player.GetNick();
-                int slot = bpd.player.Slot;
-
-                List<int> cardIds = new List<int>();
-                bool isAuth = false;
-                string statusDesc = "";
-
-                if (isSelf)
+                if (_pveActiveHeroIds.Count == 0)
                 {
-                    // Self player hand is 100% authoritative from local container
-                    var container = bpd.cardContainer ?? battle.GetSelfPlayerData()?.cardContainer;
-                    if (container?._HandCards != null)
+                    for (int i = 0; i < battle.PlayerDatas.Count; i++)
                     {
-                        foreach (var hc in container._HandCards)
+                        BattlePlayerData bpd = battle.PlayerDatas[i];
+                        if (bpd?.player != null && bpd.player.Id > 0 && bpd.characterType == CharacterType.Hero)
                         {
-                            if (hc != null)
+                            _pveActiveHeroIds.Add(bpd.player.Id);
+                        }
+                    }
+                }
+
+                int draftCount = 0;
+                for (int idx = 0; idx < battle.PlayerDatas.Count; idx++)
+                {
+                    BattlePlayerData bpd = battle.PlayerDatas[idx];
+                    if (bpd?.player == null) continue;
+
+                    // STRICT FILTER: Exclude all non-Hero entities (Monsters, Bosses, Event triggers)
+                    if (bpd.characterType != CharacterType.Hero) continue;
+
+                    long pid = bpd.player.Id;
+                    if (_pveActiveHeroIds.Count > 0 && !_pveActiveHeroIds.Contains(pid)) continue;
+
+                    if (draftCount >= _pveDraftPool.Count)
+                    {
+                        _pveDraftPool.Add(new PvePlayerDraft());
+                    }
+                    PvePlayerDraft draft = _pveDraftPool[draftCount++];
+                    draft.PlayerId = pid;
+                    draft.Slot = bpd.player.Slot;
+                    draft.PlayerName = bpd.player.GetNick();
+                    draft.IsSelf = (account != null && account.IsSelf(pid));
+                    draft.IsBot = bpd.player.IsBot;
+                    draft.CardIds.Clear();
+
+                    bool isAuth = false;
+                    string statusDesc;
+
+                    if (draft.IsSelf)
+                    {
+                        // Self player hand is 100% authoritative from local container
+                        var container = bpd.cardContainer ?? battle.GetSelfPlayerData()?.cardContainer;
+                        if (container?._HandCards != null)
+                        {
+                            for (int i = 0; i < container._HandCards.Count; i++)
                             {
-                                int cid = (hc.CardId > 0) ? hc.CardId : ((hc.Config != null) ? hc.Config.Id : hc.CardId);
-                                if (cid > 0) cardIds.Add(cid);
+                                var hc = container._HandCards[i];
+                                if (hc != null)
+                                {
+                                    int cid = (hc.CardId > 0) ? hc.CardId : ((hc.Config != null) ? hc.Config.Id : hc.CardId);
+                                    if (cid > 0) draft.CardIds.Add(cid);
+                                }
+                            }
+                        }
+                        isAuth = true;
+                        statusDesc = "本地己方权威手牌";
+                    }
+                    else if (TryGetTeammateMirrorHand(roomInfo.Id, pid, out var mirrorCards))
+                    {
+                        if (mirrorCards != null)
+                        {
+                            for (int i = 0; i < mirrorCards.Count; i++)
+                            {
+                                draft.CardIds.Add(mirrorCards[i]);
+                            }
+                        }
+                        isAuth = true;
+                        statusDesc = "云端/观战镜像权威手牌";
+                    }
+                    else
+                    {
+                        // Bot or teammate without a fresh spectator/cloud snapshot.
+                        // Decision A: If local container._HandCards has all valid CardId > 0 and matches live CardCount, sample directly
+                        bool decisionASucceeded = false;
+                        var container = bpd.cardContainer;
+                        if (container?._HandCards != null && container._HandCards.Count > 0
+                            && container._HandCards.Count == container.CardCount)
+                        {
+                            bool allValid = true;
+                            for (int i = 0; i < container._HandCards.Count; i++)
+                            {
+                                var hc = container._HandCards[i];
+                                int cid = hc != null ? ((hc.CardId > 0) ? hc.CardId : (hc.Config != null ? hc.Config.Id : 0)) : 0;
+                                if (cid <= 0)
+                                {
+                                    allValid = false;
+                                    break;
+                                }
+                            }
+                            if (allValid)
+                            {
+                                for (int i = 0; i < container._HandCards.Count; i++)
+                                {
+                                    var hc = container._HandCards[i];
+                                    int cid = (hc.CardId > 0) ? hc.CardId : hc.Config.Id;
+                                    draft.CardIds.Add(cid);
+                                }
+                                if (draft.CardIds.Count > 0)
+                                {
+                                    decisionASucceeded = true;
+                                    isAuth = true;
+                                    statusDesc = "本地Bot权威手牌(决策A)";
+                                }
+                                else
+                                {
+                                    statusDesc = "";
+                                }
+                            }
+                            else
+                            {
+                                statusDesc = "";
+                            }
+                        }
+                        else
+                        {
+                            statusDesc = "";
+                        }
+
+                        // Decision B: Cards are masked or local _HandCards is a stale snapshot with mismatched count
+                        if (!decisionASucceeded)
+                        {
+                            // DO NOT fabricate fake unknown cards! Truthfully retain count only.
+                            int heldCount = (container != null) ? container.CardCount : 0;
+                            draft.CardIds.Clear();
+                            isAuth = false;
+                            if (heldCount > 0)
+                            {
+                                string pendingReason = GetPendingHandReason();
+                                if (!string.Equals(draft.LastPendingReason, pendingReason, StringComparison.Ordinal)
+                                    || draft.LastPendingHeldCount != heldCount
+                                    || draft.CachedPendingStatus == null)
+                                {
+                                    draft.LastPendingReason = pendingReason;
+                                    draft.LastPendingHeldCount = heldCount;
+                                    draft.CachedPendingStatus = $"{pendingReason} (持有 {heldCount} 张)";
+                                }
+                                statusDesc = draft.CachedPendingStatus;
+                            }
+                            else
+                            {
+                                statusDesc = "无手牌 (0 张)";
                             }
                         }
                     }
-                    isAuth = true;
-                    statusDesc = "本地己方权威手牌";
+
+                    draft.IsAuthoritative = isAuth;
+                    draft.HandCount = isAuth ? draft.CardIds.Count : (bpd.cardContainer?.CardCount ?? 0);
+                    draft.StatusDescription = statusDesc;
                 }
-                else if (TryGetTeammateMirrorHand(roomInfo.Id, pid, out var mirrorCards))
+
+                // Stable in-place sort by Slot (avoids LINQ OrderBy/ToList allocations and AOT hazards)
+                for (int i = 1; i < draftCount; i++)
                 {
-                    cardIds = new List<int>(mirrorCards);
-                    isAuth = true;
-                    statusDesc = "云端/观战镜像权威手牌";
-                }
-                else
-                {
-                    // Bot or teammate without a fresh spectator/cloud snapshot.
-                    // Decision A: If local container._HandCards has all valid CardId > 0 and matches live CardCount, sample directly
-                    bool decisionASucceeded = false;
-                    var container = bpd.cardContainer;
-                    if (container?._HandCards != null && container._HandCards.Count > 0
-                        && container._HandCards.Count == container.CardCount)
+                    PvePlayerDraft key = _pveDraftPool[i];
+                    int j = i - 1;
+                    while (j >= 0 && _pveDraftPool[j].Slot > key.Slot)
                     {
-                        bool allValid = true;
-                        var tempIds = new List<int>();
-                        for (int i = 0; i < container._HandCards.Count; i++)
-                        {
-                            var hc = container._HandCards[i];
-                            int cid = hc != null ? ((hc.CardId > 0) ? hc.CardId : (hc.Config != null ? hc.Config.Id : 0)) : 0;
-                            if (cid <= 0)
-                            {
-                                allValid = false;
-                                break;
-                            }
-                            tempIds.Add(cid);
-                        }
-                        if (allValid && tempIds.Count > 0)
-                        {
-                            decisionASucceeded = true;
-                            cardIds = tempIds;
-                            isAuth = true;
-                            statusDesc = "本地Bot权威手牌(决策A)";
-                        }
+                        _pveDraftPool[j + 1] = _pveDraftPool[j];
+                        j--;
+                    }
+                    _pveDraftPool[j + 1] = key;
+                }
+
+                lock (_syncRoot)
+                {
+                    if (SnapshotMatchesPveDrafts(_currentSnapshot, mode, roomInfo.Id, targetEpoch, targetSequence, draftCount))
+                    {
+                        return;
                     }
 
-                    // Decision B: Cards are masked or local _HandCards is a stale snapshot with mismatched count
-                    if (!decisionASucceeded)
+                    var playersList = new List<PlayerTruthState>(draftCount);
+                    var handsDict = new Dictionary<long, IReadOnlyList<int>>(draftCount);
+                    for (int i = 0; i < draftCount; i++)
                     {
-                        // DO NOT fabricate fake unknown cards! Truthfully retain count only.
-                        int heldCount = (container != null) ? container.CardCount : 0;
-                        cardIds.Clear();
-                        isAuth = false;
-                        statusDesc = heldCount > 0 ? $"{GetPendingHandReason()} (持有 {heldCount} 张)" : "无手牌 (0 张)";
+                        PvePlayerDraft d = _pveDraftPool[i];
+                        var cardIdsCopy = new List<int>(d.CardIds.Count);
+                        for (int j = 0; j < d.CardIds.Count; j++)
+                        {
+                            cardIdsCopy.Add(d.CardIds[j]);
+                        }
+                        var readOnlyCards = cardIdsCopy.AsReadOnly();
+                        handsDict[d.PlayerId] = readOnlyCards;
+                        playersList.Add(new PlayerTruthState
+                        {
+                            PlayerId = d.PlayerId,
+                            Slot = d.Slot,
+                            PlayerName = d.PlayerName,
+                            IsSelf = d.IsSelf,
+                            IsBot = d.IsBot,
+                            IsAuthoritative = d.IsAuthoritative,
+                            CardIds = readOnlyCards,
+                            HandCount = d.HandCount,
+                            StatusDescription = d.StatusDescription
+                        });
                     }
+
+                    newSnap = new HandTruthSnapshot
+                    {
+                        SourceMode = mode,
+                        RoomId = roomInfo.Id,
+                        Epoch = targetEpoch,
+                        Sequence = targetSequence,
+                        Timestamp = DateTime.UtcNow,
+                        Players = playersList.AsReadOnly(),
+                        Hands = handsDict
+                    };
+
+                    _currentSnapshot = newSnap;
                 }
-
-                handsDict[pid] = cardIds.AsReadOnly();
-                playersList.Add(new PlayerTruthState
-                {
-                    PlayerId = pid,
-                    Slot = slot,
-                    PlayerName = pName,
-                    IsSelf = isSelf,
-                    IsBot = isBot,
-                    IsAuthoritative = isAuth,
-                    CardIds = cardIds.AsReadOnly(),
-                    HandCount = isAuth ? cardIds.Count : (bpd.cardContainer?.CardCount ?? 0),
-                    StatusDescription = statusDesc
-                });
             }
 
-            HandTruthSnapshot newSnap;
-            lock (_syncRoot)
+            if (newSnap != null)
             {
-                newSnap = new HandTruthSnapshot
+                try
                 {
-                    SourceMode = mode,
-                    RoomId = roomInfo.Id,
-                    Epoch = hasHubMirror ? SpectatorStateStore.SpectatorSessionEpoch : 1,
-                    Sequence = hasHubMirror ? SpectatorStateStore.SequenceNumber : (long)roomInfo.Round,
-                    Timestamp = DateTime.UtcNow,
-                    Players = playersList.OrderBy(p => p.Slot).ToList().AsReadOnly(),
-                    Hands = handsDict
-                };
-
-                _currentSnapshot = newSnap;
+                    OnSnapshotUpdated?.Invoke(newSnap);
+                }
+                catch { }
             }
-
-            try
-            {
-                OnSnapshotUpdated?.Invoke(newSnap);
-            }
-            catch { }
         }
 
         /// <summary>

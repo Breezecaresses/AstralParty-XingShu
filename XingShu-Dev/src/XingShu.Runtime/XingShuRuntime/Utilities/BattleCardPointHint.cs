@@ -484,11 +484,6 @@ internal sealed class BattleCardPointHint : MonoBehaviour
             Dodging = dodging,
         };
         bool changed = tracker.Shown == null || !side.Same(tracker.Numbers);
-        if ((changed || stepIdx != tracker.Step) && (side.Played > 0 || side.Revealed > 0))
-        {
-            XingShu.Runtime.XingShuRuntimeHost.LogLifecycle(
-                $"[BattleCardPointHint] battle={_battleId} side={(isAttack ? "atk" : "def")} isEnd={isEnd} step={stepIdx} init={side.Usual} raw={side.Now} range={side.Min}..{side.Max} use={side.Played} bonus={side.Revealed} pt={side.Point} atkBonus={side.More} die={die}");
-        }
         // The numbers only count what has been revealed. Another role can say something else about the same cards.
         changed |= !ReferenceEquals(role, tracker.LastRole);
         tracker.LastRole = role;

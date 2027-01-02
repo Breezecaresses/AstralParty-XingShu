@@ -18,6 +18,8 @@ internal sealed class GameVoice : IVoiceGame
 
 	private readonly uint[] _playing = new uint[32];
 
+	private readonly double _clockOrigin = XingShuRuntime.Utilities.ThinkingClock.RealSeconds();
+
 	public VoiceTap Tap;
 
 	public bool Ready
@@ -46,7 +48,14 @@ internal sealed class GameVoice : IVoiceGame
 
 	public string Language => AkSoundEngine.GetCurrentLanguage();
 
-	public float Now => Time.realtimeSinceStartup;
+	public float Now
+	{
+		get
+		{
+			double elapsed = XingShuRuntime.Utilities.ThinkingClock.RealSeconds() - _clockOrigin;
+			return elapsed > 0d ? (float)elapsed : 0f;
+		}
+	}
 
 	public GameVoice()
 	{

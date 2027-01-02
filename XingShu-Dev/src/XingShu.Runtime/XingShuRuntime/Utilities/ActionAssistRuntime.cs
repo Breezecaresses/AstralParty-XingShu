@@ -62,8 +62,8 @@ namespace XingShuRuntime.Utilities
         private int _selectedBranch = -1; // -1 = all branches
         private int _hoveredDice = -1;
         private int _selectedDice = -1;
-        private float _nextPlanTick;
-        private float _nextErrorLog;
+        private double _nextPlanTick;
+        private double _nextErrorLog;
         private string _lastUiSig = "";
 
         private readonly Dictionary<int, string> _tileNameCache = new Dictionary<int, string>();
@@ -408,7 +408,7 @@ namespace XingShuRuntime.Utilities
         private void ForceRebuild()
         {
             _lastUiSig = "";
-            _nextPlanTick = 0f;
+            _nextPlanTick = 0d;
         }
 
         private void LateUpdate()
@@ -464,10 +464,10 @@ namespace XingShuRuntime.Utilities
 
         private void LogThrottledError(string subsystem, Exception ex)
         {
-            float now = Time.unscaledTime;
+            double now = ThinkingClock.RealSeconds();
             if (now >= _nextErrorLog)
             {
-                _nextErrorLog = now + 10f;
+                _nextErrorLog = now + 10d;
                 XingShu.Runtime.XingShuRuntimeHost.LogLifecycle($"[ActionAssist.{subsystem}] LateUpdate error: {ex.GetType().Name}: {ex.Message}");
             }
         }
@@ -515,14 +515,14 @@ namespace XingShuRuntime.Utilities
                 _selectedBranch = -1;
                 _hoveredDice = -1;
                 _selectedDice = -1;
-                _nextPlanTick = 0f;
+                _nextPlanTick = 0d;
             }
 
             int maxPoint = listDice.numItems;
             _selectedDice = DetectSelectedDice(listDice, maxPoint);
             _hoveredDice = DetectHoveredDice(listDice, maxPoint);
 
-            float now = Time.unscaledTime;
+            double now = ThinkingClock.RealSeconds();
             if (newlyAttached || _currentPlan == null || now >= _nextPlanTick)
             {
                 _nextPlanTick = now + PlanRefreshInterval;

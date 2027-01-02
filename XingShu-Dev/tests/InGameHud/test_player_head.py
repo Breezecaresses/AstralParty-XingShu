@@ -253,8 +253,9 @@ class PlayerHeadContracts(unittest.TestCase):
         for clean_up in (r"ClearAll\(\);", r"DisposePool\(_headPills\);\s+_headsThisFrame\.Clear\(\);\s+_headSpots\.Clear\(\);"):
             self.assertRegex(HUD, r"catch \(Exception ex\)\s+\{\s+(//[^\n]*\n\s+)*" + clean_up + r"\s+LogError\(ex\);\s+\}")
         self.assertEqual(HUD.count("LogError(ex);"), 2)
-        self.assertRegex(HUD, r"void LogError\(Exception ex\)\s+\{\s+if \(Time\.unscaledTime < _nextErrorLog\) return;\s+"
-                              r"_nextErrorLog = Time\.unscaledTime \+ 10f;\s+"
+        self.assertRegex(HUD, r"void LogError\(Exception ex\)\s+\{\s+double now = ThinkingClock\.RealSeconds\(\);\s+"
+                              r"if \(now < _nextErrorLog\) return;\s+"
+                              r"_nextErrorLog = now \+ 10d;\s+"
                               r'XingShu\.Runtime\.XingShuRuntimeHost\.LogLifecycle\("\[XingShu PlayerHud\] " \+ ex\);')
 
     def test_seat_pointer_tracks_the_correct_sprite_after_avoidance(self):
@@ -298,8 +299,8 @@ class PlayerHeadContracts(unittest.TestCase):
         self.assertRegex(BOARD, r"if \(head\.x < 0f \|\| head\.x > Screen\.width \|\| "
                                 r"headY > Screen\.height \+ 24f \* unit\.y \|\|\s+"
                                 r"HeadOwnerHidden\(head\.x, headY \+ \.3f \* \(feetY - headY\)\)\)\s+\{\s+"
-                                r"slot\.HiddenUntil = Time\.unscaledTime \+ ReturnDelaySeconds;\s+\}\s+"
-                                r"if \(Time\.unscaledTime < slot\.HiddenUntil\) continue;")
+                                r"slot\.HiddenUntil = now \+ ReturnDelaySeconds;\s+\}\s+"
+                                r"if \(now < slot\.HiddenUntil\) continue;")
         self.assertIn("private const float ReturnDelaySeconds = 0.2f;", HUD)
         self.assertEqual(BOARD.count("HiddenUntil"), 2)
         self.assertLess(BOARD.index("slot.HiddenUntil) continue;"), BOARD.index("slot.ActiveInFrame = true;"))
@@ -318,11 +319,11 @@ class PlayerHeadContracts(unittest.TestCase):
         self.assertIn("!ReadCooldown(p, out reading.Remaining, out reading.Rounds, out bool known)", STRIP)
 
     def test_plates_take_turns_but_nobody_waits_for_long(self):
-        self.assertRegex(BOARD, r"float late = Time\.unscaledTime - slot\.NextText;\s+"
+        self.assertRegex(BOARD, r"double late = now - slot\.NextText;\s+"
                                 r"if \(!slot\.Head\.Initialized \|\| \(slot\.Head\.HasContent && !slot\.Panel\.visible\) \|\|\s+"
-                                r"late > TextRefreshIntervalSeconds \|\| \(late >= 0f && !busy\)\)\s+\{\s+"
+                                r"late > TextRefreshIntervalSeconds \|\| \(late >= 0d && !busy\)\)\s+\{\s+"
                                 r"RefreshHead\(p, slot\.Head\);\s+"
-                                r"slot\.NextText = Time\.unscaledTime \+ TextRefreshIntervalSeconds;\s+busy = true;\s+\}")
+                                r"slot\.NextText = now \+ TextRefreshIntervalSeconds;\s+busy = true;\s+\}")
         # Once more where a plate is drawn for another size.
         self.assertEqual(BOARD.count("busy"), 4)
         self.assertLess(BOARD.index("bool busy = false, drawn = false;"), BOARD.index("for (int i = 0; i < players.Count; i++)"))
@@ -446,8 +447,9 @@ class PlayerHeadContracts(unittest.TestCase):
                       "out PlateBox sign, out PlateBox thought);", carry)
         # Somebody who thinks again right away keeps the plate up there.
         self.assertRegex(carry, r"spot\.Carry\(ref spot\.Sign, sign, 1\.5f \* margin\);\s+"
-                                r"if \(thought\.W > 0f\) slot\.ThoughtUntil = Time\.unscaledTime \+ ThoughtHoldSeconds;\s+"
-                                r"else if \(Time\.unscaledTime < slot\.ThoughtUntil\) return;\s+"
+                                r"double now = ThinkingClock\.RealSeconds\(\);\s+"
+                                r"if \(thought\.W > 0f\) slot\.ThoughtUntil = now \+ ThoughtHoldSeconds;\s+"
+                                r"else if \(now < slot\.ThoughtUntil\) return;\s+"
                                 r"spot\.Carry\(ref spot\.Thought, thought, 1\.5f \* margin\);")
         # The effects belong to the game: only looked at, and without searching the whole scene.
         self.assertNotRegex(code_of(SIGNS), r"Destroy|Instantiate|SetActive|SetParent|\.position = |Find\w*OfType|InChildren|GameObject\.Find")

@@ -104,6 +104,22 @@ public sealed class HandCardDisplayManager : MonoBehaviour
 
 	private static bool _roundListenerRegistered = false;
 
+	private const double BattleSyncPollIntervalSeconds = 0.15d;
+
+	private static readonly double _realClockOrigin = ThinkingClock.RealSeconds();
+
+	private static double _nextBattleSyncReal = 0d;
+
+	private static bool _battleSyncDirty = true;
+
+	private static int _lastBattleSyncRound = -1;
+
+	private static readonly HashSet<long> _activeHeroIdScratch = new HashSet<long>();
+
+	private static readonly List<long> _staleKeyScratch = new List<long>();
+
+	internal static bool VerboseFileLogging { get; set; }
+
 	public static bool OverlayRenderDirty { get; set; } = true;
 
 	private static float _nextReconcileTime = 0f;
@@ -291,19 +307,15 @@ public sealed class HandCardDisplayManager : MonoBehaviour
 
 	private static float GetCurrentTime()
 	{
-		try
-		{
-			return Time.realtimeSinceStartup;
-		}
-		catch
-		{
-			return (float)(DateTime.UtcNow.Ticks / 10000000.0);
-		}
+		double elapsed = ThinkingClock.RealSeconds() - _realClockOrigin;
+		return elapsed > 0d ? (float)elapsed : 0f;
 	}
 
 	public static void MarkOverlayDirty(string reason)
 	{
 		OverlayRenderDirty = true;
+		_battleSyncDirty = true;
+		_nextBattleSyncReal = 0d;
 		_reconcileRetryCount = 0;
 		_nextReconcileTime = 0f;
 		Log("RECONCILE_DIRTY", $"Overlay marked dirty: {reason}");
@@ -781,6 +793,9 @@ public sealed class HandCardDisplayManager : MonoBehaviour
 					_needFetchFromServer = false;
 					_firstRoundFetchedRoomId = 0L;
 					_lastActiveRoomId = 0L;
+					_lastBattleSyncRound = -1;
+					_battleSyncDirty = true;
+					_nextBattleSyncReal = 0d;
 					RemoveRoundListener();
 					XingShu.Truth.HandTruthSource.ResetSession("ExitBattle");
 					Log("CLEAR", "已退出战局，清空手牌数据缓存、待拉取标记与第一回合防重记录");
@@ -920,6 +935,9 @@ public sealed class HandCardDisplayManager : MonoBehaviour
 				_playerHands.Clear();
 				_needFetchFromServer = false;
 				_firstRoundFetchedRoomId = 0L;
+				_lastBattleSyncRound = -1;
+				_battleSyncDirty = true;
+				_nextBattleSyncReal = 0d;
 				RemoveRoundListener();
 				XingShu.Truth.HandTruthSource.ResetSession($"PVERoomChanged:Room={roomInfo.Id}");
 				MarkOverlayDirty($"PVERoomChanged:Room={roomInfo.Id}");
@@ -945,8 +963,16 @@ public sealed class HandCardDisplayManager : MonoBehaviour
 				}
 			}
 
-			SyncBattlePlayers(roomInfo);
-			if (roomInfo.Round == 1 && _firstRoundFetchedRoomId != roomInfo.Id && IsBattleRunning(roomInfo))
+			double nowReal = ThinkingClock.RealSeconds();
+			int curRound = roomInfo.Round;
+			if (_battleSyncDirty || OverlayRenderDirty || curRound != _lastBattleSyncRound || nowReal >= _nextBattleSyncReal)
+			{
+				_battleSyncDirty = false;
+				_lastBattleSyncRound = curRound;
+				_nextBattleSyncReal = nowReal + BattleSyncPollIntervalSeconds;
+				SyncBattlePlayers(roomInfo);
+			}
+			if (curRound == 1 && _firstRoundFetchedRoomId != roomInfo.Id && IsBattleRunning(roomInfo))
 			{
 				EnsureRoundListener();
 				CheckAndFetchFirstRound("UpdateLoop: Round=1");
@@ -1128,6 +1154,8 @@ public sealed class HandCardDisplayManager : MonoBehaviour
 
 	private static void OnRoundChanged(int round)
 	{
+		_battleSyncDirty = true;
+		_nextBattleSyncReal = 0d;
 		Log("ROUND_CHANGE", $"收到官方回合变更信号: Round={round}");
 		if (round == 1)
 		{
@@ -1176,6 +1204,8 @@ public sealed class HandCardDisplayManager : MonoBehaviour
 		{
 			return;
 		}
+		_battleSyncDirty = true;
+		_nextBattleSyncReal = 0d;
 		long id = playerData.player.Id;
 		string nick = playerData.player.GetNick();
 		TrackedPlayerHand orCreateHand = GetOrCreateHand(id);
@@ -1484,7 +1514,8 @@ public sealed class HandCardDisplayManager : MonoBehaviour
 			}
 
 			// 1. Collect authoritative active room hero IDs
-			HashSet<long> activeHeroIds = new HashSet<long>();
+			HashSet<long> activeHeroIds = _activeHeroIdScratch;
+			activeHeroIds.Clear();
 			if (roomInfo.Players != null && roomInfo.Players.Count > 0)
 			{
 				foreach (var p in roomInfo.Players)
@@ -1506,22 +1537,23 @@ public sealed class HandCardDisplayManager : MonoBehaviour
 			// 2. Strict Invariant: Purge any non-room player / ghost / monster rows from _playerHands
 			if (activeHeroIds.Count > 0)
 			{
-				List<long> staleKeys = null;
+				_staleKeyScratch.Clear();
 				foreach (var kvp in _playerHands)
 				{
 					if (!activeHeroIds.Contains(kvp.Key))
 					{
-						if (staleKeys == null) staleKeys = new List<long>();
-						staleKeys.Add(kvp.Key);
+						_staleKeyScratch.Add(kvp.Key);
 					}
 				}
-				if (staleKeys != null)
+				if (_staleKeyScratch.Count > 0)
 				{
-					foreach (var k in staleKeys)
+					for (int i = 0; i < _staleKeyScratch.Count; i++)
 					{
+						long k = _staleKeyScratch[i];
 						_playerHands.Remove(k);
 						Log("PURGE_GHOST", $"已清洗旧房间/非房间实体手牌行: PlayerId={k}");
 					}
+					_staleKeyScratch.Clear();
 					MarkOverlayDirty("PurgedGhostRows");
 				}
 			}
@@ -1657,23 +1689,6 @@ public sealed class HandCardDisplayManager : MonoBehaviour
 		}
 	}
 
-	private static bool TrackedCardListsMatch(List<TrackedCard> current, List<TrackedCard> next)
-	{
-		if (current == null || next == null || current.Count != next.Count) return false;
-		for (int i = 0; i < current.Count; i++)
-		{
-			var a = current[i];
-			var b = next[i];
-			if (a == null || b == null) return false;
-			if (a.UniqueId != b.UniqueId || a.CardId != b.CardId || a.BattleCost != b.BattleCost
-				|| a.IsTemp != b.IsTemp || a.PurifyNum != b.PurifyNum)
-			{
-				return false;
-			}
-		}
-		return true;
-	}
-
 	private static bool TrySyncContainerCards(
 		TrackedPlayerHand hand,
 		CardContainer cardContainer,
@@ -1704,11 +1719,13 @@ public sealed class HandCardDisplayManager : MonoBehaviour
 			return true;
 		}
 
+		var handCards = cardContainer._HandCards;
 		bool anyValid = false;
-		var nextCards = new List<TrackedCard>(cardContainer._HandCards.Count);
-		for (int i = 0; i < cardContainer._HandCards.Count; i++)
+		int nonNullCount = 0;
+		bool matchesExisting = true;
+		for (int i = 0; i < handCards.Count; i++)
 		{
-			var hc = cardContainer._HandCards[i];
+			var hc = handCards[i];
 			if (hc == null)
 			{
 				if (requireAllValid) return false;
@@ -1723,7 +1740,46 @@ public sealed class HandCardDisplayManager : MonoBehaviour
 			{
 				anyValid = true;
 			}
-			nextCards.Add(new TrackedCard
+			int resolvedCardId = (cid > 0) ? cid : hc.CardId;
+			if (matchesExisting)
+			{
+				if (nonNullCount >= hand.Cards.Count)
+				{
+					matchesExisting = false;
+				}
+				else
+				{
+					var cur = hand.Cards[nonNullCount];
+					if (cur == null || cur.UniqueId != hc.Guid || cur.CardId != resolvedCardId
+						|| cur.BattleCost != hc.BattleCost || cur.IsTemp != hc.IsTemp || cur.PurifyNum != hc.PurifyNum)
+					{
+						matchesExisting = false;
+					}
+				}
+			}
+			nonNullCount++;
+		}
+
+		if (!anyValid || nonNullCount == 0)
+		{
+			return false;
+		}
+		if (matchesExisting && nonNullCount == hand.Cards.Count)
+		{
+			return true;
+		}
+
+		hand.Cards.Clear();
+		if (hand.Cards.Capacity < nonNullCount)
+		{
+			hand.Cards.Capacity = nonNullCount;
+		}
+		for (int i = 0; i < handCards.Count; i++)
+		{
+			var hc = handCards[i];
+			if (hc == null) continue;
+			int cid = (hc.CardId > 0) ? hc.CardId : (hc.Config != null ? hc.Config.Id : 0);
+			hand.Cards.Add(new TrackedCard
 			{
 				UniqueId = hc.Guid,
 				CardId = (cid > 0) ? cid : hc.CardId,
@@ -1732,17 +1788,7 @@ public sealed class HandCardDisplayManager : MonoBehaviour
 				PurifyNum = hc.PurifyNum
 			});
 		}
-
-		if (!anyValid || nextCards.Count == 0)
-		{
-			return false;
-		}
-		if (!TrackedCardListsMatch(hand.Cards, nextCards))
-		{
-			hand.Cards.Clear();
-			hand.Cards.AddRange(nextCards);
-			changed = true;
-		}
+		changed = true;
 		return true;
 	}
 
@@ -2051,6 +2097,8 @@ public sealed class HandCardDisplayManager : MonoBehaviour
 
 	public static void RefreshAllWidgets()
 	{
+		_battleSyncDirty = true;
+		_nextBattleSyncReal = 0d;
 		bool inSpectator = XingShu.Spectator.SpectatorStateStore.IsInSpectatorSession();
 		if (StreamPrivacyHands.Enabled || !IsEnabled || (!inSpectator && !IsPVEMode()))
 		{
@@ -3292,8 +3340,20 @@ public sealed class HandCardDisplayManager : MonoBehaviour
 		catch { }
 	}
 
+	private static bool IsErrorLogTag(string tag)
+	{
+		if (string.IsNullOrEmpty(tag)) return false;
+		return tag.IndexOf("ERR", StringComparison.OrdinalIgnoreCase) >= 0
+			|| tag.IndexOf("FAIL", StringComparison.OrdinalIgnoreCase) >= 0
+			|| tag.IndexOf("EXCEPTION", StringComparison.OrdinalIgnoreCase) >= 0;
+	}
+
 	public static void Log(string tag, string message)
 	{
+		if (!VerboseFileLogging && !IsErrorLogTag(tag))
+		{
+			return;
+		}
 		string text = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] [{tag}] {message}";
 		try
 		{

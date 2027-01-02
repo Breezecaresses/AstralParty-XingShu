@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Text;
 using System.Collections.Generic;
-using System.Linq;
 using UnityEngine;
 using Google.Protobuf.Collections;
 using party.protocol;
@@ -12,6 +11,7 @@ using GameLogic;
 using Tools;
 using XingShu.Spectator;
 using XingShu.Bridge;
+using XingShuRuntime.Utilities;
 
 namespace XingShu.SpectatorTelemetry
 {
@@ -75,7 +75,24 @@ namespace XingShu.SpectatorTelemetry
 
         private static bool _rpcHooksAttached = false;
         private static int _hookInstallCount = 0;
-        private static float _lastCheckTime = 0f;
+        private static double _lastCheckTime = 0d;
+
+        private static bool IsSpectatorTelemetryActive()
+        {
+            return _spectatorSessionConfirmed
+                || _watchJoinSucceeded
+                || SpectatorStateStore.IsInSpectatorSession();
+        }
+
+        private static bool HasUnmaskedCardId(List<int> cardIds)
+        {
+            if (cardIds == null) return false;
+            for (int i = 0; i < cardIds.Count; i++)
+            {
+                if (cardIds[i] > 0) return true;
+            }
+            return false;
+        }
 
         public static SpectatorEventInterceptor Instance => _instance;
         public static bool IsRpcHooksAttached => _rpcHooksAttached;
@@ -149,10 +166,11 @@ namespace XingShu.SpectatorTelemetry
 
         private void Update()
         {
-            // 限频保活检测：每 0.5 秒检测一次官方 RPC 是否发生了重绑定（例如重连、切场景或重新进入房间）
-            if (Time.unscaledTime - _lastCheckTime >= 0.5f)
+            // 限频保活检测：每 0.5 真实秒检测一次官方 RPC 是否发生了重绑定（例如重连、切场景或重新进入房间）
+            double now = ThinkingClock.RealSeconds();
+            if (now - _lastCheckTime >= 0.5d)
             {
-                _lastCheckTime = Time.unscaledTime;
+                _lastCheckTime = now;
                 EnsureRPCHooks();
             }
         }
@@ -544,7 +562,7 @@ namespace XingShu.SpectatorTelemetry
                             }
                         }
 
-                        bool hasUnmasked = cardIds.Any(c => c > 0);
+                        bool hasUnmasked = HasUnmaskedCardId(cardIds);
 
                         recordsToLog.Add(new TelemetryRecord
                         {
@@ -781,8 +799,13 @@ namespace XingShu.SpectatorTelemetry
         {
             if (model == null) return;
 
-            bool isPvp = CaptureIsPvp();
             bool realWatcher = CaptureRealIsWatcher();
+            if (!IsSpectatorTelemetryActive() && !realWatcher)
+            {
+                return;
+            }
+
+            bool isPvp = CaptureIsPvp();
             long accountId = CaptureSpectatorAccountPlayerId();
 
             long pid = model.PlayerId;
@@ -800,8 +823,8 @@ namespace XingShu.SpectatorTelemetry
                 }
             }
 
-            // Rule 6: compute hasUnmaskedCardId = cardIds.Any(c => c > 0)
-            bool hasUnmasked = cardIds.Any(c => c > 0);
+            // Rule 6: compute hasUnmaskedCardId without LINQ allocations
+            bool hasUnmasked = HasUnmaskedCardId(cardIds);
 
             SpectatorHandPayload cardChangeSnapshotToSend = null;
 
@@ -965,6 +988,12 @@ namespace XingShu.SpectatorTelemetry
 
         private static void LogTelemetryRecord(TelemetryRecord record)
         {
+            if (record == null) return;
+            bool isWatchLifecycle = record.cmdId == 5192 || record.cmdId == 5194 || record.cmdId == 5196;
+            if (!isWatchLifecycle && !IsSpectatorTelemetryActive() && !record.isWatcher)
+            {
+                return;
+            }
             try
             {
                 string json = JsonUtility.ToJson(record);
@@ -982,6 +1011,10 @@ namespace XingShu.SpectatorTelemetry
 
         private static void LogEvent(string tag, string msg)
         {
+            if (!IsSpectatorTelemetryActive())
+            {
+                return;
+            }
             try
             {
                 string line = $"{{\"timestamp\":\"{DateTime.UtcNow:o}\",\"event\":\"{tag}\",\"details\":\"{msg}\"}}";

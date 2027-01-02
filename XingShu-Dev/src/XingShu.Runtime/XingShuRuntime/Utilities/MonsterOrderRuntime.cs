@@ -71,8 +71,11 @@ internal sealed class MonsterOrderRuntime : MonoBehaviour
     private readonly object[] _spots = { new object(), new object(), new object(), new object(), new object(), new object(), new object(), new object() };
     private readonly Func<string> _tell;
     // _level: they are side by side, beside the button and not below it. _room: since when there is room below it again.
+    private static readonly double _clockOrigin = ThinkingClock.RealSeconds();
     private bool _lines, _shows, _there, _level;
-    private float _scale, _again, _lookedAround, _room = -1f, _held;
+    private float _scale;
+    private double _again, _lookedAround, _room = -1d, _held;
+    private static float RealFloat(double now) => (float)Math.Max(0d, now - _clockOrigin);
     // The monster the camera has been sent to last.
     private long _acting, _visited;
     private int _pointed = -1, _from;
@@ -188,7 +191,7 @@ internal sealed class MonsterOrderRuntime : MonoBehaviour
         _peaceful.Clear();
         _turns.Forget();
         _acting = 0L;
-        _again = 0f;
+        _again = 0d;
         _visited = 0L;
         Stacks.Clear();
         HideQueue(true);
@@ -240,10 +243,11 @@ internal sealed class MonsterOrderRuntime : MonoBehaviour
     // ── who is there ──
     private void Look(BattleLogic battle)
     {
-        bool again = Time.unscaledTime >= _again;
+        double now = ThinkingClock.RealSeconds();
+        bool again = now >= _again;
         if (again)
         {
-            _again = Time.unscaledTime + LookAgain;
+            _again = now + LookAgain;
             _peaceful.Clear();
         }
         _spare.AddRange(_monsters);
@@ -386,7 +390,8 @@ internal sealed class MonsterOrderRuntime : MonoBehaviour
             return;
         }
         bool phone = XingShuMobileUIHelper.IsMobile;
-        float scale = _scale * (phone ? 1.18f : .95f), now = Time.unscaledTime;
+        float scale = _scale * (phone ? 1.18f : .95f);
+        double now = ThinkingClock.RealSeconds();
         _turns.Groups(_groups);
         int done = 0;
         while (done < _groups.Count && _groups[done].Step == OrderStep.Done) done++;
@@ -396,12 +401,12 @@ internal sealed class MonsterOrderRuntime : MonoBehaviour
         bool look = !_there || now >= _lookedAround;
         if (look)
         {
-            _lookedAround = now + .1f;
+            _lookedAround = now + .1d;
             LookAround();
             bool level = phone || !Fits(OrderQueue.Below(button, shown, more > 0, scale, GRoot.inst.width));
             // What was in the way often comes back at once.
-            if (level || !_there) _room = -1f;
-            else if (_level && _room < 0f) _room = now;
+            if (level || !_there) _room = -1d;
+            else if (_level && _room < 0d) _room = now;
             if (_level && !level && _there && now - _room < BackAfter) level = true;
             if (level != _level) _aside.Leave();
             _level = level;
@@ -418,24 +423,25 @@ internal sealed class MonsterOrderRuntime : MonoBehaviour
     }
 
     // It makes room for everything around it, and for the names of monsters if there is some place close by.
-    private void Choose(PanelBox home, float now)
+    private void Choose(PanelBox home, double now)
     {
         LookAtPlates(now);
         float width = GRoot.inst.width - Margin;
+        float nowFloat = RealFloat(now);
         _all.Clear();
         _all.AddRange(_around);
         _all.AddRange(_plates);
-        _aside.Choose(home, _all, Margin, width, false, now);
+        _aside.Choose(home, _all, Margin, width, false, nowFloat);
         var there = new PanelBox(home.X + _aside.ToX, home.Y + _aside.ToY, home.W, home.H);
         bool fits = Math.Abs(_aside.ToX) <= Astray && Math.Abs(_aside.ToY) <= Astray;
         for (int i = 0; fits && i < _all.Count; i++) fits = !there.Meets(_all[i]);
         if (fits) return;
         _aside.Reject();
-        _aside.Choose(home, _around, Margin, width, false, now);
+        _aside.Choose(home, _around, Margin, width, false, nowFloat);
     }
 
     // It does not run after them while the camera moves, nor away from the pointer.
-    private void LookAtPlates(float now)
+    private void LookAtPlates(double now)
     {
         _all.Clear();
         MonsterHeadBadgeHost.NativePlates(_all);
@@ -457,7 +463,7 @@ internal sealed class MonsterOrderRuntime : MonoBehaviour
             _there = _level = false;
             _plates.Clear();
             _seen.Clear();
-            _held = 0f;
+            _held = 0d;
         }
         if (_pointed >= 0) PanelTip.Leave(_spots[_pointed]);
         _pointed = -1;
@@ -480,7 +486,7 @@ internal sealed class MonsterOrderRuntime : MonoBehaviour
         Character body = DataOf(id)?.CharacterInst;
         if (body == null || body.standLand == null) return;
         _visited = id;
-        _held = Time.unscaledTime + Held;
+        _held = ThinkingClock.RealSeconds() + Held;
         try
         {
             if (SimpleSingletonProvider<CameraManager>.hasInstance)
