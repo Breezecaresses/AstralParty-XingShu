@@ -326,6 +326,9 @@ internal static class XingShuConfigKeys
 	// Which of them were seen, and when for the first time.
 	internal const string AssistGreetingSeen = "XINGSHU_ASSIST_GREETING_SEEN";
 
+	// The medals for them, and what has to be remembered to give them.
+	internal const string AssistGreetingMedals = "XINGSHU_ASSIST_GREETING_MEDALS";
+
 	// Wave 3: 对局增强 · 击飞概率 (MonsterKillProbability)
 	internal const string MatchKillEnabled = "XINGSHU_MATCH_KILL_ENABLED_V1";
 

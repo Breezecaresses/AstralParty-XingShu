@@ -46,7 +46,7 @@ internal sealed partial class CenterWindow
     {
         if (_world.Credit == null) return;
         _page = null;
-        _picking = _casting = _cardCasting = false;
+        _egging = _picking = _casting = _cardCasting = false;
         _crediting = true;
         _creditAlone = alone;
         _creditKept = null;

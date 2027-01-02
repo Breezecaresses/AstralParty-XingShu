@@ -5,6 +5,9 @@ namespace XingShuRuntime.UI.Ball;
 /// <summary>Which day it is for the ball, by the clock of the player.</summary>
 internal static class BallDays
 {
+    /// <summary>The last days of the holidays below.</summary>
+    internal const int NewYearLast = 20270107, SpringLast = 20270211;
+
     /// <summary>The first days of 2027 have their fireworks.</summary>
     internal static bool NewYear(DateTime day) => day.Year == 2027 && day.Month == 1 && day.Day <= 7;
 
@@ -24,6 +27,16 @@ internal static class BallDays
         113, 11, 7, 114, 3, 22, 115, 7, 20, 116, 9, 19, 117, 8, 12, 118, 1, 2, 119, 2, 15, 121, 5, 25, 122, 1, 23, 123, 10, 17,
         124, 2, 19, 125, 8, 20, 126, 8, 21, 127, 1, 1, 128, 3, 11, 129, 6, 6, 130, 5, 19, 1011, 5, 6,
     };
+
+    /// <summary>All who have a birthday.</summary>
+    internal static readonly int[] Born = Names();
+
+    private static int[] Names()
+    {
+        var names = new int[Birthdays.Length / 3];
+        for (int i = 0; i < names.Length; i++) names[i] = Birthdays[i * 3];
+        return names;
+    }
 
     /// <summary>Whose birthday it is, or 0. No two of them share a day.</summary>
     internal static int Birthday(DateTime day)

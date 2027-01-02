@@ -4,7 +4,7 @@ using UnityEngine.UI;
 
 namespace XingShuRuntime.UI.Ball;
 
-/// <summary>A drawing of the ball as a picture. One cell is always a whole number of pixels, or it would not be even.</summary>
+/// <summary>A drawing of the ball, or of what is beside it, as a picture. One cell is always a whole number of pixels, or it would not be even.</summary>
 internal sealed class BallSheet
 {
     private BallCells _cells;
@@ -13,44 +13,61 @@ internal sealed class BallSheet
     private Color32[] _pixels;
     private bool _changed;
 
-    internal int Wide => _cells.Wide;
+    internal int Wide { get; private set; }
+    internal int High { get; private set; }
 
-    internal void Paint(BallLook look, BallFigure figure, BallPose pose)
+    /// <summary>flat: everything in this one colour, or -1.</summary>
+    internal void Paint(BallLook look, BallFigure figure, BallPose pose, int flat = -1)
     {
         if (_cells == null || _cells.Side != look.Side || _cells.Margin != look.Margin) _cells = look.Sheet();
         look.Paint(_cells, figure, pose);
-        Take();
+        Take(_cells.Ink, _cells.Wide, _cells.Wide, flat);
+    }
+
+    /// <summary>What is beside the ball. Its cells are as large as the parts of the ball.</summary>
+    internal void Paint(BallScene scene, int flat = -1)
+    {
+        _cells = null;
+        Take(scene.Ink, scene.Wide, scene.High, flat);
+    }
+
+    /// <summary>Any other picture: 0xRRGGBB from the upper left corner, -1 where it is empty. For Soft, a part of the ball is a cell of it.</summary>
+    internal void Paint(int[] ink, int wide, int high)
+    {
+        _cells = null;
+        Take(ink, wide, high, -1);
     }
 
     internal void PaintPuff(int step)
     {
         _cells ??= new BallCells(BallLook.Parts, 3);
         BallPuff.Paint(_cells, step);
-        Take();
+        Take(_cells.Ink, _cells.Wide, _cells.Wide, -1);
     }
 
-    private void Take()
+    private void Take(int[] ink, int wide, int high, int flat)
     {
-        int wide = _cells.Wide;
-        if (_picture == null || _picture.width != wide)
+        Wide = wide;
+        High = high;
+        if (_picture == null || _picture.width != wide || _picture.height != high)
         {
             if (_picture != null) UnityEngine.Object.Destroy(_picture);
-            _picture = new Texture2D(wide, wide, TextureFormat.RGBA32, false)
+            _picture = new Texture2D(wide, high, TextureFormat.RGBA32, false)
             {
                 name = "XINGSHU_Ball",
                 filterMode = FilterMode.Point,
                 wrapMode = TextureWrapMode.Clamp,
                 hideFlags = HideFlags.HideAndDontSave,
             };
-            _pixels = new Color32[wide * wide];
+            _pixels = new Color32[wide * high];
         }
-        Copy(_cells.Ink, _pixels, wide, wide);
+        Copy(ink, _pixels, wide, high, flat);
         _picture.SetPixels32(_pixels);
         _picture.Apply(false, false);
         _changed = true;
     }
 
-    internal static void Copy(int[] ink, Color32[] pixels, int wide, int high)
+    internal static void Copy(int[] ink, Color32[] pixels, int wide, int high, int flat = -1)
     {
         for (int row = 0, at = 0; row < high; row++)
         {
@@ -58,7 +75,7 @@ internal sealed class BallSheet
             int to = (high - 1 - row) * wide;
             for (int column = 0; column < wide; column++, at++, to++)
             {
-                int color = ink[at];
+                int color = ink[at] < 0 || flat < 0 ? ink[at] : flat;
                 pixels[to] = color < 0 ? default : new Color32((byte)(color >> 16), (byte)(color >> 8), (byte)color, 255);
             }
         }
@@ -86,12 +103,12 @@ internal sealed class BallSheet
     /// <summary>For any size: a larger picture is made smaller, so that all cells look the same.</summary>
     internal void Soft(RawImage image, float part)
     {
-        float cell = part * BallLook.Parts / _cells.Side;
-        int side = _cells.Wide * Mathf.Max(1, Mathf.CeilToInt(cell));
-        if (_large == null || _large.width != side || !_large.IsCreated())
+        float cell = _cells == null ? part : part * BallLook.Parts / _cells.Side;
+        int whole = Mathf.Max(1, Mathf.CeilToInt(cell)), wide = Wide * whole, high = High * whole;
+        if (_large == null || _large.width != wide || _large.height != high || !_large.IsCreated())
         {
             Drop();
-            _large = new RenderTexture(side, side, 0, RenderTextureFormat.ARGB32) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
+            _large = new RenderTexture(wide, high, 0, RenderTextureFormat.ARGB32) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
             _large.Create();
             _changed = true;
         }
