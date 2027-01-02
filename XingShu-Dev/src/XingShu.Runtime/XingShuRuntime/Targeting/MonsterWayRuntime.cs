@@ -24,7 +24,7 @@ namespace XingShuRuntime.Targeting;
 [DefaultExecutionOrder(106)] // After the camera (100) and the plates of the monsters (105).
 internal sealed class MonsterWayRuntime : MonoBehaviour
 {
-    private const float ThroughAlpha = .3f, FadeIn = .12f, FlowSeconds = .6f, LongestTap = .4f;
+    private const float ThroughAlpha = .3f, FadeIn = .12f, FlowSeconds = .6f;
 
     private sealed class Standing
     {
@@ -62,7 +62,7 @@ internal sealed class MonsterWayRuntime : MonoBehaviour
     private readonly List<CharacterAnimator> _deadSprites = new List<CharacterAnimator>();
     private readonly WayMarks _marks = new WayMarks();
     private int _tile = -1;
-    private float _shown, _pressedTime;
+    private float _shown;
     private bool _pressed, _tappable;
     private Vector2 _pressedAt;
 
@@ -107,7 +107,7 @@ internal sealed class MonsterWayRuntime : MonoBehaviour
                 return;
             }
             if (Stage.touchScreen) Tapped(battle, camera);
-            else _focus.Point(Pointed(battle, camera), Time.unscaledTime);
+            else _focus.Point(Pointed(battle, camera), ThinkingClock.RealSeconds());
             Show(battle);
         }
         catch (Exception ex)
@@ -307,25 +307,24 @@ internal sealed class MonsterWayRuntime : MonoBehaviour
     {
         Stage stage = Stage.inst;
         Vector2 at = stage.touchPosition;
-        float now = Time.unscaledTime;
         int fingers = stage.touchCount;
         if (fingers > 1) _tappable = false;
         if (fingers > 0 && !_pressed)
         {
             _pressedAt = at;
-            _pressedTime = now;
             _tappable = fingers == 1 && GRoot.inst.touchTarget == null;
         }
         else if (fingers > 0 && (at - _pressedAt).magnitude > Still()) _tappable = false;
         // The system has taken the finger away, for a gesture of its own.
         for (int i = 0; i < Input.touchCount; i++)
             if (Input.GetTouch(i).phase == TouchPhase.Canceled) _tappable = false;
-        bool tap = _pressed && fingers == 0 && _tappable && now - _pressedTime <= LongestTap;
+        // However long it took: while the game is made faster its clock runs away from the finger.
+        bool tap = _pressed && fingers == 0 && _tappable;
         _pressed = fingers > 0;
         if (tap)
         {
             int tile = TileUnder(battle, camera);
-            _taps.Tap(tile, Gather(battle, tile), now);
+            _taps.Tap(tile, Gather(battle, tile), ThinkingClock.RealSeconds());
         }
     }
 
@@ -382,7 +381,7 @@ internal sealed class MonsterWayRuntime : MonoBehaviour
         {
             _focus.Clear();
             tile = _taps.Tile;
-            _taps.Keep(Gather(battle, tile), Time.unscaledTime);
+            _taps.Keep(Gather(battle, tile), ThinkingClock.RealSeconds());
             if (_taps.Tile < 0) tile = -1;
             else ways = _ways[_groups.IndexOf(group = _taps.Group)];
         }
@@ -424,7 +423,7 @@ internal sealed class MonsterWayRuntime : MonoBehaviour
         }
         Dictionary<int, UnitLand> tiles = SimpleSingletonProvider<LandManager>.inst.NodeDict;
         _marks.Begin(layer, _shown);
-        float phase = Time.unscaledTime / FlowSeconds % 1f, size = from.transform.localScale.y;
+        float phase = (float)(ThinkingClock.RealSeconds() / FlowSeconds % 1d), size = from.transform.localScale.y;
         foreach (int next in ways)
             if (tiles.TryGetValue(next, out UnitLand to) && to != null) _marks.Way(Top(from), Top(to), size, to.transform.localScale.y, phase);
         _marks.End();
