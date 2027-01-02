@@ -6,7 +6,7 @@ import { ART, type ArtId } from '../xs/launcher/scenes/medals/art.ts';
 import { BOOKS, findMedal, haveOf, MEDALS, type Book, type Medal, tellingOf } from '../xs/launcher/scenes/medals/books.ts';
 import { advance, factsOf, marksAt, type MedalCase, readCase, tallyOf, writeCase } from '../xs/launcher/scenes/medals/case.ts';
 import { coinInks, coinSide, lockedInks, pixelsOf, tierInk } from '../xs/launcher/scenes/medals/coin.ts';
-import { fireworksAt, flyAt, hopPose, MERGE, mergeAt, type Move, PARADE, paradeAt, rockPose, rockTurn, standAt } from '../xs/launcher/scenes/medals/parade.ts';
+import { fireworksAt, flyAt, hopPose, MERGE, mergeAt, type Move, PARADE, paradeAt, POP, popAt, popLeaves, popPlace, rockPose, rockTurn, standAt } from '../xs/launcher/scenes/medals/parade.ts';
 import { RARE } from '../xs/launcher/scenes/rare/index.ts';
 import { SCENES } from '../xs/launcher/scenes/scenes.ts';
 import { aroundNewYear } from '../xs/launcher/scenes/season.ts';
@@ -160,6 +160,25 @@ for (let i = 0; i < 3; i += 1) {
 assert.ok(!store.medalCase().untold.length, '第四次打断就不再放回');
 assert.ok(won.every((id) => store.medalCase().fresh.includes(id)), '成就页里还是新的');
 
+// 关着不演的时候照样拿得到，成就页里是新的；再打开，关着时攒下的不补演，新拿到的照样演。
+const { turnPops } = await import('../xs/launcher/scenes/medals/waiting.ts');
+const POPS = 'xingshu.launcher.medalPops';
+assert.equal(disk.get(POPS), undefined, '没动过就是开着，不用存');
+store.lookedAt();
+await turnPops(false);
+assert.equal(disk.get(POPS), 'off');
+for (const scene of ['teru', 'owl', 'lion', 'duck']) store.poked(scene, new Date(2027, 1, 7, 12, 0));
+const held = ['poke-5'];
+assert.deepEqual([store.medalCase().untold, store.medalCase().fresh], [held, held]);
+await turnPops(true);
+assert.equal(disk.get(POPS), 'on');
+assert.deepEqual([store.medalCase().untold, store.medalCase().fresh], [[], held]);
+assert.deepEqual(JSON.parse(disk.get(KEY)!).untold, [], '清掉的也存下');
+assert.equal(store.tell(clock + 60_000), undefined);
+store.saw(['teru'], new Date(2027, 1, 7, 5, 0));
+await turnPops(true);
+assert.equal(store.tell(clock + 60_000)?.medal.id, 'dawn', '本来就开着，不动攒下的');
+
 // 启动栏只问有没有要演的，不用把场景都载进来。只读存着的那一份，所以每种情况都重新载入一次。
 const asks = async (medals?: string) => {
   if (medals === undefined) disk.delete(KEY);
@@ -270,6 +289,50 @@ for (const side of [64, 72]) {
   smooth(steps, [251]);
   assert.ok(steps.every(({ tilt, spin }, i) => (i <= 1250 ? !tilt : !spin)), '转完了才晃');
 }
+// 小提示：从启动栏后面出来，再沉回去，中间不跳。1280×800 和最小的 900×620，名字一短一长；提前走的，从什么时候走都一样。
+for (const [wide, tall, side] of [[1280, 800, 128], [900, 620, 64], [1920, 1080, 102.4]]) {
+  const dock = { left: 24, right: wide - 24, top: tall - 104 };
+  for (const words of [60, 130, 2000]) {
+    const place = popPlace(dock, side, words);
+    assert.equal(place.words, Math.min(words, place.words), '字只会缩小');
+    assert.ok(words === 2000 ? place.words > 400 : place.words === words, '长的名字也放得下');
+    for (const cut of [undefined, 0, 300, 650, 800, 1200, 2700]) {
+      const leaves = cut === undefined ? POP.leaves : popLeaves(cut);
+      const ends = leaves + POP.ends - POP.leaves;
+      const steps = Array.from({ length: ends + 1 }, (_, t) => popAt(t, place, leaves));
+      const top = ({ y, squash }: { y: number; squash: number }) => y + (side * 29) / 64 - (1 - squash) * side * (61 / 64);
+      for (const step of [steps[0], steps[ends]]) {
+        assert.ok(top(step.medal) > dock.top, `${cut}：藏在启动栏后面`);
+        assert.ok(step.board.w < 1e-9);
+      }
+      smooth(steps.map(({ medal: { spin, squash, tilt } }) => ({ spin, squash, tilt })), [POP.lands]);
+      for (let t = 1; t <= ends; t += 1) {
+        const [was, now] = [steps[t - 1], steps[t]];
+        assert.ok(Math.abs(now.medal.x - was.medal.x) < 1 && Math.abs(now.medal.y - was.medal.y) < 2, `${cut} ${t}`);
+        assert.ok(Math.abs(now.board.w - was.board.w) < place.full / 60 && Math.abs(now.board.y - was.board.y) < 2, `${cut} ${t}`);
+      }
+      for (const { medal, board } of steps) {
+        assert.ok(board.right - board.w - 3 >= dock.left - 1e-9 && board.right === medal.x, '只往左展开，不伸出去');
+        assert.ok(board.y + place.high / 2 + 3 < dock.top, '板不碰启动栏');
+        assert.ok(top(medal) > 0 && medal.x + side / 2 < dock.right);
+      }
+      if (leaves < POP.named) assert.ok(steps.every(({ board }) => board.w < place.full), '没看清就走了');
+    }
+    const steps = Array.from({ length: POP.ends + 1 }, (_, t) => popAt(t, place));
+    assert.deepEqual([steps[POP.lands].medal.squash, steps[POP.lands].medal.x, steps[POP.lands].medal.y], [0.15, place.stop, place.floor - (side * 29) / 64], '落在启动栏上，压扁一下');
+    assert.ok(steps.every(({ medal: { spin, tilt } }, t) => (t < POP.lands ? !tilt : !spin)), '转完了才晃');
+    assert.ok(steps[0].medal.x - place.stop === 34 && dock.right - place.stop === 250 && place.floor - (side * 29) / 64 - Math.min(...steps.map(({ medal }) => medal.y)) === 74, '从右边跳过来，不碰小猫');
+    assert.ok(Math.max(...steps.map(({ medal }) => Math.abs(medal.tilt))) > 0.1);
+    assert.ok(steps.every(({ medal }, t) => (medal.sheen !== undefined) === (t > 1520 && t < 2020)));
+    const still = steps.slice(POP.named, POP.leaves + 1);
+    assert.ok(still.every(({ board, medal }) => medal.y - (side * 30) / 64 < board.y - place.high / 2 - 3), '板不从奖章后面露出来');
+    assert.ok(still.every(({ board, words: clear }) => board.w === place.full && clear === 1) && steps[POP.named - 1].words < 1, '到这时名字才看得清');
+    // 字在板里面，也不压到奖章。
+    assert.ok(still.every(({ board, medal }) => board.left === medal.x - place.full + 20 && board.left + place.words <= medal.x - side / 2));
+  }
+}
+assert.deepEqual([0, 400, 1000, 5000].map(popLeaves), [400, 400, 1000, POP.leaves], '还在半空的先落地');
+
 // 方向键：屏幕缩放 125% 时一格高 139.19，取整成 139，也要走得到旁边跨两层的大奖章。
 const art = readFileSync(new URL('../xs/launcher/data/codex/art.tsx', import.meta.url), 'utf8');
 const source = art.slice(art.indexOf('function neighbour('), art.indexOf('export function useCells('));

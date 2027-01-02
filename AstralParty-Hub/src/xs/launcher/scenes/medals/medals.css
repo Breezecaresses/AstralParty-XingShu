@@ -346,6 +346,14 @@
   pointer-events: none;
 }
 
+/* The smaller ones hop out from behind the launch bar. Only as large as what moves in it. */
+.xs-medal-pop {
+  position: fixed;
+  z-index: 50;
+  font-family: var(--xs-font-serif);
+  pointer-events: none;
+}
+
 /* With less motion asked for: a quiet line above the launch bar. */
 .xs-medal-quiet {
   position: fixed;

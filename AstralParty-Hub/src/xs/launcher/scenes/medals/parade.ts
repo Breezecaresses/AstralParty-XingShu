@@ -16,8 +16,8 @@ export const mix = (a: number, b: number, v: number) => a + (b - a) * v;
 const TURN = 2 * Math.PI;
 /** 来回晃，越晃越小：a 是晃多大，slow 是停得多慢，fast 是晃一个来回多久。 */
 const ring = (t: number, a: number, slow: number, fast: number) => (t <= 0 ? 0 : a * Math.exp(-t / slow) * Math.sin((TURN * t) / fast));
-/** 落地以后第 t 毫秒压扁多少。 */
-const lands = (t: number) => 0.17 * Math.exp(-t / 110) * Math.cos((TURN * t) / 300);
+/** 落地以后第 t 毫秒压扁多少，a 是刚落地那一下。 */
+const lands = (t: number, a = 0.17) => a * Math.exp(-t / 110) * Math.cos((TURN * t) / 300);
 
 /** 奖章的一个姿势。转身和扫光要重画格子，其余三个只挪动画好的图；没写的是 0。 */
 export interface Move extends Pose {
@@ -170,6 +170,67 @@ export function paradeAt(t: number, width: number, side: number) {
     name: { x: width / 2 + away, y: high * 0.63, size: PARADE.name, scale: mix(3, 1, drops * drops), alpha: Math.min(drops, stays) },
     /** 名字下面那一行。 */
     line: { x: width / 2 + away, y: high * 0.715, size: PARADE.line, alpha: Math.min(part(t, 1600, 1720), stays) },
+  };
+}
+
+export const POP = {
+  /** 跳出来，落地。 */
+  lands: 520,
+  /** 和 PARADE 里的一样：到这里看得清了，从这里开始收场。 */
+  named: 900,
+  leaves: 2800,
+  ends: 3150,
+  /** 奖章跳多高，从停下的地方往右多远跳过来。 */
+  up: 74,
+  from: 34,
+} as const;
+/** 名字板先收这么久，奖章再回去。 */
+const FOLDS = 120;
+/** 字的两边各空多少；名字板外面的边多宽。 */
+const [BESIDE, RIM] = [20, 3];
+
+/** 名字板多高；名字和它下面那一行的字号，各离板的正中间多远。奖章小的时候（最小的窗口），板也小一些，不然会从奖章后面露出来。 */
+export const popSizes = (side: number) => (side < 80 ? { high: 48, name: 21, nameY: -7, line: 12, lineY: 14 } : { high: 60, name: 26, nameY: -9, line: 13, lineY: 18 });
+
+/** 停在哪里。dock 是启动栏，side 是奖章的边长，words 是字有多宽；单位都是像素。 */
+export function popPlace(dock: { left: number; right: number; top: number }, side: number, words: number) {
+  const stop = dock.right - 250;
+  const beside = side / 2 + 2 * BESIDE;
+  // 板最多伸到和启动栏左边对齐，再长就把字缩小。
+  const room = Math.min(words, stop - dock.left - beside - RIM);
+  return { stop, floor: dock.top + 1, side, words: room, full: room + beside, high: popSizes(side).high };
+}
+
+/** 第 t 毫秒要它提前走，最早从什么时候开始收场：还在半空的，先落了地。 */
+export const popLeaves = (t: number) => Math.min(POP.leaves, Math.max(t, POP.lands - FOLDS));
+
+/** 拿到普通、稀有的奖章：从启动栏后面跳出来转一圈，落稳，名字板往左展开，再收起来沉回去。leaves 是从什么时候开始收场。 */
+export function popAt(t: number, { stop, floor, side, full, high }: ReturnType<typeof popPlace>, leaves: number = POP.leaves) {
+  const v = part(t, 0, POP.lands);
+  const since = t - POP.lands;
+  const gone = both(part(t, leaves + FOLDS, leaves + POP.ends - POP.leaves));
+  const x = mix(stop + POP.from, stop, v * (1 - gone));
+  // 脚底离正中间 29 格。藏着的时候，比站着低一整枚。
+  const y = floor - (side * 29) / 64 - POP.up * 4 * v * (1 - v) + (1 - Math.min(1, v * 2.2) + gone) * side;
+  return {
+    /** x、y 是正中间。启动栏上沿以下的不画。 */
+    medal: {
+      x,
+      y,
+      spin: since < 0 ? TURN * v : 0,
+      squash: since < 0 ? -0.04 : lands(since, 0.15),
+      tilt: ring(since - 100, 0.2, 420, 620),
+      sheen: since > 1000 && since < 1500 ? part(since, 1000, 1500) : undefined,
+    },
+    /** 右边在奖章正中间，y 是上下的正中间，w 是展开了多宽。left 是字从哪里写起，板没展开也不动。 */
+    board: {
+      right: x,
+      y: Math.min(y + side * 0.04, floor - high / 2 - 6),
+      w: full * out(part(Math.min(t, leaves), 640, 900)) * (1 - both(part(t, leaves, leaves + 200))),
+      left: x - full + BESIDE,
+    },
+    /** 字有多清楚。 */
+    words: part(t, 760, POP.named),
   };
 }
 

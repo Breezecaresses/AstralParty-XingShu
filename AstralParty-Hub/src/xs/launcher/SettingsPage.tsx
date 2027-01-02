@@ -13,6 +13,7 @@ import { counted } from './counted';
 import { errorText } from './errorText';
 import { feedbackDesk, useCatShown } from './feedback/feedbackDesk';
 import { useDockFigures } from './scenes/dockFigures';
+import { useMedalPops } from './scenes/medals/waiting';
 import { seasonOf } from './scenes/season';
 import { CopyButton, Groups } from './HelpBlock';
 import { versionLine } from './help';
@@ -388,6 +389,7 @@ function AboutSection({ zh }: { zh: boolean }) {
   const line = versionLine(useVersions(), zh);
   const [cat, setCat] = useCatShown();
   const [figures, setFigures] = useDockFigures();
+  const [pops, setPops] = useMedalPops();
   const [festive] = useState(() => seasonOf(new Date()) !== undefined);
   return (
     <section aria-labelledby="xs-set-about">
@@ -416,6 +418,12 @@ function AboutSection({ zh }: { zh: boolean }) {
             onChange={setFigures}
           />
         )}
+        <SwitchRow
+          title={zh ? '获得成就时弹出动画' : 'Animation when you earn a medal'}
+          note={zh ? '关闭后照样能获得，在成就页查看。' : 'With it off you still earn them, and can see them on the Medals page.'}
+          checked={pops}
+          onChange={(on) => void setPops(on)}
+        />
         <SettingRow title={zh ? '版本信息' : 'Versions'} note={line}>
           <CopyButton zh={zh} className="xs-btn xs-btn--outline xs-btn--sm" text={line} words={zh ? '复制' : 'Copy'} />
         </SettingRow>

@@ -1,39 +1,11 @@
-import { useSyncExternalStore } from 'react';
+import { keptSwitch, read, useSwitch, write } from './switches.ts';
 
 /* 底栏上的小人露不露面、上次是哪一个，只记在这台电脑上。 */
 
-const SHOWN = 'xingshu.launcher.dockFigures';
 const LAST = 'xingshu.launcher.dockFigures.last';
 
-const read = (key: string) => {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-};
-const write = (key: string, value: string) => {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // 存不了，这次打开期间也算数。
-  }
-};
-
-const readers = new Set<() => void>();
-let shown = read(SHOWN) !== 'off';
-
-const subscribe = (tell: () => void) => {
-  readers.add(tell);
-  return () => { readers.delete(tell); };
-};
-const show = (on: boolean) => {
-  shown = on;
-  write(SHOWN, on ? 'on' : 'off');
-  readers.forEach((tell) => tell());
-};
-
-export const useDockFigures = () => [useSyncExternalStore(subscribe, () => shown, () => shown), show] as const;
+const shown = keptSwitch('xingshu.launcher.dockFigures');
+export const useDockFigures = () => [useSwitch(shown), shown.turn] as const;
 
 interface Drawn {
   id: string;

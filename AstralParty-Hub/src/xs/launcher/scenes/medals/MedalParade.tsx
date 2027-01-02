@@ -8,7 +8,8 @@ import { medalCase, tallyOf, tell, untell, useMedalCase } from './case';
 import { coinSide, tierInk } from './coin';
 import { cellOf, ShelfCoin } from './MedalCoin';
 import { coinSheet, fit, putCoin, raysSheet, stampCoin, stampTurned } from './draw';
-import { PARADE, paradeAt } from './parade';
+import { PARADE, paradeAt, POP, popAt, popLeaves, popPlace, popSizes } from './parade';
+import { useMedalPops } from './waiting';
 import './medals.css';
 
 interface News {
@@ -25,15 +26,18 @@ const PAUSE = 1000;
 /** 安静的那一行留多久，毫秒。 */
 const STAYS = 7000;
 
-const clear = () => facing() && !document.querySelector('.pcl-splash-overlay');
+const clear = () => facing() && !document.querySelector('.pcl-splash-overlay, .xs-spot[data-open]');
+/** 演着的时候打开了对话框，或者小猫的面板。 */
+const covered = () => document.querySelector('dialog[open], [aria-modal="true"], .xs-spot[data-open]') !== null;
 
 /** 拿到了奖章，在启动栏所在的页面上演一次。waits 是现在不合适，先留着。 */
 export default function MedalParade({ waits, zh }: { waits: boolean; zh: boolean }) {
   const { untold } = useMedalCase();
+  const [pops] = useMedalPops();
   const [news, setNews] = useState<News>();
   // 取走了，还没让人看清。
   const unread = useRef(false);
-  const due = untold.length > 0 && !waits && !news;
+  const due = pops && untold.length > 0 && !waits && !news;
   const read = useCallback(() => { unread.current = false; }, []);
   const end = useCallback(() => {
     if (unread.current) untell();
@@ -74,13 +78,15 @@ export default function MedalParade({ waits, zh }: { waits: boolean; zh: boolean
   }, [news, end]);
 
   const name = news && tellingOf(news.medal, true, zh).name;
+  // 普通和稀有的，只在启动栏上方跳出来；传说和大奖章才演满整个窗口。
+  const Play = news && news.medal.tier < 3 ? Pop : Show;
   return (
     <>
       <span className="xs-sr" role="status">{news && (zh ? `获得奖章：${name}。${news.line}` : `Medal earned: ${name}. ${news.line}`)}</span>
       {news && name && createPortal(
         isCalm()
           ? <Quiet news={news} name={name} onRead={read} onDone={end} />
-          : <Show news={news} name={name} hurry={waits} onRead={read} onDone={end} />,
+          : <Play news={news} name={name} hurry={waits} onRead={read} onDone={end} />,
         document.body,
       )}
     </>
@@ -118,6 +124,110 @@ function Quiet({ news, name, onRead, onDone }: Showing) {
 
 const [EDGE, PANEL, YELLOW, WHITE, DARK, DEEP] = ['#0e0b15', '#221e2e', '#ffc83d', '#ffffff', '#14111c', '#a3154f'];
 
+/** 画布上写字的字体。 */
+function fontsOf(box: HTMLCanvasElement) {
+  const { fontFamily } = getComputedStyle(box);
+  return (size: number, weight = 900) => `${weight} ${size}px ${fontFamily}`;
+}
+
+/** 名字板由外到里三层：颜色，比板大出多少，圆角。 */
+const LAYERS = [[EDGE, 3, 14], ['#4a4262', 1.5, 13], [PANEL, 0, 12]] as const;
+
+/** 从启动栏后面跳出来，报上名字，再沉回去。只占启动栏上方的一小块，不挡点击，点别处也照样演完；要启动游戏了，或者上面要放对话框了，才提前走。 */
+function Pop({ news, name, hurry, onRead, onDone }: Showing & { hurry: boolean }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const leave = useRef<() => void>(undefined);
+  useEffect(() => { if (hurry) leave.current?.(); }, [hurry]);
+
+  useEffect(() => {
+    const box = canvas.current;
+    const ink = box?.getContext('2d');
+    if (!box || !ink) return onDone();
+    const { medal, line } = news;
+    const fontOf = fontsOf(box);
+    const linesOf = (side: number) => {
+      const { name: large, nameY, line: small, lineY } = popSizes(side);
+      return [
+        { text: name, size: large, weight: 900, fill: tierInk(medal.tier), y: nameY },
+        { text: line, size: small, weight: 400, fill: WHITE, y: lineY },
+      ];
+    };
+    for (const { text, size, weight } of linesOf(0)) void document.fonts.load(fontOf(size, weight), text);
+    const coin = coinSheet(medal);
+    const start = performance.now();
+    let frame = 0;
+    let leaves: number = POP.leaves;
+    leave.current = () => { leaves = Math.min(leaves, popLeaves(performance.now() - start)); };
+
+    const draw = () => {
+      const t = performance.now() - start;
+      if (covered()) leave.current?.();
+      // 每次都重新量，窗口大小变了也跟得上。
+      const dock = document.querySelector('.xs-dock')?.getBoundingClientRect();
+      if (!dock || t >= leaves + POP.ends - POP.leaves) return onDone();
+      if (t >= POP.named && leaves >= POP.named) onRead();
+      frame = requestAnimationFrame(draw);
+      const dpr = window.devicePixelRatio || 1;
+      // 一格取整数个点，每一格才一样宽。
+      const cell = Math.max(1, Math.round((window.innerHeight < 700 ? 1.2 : 1.6) * dpr));
+      const side = (coin.width * cell) / dpr;
+      const lines = linesOf(side);
+      const wides = lines.map(({ text, size, weight }) => {
+        ink.font = fontOf(size, weight);
+        return ink.measureText(text).width;
+      });
+      const place = popPlace(dock, side, Math.max(...wides));
+      const { medal: pose, board, words } = popAt(t, place, leaves);
+
+      // 画布的四边都在整个的点上；下边就是启动栏的上沿，奖章像从它后面出来。
+      const [left, top] = [place.stop - place.full - 6, dock.top - side - POP.up - 6].map((v) => Math.floor(v * dpr));
+      const [wide, high] = [Math.ceil((place.stop + POP.from + side * 0.6) * dpr) - left, Math.round(dock.top * dpr) - top];
+      if (box.width !== wide || box.height !== high) Object.assign(box, { width: wide, height: high });
+      Object.assign(box.style, { left: `${left / dpr}px`, top: `${top / dpr}px`, width: `${wide / dpr}px`, height: `${high / dpr}px` });
+      ink.setTransform(1, 0, 0, 1, 0, 0);
+      ink.clearRect(0, 0, wide, high);
+      ink.imageSmoothingEnabled = false;
+
+      if (board.w > 1) {
+        ink.save();
+        ink.setTransform(dpr, 0, 0, dpr, -left, -top);
+        const [x, y] = [board.right - board.w, board.y - place.high / 2];
+        ink.beginPath();
+        ink.rect(x - 6, y - 6, board.w + 6, place.high + 12);
+        ink.clip();
+        for (const [fill, out, round] of LAYERS) {
+          ink.fillStyle = fill;
+          ink.beginPath();
+          // 右边的圆角在奖章后面，伸出去让上面那一刀切掉。
+          ink.roundRect(x - out, y - out, board.w + 40, place.high + 2 * out, round);
+          ink.fill();
+        }
+        ink.globalAlpha = words;
+        ink.textBaseline = 'middle';
+        lines.forEach(({ text, size, weight, fill, y: down }, i) => {
+          ink.font = fontOf(size * Math.min(1, place.words / wides[i]), weight);
+          ink.fillStyle = fill;
+          ink.fillText(text, board.left, board.y + down);
+        });
+        ink.restore();
+      }
+      putCoin(coin, medal, pose);
+      stampCoin(ink, coin, pose.x * dpr - left, pose.y * dpr - top, cell, pose);
+    };
+    draw();
+    return () => {
+      cancelAnimationFrame(frame);
+      leave.current = undefined;
+    };
+  }, [news, name, onRead, onDone]);
+
+  return (
+    <div className="xs-portal" aria-hidden="true">
+      <canvas ref={canvas} className="xs-medal-pop" />
+    </div>
+  );
+}
+
 /** 斜着的横条扫进来，奖章砸在上面。盖住整个窗口，不挡点击；点一下、按一下键就提前收场。 */
 function Show({ news, name, hurry, onRead, onDone }: Showing & { hurry: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -129,8 +239,7 @@ function Show({ news, name, hurry, onRead, onDone }: Showing & { hurry: boolean 
     const ink = box?.getContext('2d');
     if (!box || !ink) return onDone();
     const { medal, line } = news;
-    const { fontFamily } = getComputedStyle(box);
-    const fontOf = (size: number, weight = 900) => `${weight} ${size}px ${fontFamily}`;
+    const fontOf = fontsOf(box);
     // 字是一小包一小包取的，先取来，不然落下来的那一下还是别的字体。
     void document.fonts.load(fontOf(PARADE.name), name);
     void document.fonts.load(fontOf(PARADE.line, 700), line);
