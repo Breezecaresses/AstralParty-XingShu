@@ -69,7 +69,7 @@ mod remote_content;
 #[cfg(feature = "web-ui")]
 mod mod_resources;
 #[cfg(feature = "web-ui")]
-mod module_panel;
+mod desk_ball;
 
 #[cfg(feature = "web-ui")]
 mod web_host {
@@ -77,7 +77,7 @@ use super::*;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use tauri::menu::MenuBuilder;
+use tauri::menu::{CheckMenuItem, CheckMenuItemBuilder, MenuBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use tracing::{info, warn};
@@ -91,7 +91,7 @@ pub(crate) fn hide_main_tray(app: &tauri::AppHandle) {
     }
 }
 
-fn show_main_window(app: &tauri::AppHandle) {
+pub(crate) fn show_main_window(app: &tauri::AppHandle) {
     if let Some(state) = app.try_state::<SplashState>() {
         if state.active.load(Ordering::SeqCst) {
             reveal_main_and_close_splash(app);
@@ -107,9 +107,7 @@ fn show_main_window(app: &tauri::AppHandle) {
 
 fn perform_clean_exit(app: &tauri::AppHandle) {
     app_update::note_main_close();
-    if let Some(panel) = app.get_webview_window(module_panel::LABEL) {
-        let _ = panel.close();
-    }
+    desk_ball::shut(app);
     hide_main_tray(app);
     // The window is gone at once. Only a held cloud spectator seat keeps the process, for a moment.
     if let Some(release) = account_login::cloud_hand_sync::release_on_exit(app) {
@@ -142,9 +140,26 @@ fn request_quit_from_tray(app: &tauri::AppHandle) {
     });
 }
 
+/// The line in the tray menu that brings a hidden ball back.
+struct TrayBall(CheckMenuItem<tauri::Wry>);
+
+/// The ball was shown or hidden somewhere else.
+pub(crate) fn tray_ball(app: &tauri::AppHandle, shown: bool) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(item) = handle.try_state::<TrayBall>() {
+            let _ = item.0.set_checked(shown);
+        }
+    });
+}
+
 fn setup_system_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let ball = CheckMenuItemBuilder::with_id("tray_ball", "在桌面上显示悬浮球")
+        .checked(desk_ball::is_shown(app))
+        .build(app)?;
     let menu = MenuBuilder::new(app)
         .text("tray_show", "显示主窗口")
+        .item(&ball)
         .separator()
         .text("tray_quit", "退出星枢")
         .build()?;
@@ -154,6 +169,12 @@ fn setup_system_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "tray_show" => show_main_window(app),
+            // The line has changed its own mark by now.
+            "tray_ball" => {
+                if let Some(shown) = app.try_state::<TrayBall>().and_then(|item| item.0.is_checked().ok()) {
+                    desk_ball::show(app, shown);
+                }
+            }
             "tray_quit" => request_quit_from_tray(app),
             _ => {}
         })
@@ -171,9 +192,9 @@ fn setup_system_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
             }
             _ => {}
         });
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
-    }
+    app.manage(TrayBall(ball));
+    // The icon of the window keeps some room around it, which would make this one too small.
+    builder = builder.icon(tauri::include_image!("icons/tray.png"));
     let _ = builder.build(app)?;
     Ok(())
 }
@@ -229,6 +250,7 @@ fn reveal_main_and_close_splash(app: &tauri::AppHandle) {
     if let Some(splash_win) = app.get_webview_window("splash") {
         let _ = splash_win.close();
     }
+    desk_ball::begin(app);
 }
 
 fn spawn_splash_watchdog(
@@ -352,13 +374,10 @@ pub fn run() {
         .manage(game_art::GameArt::default())
         .register_asynchronous_uri_scheme_protocol("game-art", game_art::respond)
         .register_asynchronous_uri_scheme_protocol("lobby-media", customize::respond_lobby_media)
-        .manage(module_panel::ModulePanelTarget::default())
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 app_update::note_main_close();
-                if let Some(panel) = window.app_handle().get_webview_window(module_panel::LABEL) {
-                    let _ = panel.close();
-                }
+                desk_ball::shut(window.app_handle());
                 hide_main_tray(window.app_handle());
             }
             if window.label() == "splash" && matches!(event, tauri::WindowEvent::Destroyed) {
@@ -435,6 +454,11 @@ pub fn run() {
             bridge_server.set_game_replay_store(game_replay_store.clone());
             bridge_server.set_room_auto_enter_store(room_auto_enter_store.clone());
             bridge_server.set_in_game_room_store(in_game_room_store.clone());
+            if !offline_replay && !is_update_probe {
+                let desk = desk_ball::Desk::new(&app_data_dir);
+                bridge_server.set_desk_ball(desk.clone());
+                app.manage(desk);
+            }
             app.manage(game_replay_store);
             app.manage(room_auto_enter_store);
             bridge_server.set_app_handle(app_handle.clone());
@@ -764,13 +788,19 @@ pub fn run() {
             in_game_room::in_game_room_start,
             in_game_room::in_game_room_kick,
             in_game_room::in_game_room_exit,
-            module_panel::open_module_panel,
-            module_panel::module_panel_set_expanded,
-            module_panel::module_panel_state,
-            module_panel::module_panel_snapshot,
-            module_panel::module_panel_toggle,
-            module_panel::module_panel_open_main,
-            module_panel::module_panel_manage,
+            desk_ball::desk_ball_state,
+            desk_ball::desk_ball_grab,
+            desk_ball::desk_ball_edge,
+            desk_ball::desk_ball_flip,
+            desk_ball::desk_ball_look,
+            desk_ball::desk_ball_figure,
+            desk_ball::desk_ball_back,
+            desk_ball::desk_ball_open_hub,
+            desk_ball::desk_ball_hide,
+            desk_ball::desk_ball_ask,
+            desk_ball::desk_ball_panel,
+            desk_ball::desk_ball_settings,
+            desk_ball::desk_ball_report,
             customize::customize_pick_files,
             customize::customize_get_lobby_bg_state,
             customize::customize_save_lobby_bg_config,
@@ -790,16 +820,8 @@ pub fn run() {
             customize::customize_clear_launcher_bg,
         ];
         move |invoke| {
-            let label = invoke.message.webview_ref().label();
-            let panel_command = label == module_panel::LABEL && matches!(invoke.message.command(),
-                "module_panel_set_expanded"
-                    | "module_panel_state"
-                    | "module_panel_snapshot"
-                    | "module_panel_toggle"
-                    | "module_panel_open_main"
-                    | "module_panel_manage"
-            );
-            if label == "main" || (label == "splash" && invoke.message.command() == "finish_splash_and_show_main") || panel_command {
+            let (label, command) = (invoke.message.webview_ref().label(), invoke.message.command());
+            if desk_ball::allows(label, command) || (label == "splash" && command == "finish_splash_and_show_main") {
                 handler(invoke)
             } else {
                 invoke.resolver.reject("该窗口无权执行此操作。");
@@ -813,6 +835,6 @@ pub fn run() {
 
 }
 #[cfg(feature = "web-ui")]
-pub(crate) use web_host::hide_main_tray;
+pub(crate) use web_host::{hide_main_tray, show_main_window, tray_ball};
 #[cfg(feature = "web-ui")]
 pub use web_host::run;

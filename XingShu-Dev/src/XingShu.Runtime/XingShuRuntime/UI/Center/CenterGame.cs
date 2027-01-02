@@ -29,11 +29,17 @@ internal sealed class CenterGame : CenterWorld
     /// <summary>Also after the size of the screen has changed: some parts can be put as far as it reaches.</summary>
     internal void Bind() => CenterBindings.Bind(Store);
 
-    /// <summary>What may have changed since the last drawing.</summary>
-    internal void Refresh()
+    /// <summary>Which features there are is looked up anew.</summary>
+    internal void Forget()
     {
         _loaded.Clear();
         _plugins = null;
+    }
+
+    /// <summary>What may have changed since the last drawing.</summary>
+    internal void Refresh()
+    {
+        Forget();
         _inMatch = XingShuHandPanelPeek.IsInBattleScene();
         // Who there is comes with the tables of the game, long after everything else was bound.
         if (CenterCast.Look()) CenterBindings.BindViewPortraitChoice(Store);

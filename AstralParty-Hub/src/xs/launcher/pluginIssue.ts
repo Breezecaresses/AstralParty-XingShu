@@ -325,9 +325,8 @@ export function installDetail<T extends { detail: string; opening?: string }>(sh
  * - release   没有能用的新版插件，等作者发布
  * - update    官方的新版插件已经支持当前的游戏版本，更新就恢复
  * - readapt   要重新适配一次，做完才知道能不能用
- * - launcher  悬浮球只知道装着的插件不是最新，分不清是上面哪一种，请人去启动器里更新
  */
-export type PausedUntil = 'release' | 'update' | 'readapt' | 'launcher';
+export type PausedUntil = 'release' | 'update' | 'readapt';
 
 export function pausedUntil(disk?: PluginDisk): PausedUntil {
   if (disk?.state !== 'updateAvailable') return 'release';
@@ -351,10 +350,8 @@ export function pausedNote(zh: boolean, until: PausedUntil, listed = ''): string
   switch (until) {
     case 'update':
       return zh ? `${lead}，更新后恢复使用。` : `${lead}. Update the plugin to fix this.`;
-    case 'readapt':
-      return zh ? `${lead}，重新适配后再确认能否使用。` : `${lead}. Re-adapt the plugin to check again.`;
     default:
-      return zh ? `${lead}，请在启动器中更新插件。` : `${lead}. Update the plugin in the launcher.`;
+      return zh ? `${lead}，重新适配后再确认能否使用。` : `${lead}. Re-adapt the plugin to check again.`;
   }
 }
 
@@ -365,8 +362,6 @@ export function pausedState(zh: boolean, until: PausedUntil): string {
       return zh ? '更新星枢插件后恢复使用' : 'Works again once the plugin is updated';
     case 'readapt':
       return zh ? '重新适配后再确认能否使用' : 'Re-adapt the plugin to check again';
-    case 'launcher':
-      return zh ? '请在启动器中更新星枢插件' : 'Update the plugin in the launcher';
     default:
       return zh ? '目前暂停使用，等待插件更新' : 'Paused until the plugin is updated';
   }
@@ -376,7 +371,7 @@ export function pausedState(zh: boolean, until: PausedUntil): string {
 export function pausedAfter(done: string, names: string[], until: PausedUntil, zh: boolean): string {
   const title = pausedTitle(names, zh);
   if (zh) return `${done}${title}，${until === 'release' ? '请等待插件更新' : pausedState(zh, until)}。`;
-  return `${done} ${until === 'readapt' || until === 'launcher' ? `${title}. ${pausedState(zh, until)}` : `${title} until the plugin is updated`}.`.trim();
+  return `${done} ${until === 'readapt' ? `${title}. ${pausedState(zh, until)}` : `${title} until the plugin is updated`}.`.trim();
 }
 
 /** 一次启用了好几个、里面有暂停的：说清哪些什么时候生效。 */
@@ -386,8 +381,6 @@ export function pausedRest(zh: boolean, until: PausedUntil): string {
       return zh ? '暂停使用的模组更新星枢插件后恢复使用，其余下次启动游戏时生效。' : 'Paused mods work again once the plugin is updated, the rest take effect on the next launch.';
     case 'readapt':
       return zh ? '暂停使用的模组需重新适配后再确认能否使用，其余下次启动游戏时生效。' : 'Paused mods need the plugin re-adapted, the rest take effect on the next launch.';
-    case 'launcher':
-      return zh ? '暂停使用的模组需在启动器中更新星枢插件，其余下次启动游戏时生效。' : 'Paused mods need the plugin updated in the launcher, the rest take effect on the next launch.';
     default:
       return zh ? '暂停使用的模组需等待插件更新，其余下次启动游戏时生效。' : 'Paused mods wait for a plugin update, the rest take effect on the next launch.';
   }

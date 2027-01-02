@@ -37,6 +37,8 @@ namespace XingShu.Bridge
         public const string TypeRuntimeMatchContext = "RUNTIME_MATCH_CONTEXT";
         public const string TypeGameFrontRequest = "GAME_FRONT_REQUEST";
         public const string TypeGameFrontResult = "GAME_FRONT_RESULT";
+        public const string TypeBallState = "BALL_STATE";
+        public const string TypeBallCommand = "BALL_COMMAND";
 
         /// <summary>
         /// 安全规范：网桥协议严禁传输敏感凭据（密码、Steam Ticket、访问令牌、刷新令牌等）

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 
 /**
  * 界面的浅色 / 夜间。默认跟随系统，设置里可以固定成其中一种。
- * 选择存在本机，开着的几个窗口（主窗口、开屏、悬浮球）会一起跟着变。
+ * 选择存在本机，开着的几个窗口（主窗口、开屏）会一起跟着变。
  */
 
 export type SchemePreference = 'system' | 'light' | 'dark';

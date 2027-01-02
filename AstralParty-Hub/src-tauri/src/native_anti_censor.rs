@@ -13,7 +13,7 @@
 
 use std::{ops::Range, path::{Path, PathBuf}};
 use serde::Serialize;
-use tauri::{Emitter, State};
+use tauri::State;
 use crate::{
     domain::error::{HubError, HubResult},
     extension_center::{self, ExtensionCenter},
@@ -505,10 +505,9 @@ pub async fn launcher_set_native_anti_censor(
     platform: Option<String>,
     enabled: bool,
     center: State<'_, ExtensionCenter>,
-    app: tauri::AppHandle,
 ) -> HubResult<NativeAntiCensorStatus> {
     let db = center.db.clone();
-    let res = tauri::async_runtime::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(move || {
         let (resolved_platform, exe_path, game_root) =
             resolve_platform_exe_and_root(&db, installation_id.as_deref(), platform.as_deref())?;
         if let Some(exe) = exe_path {
@@ -525,11 +524,7 @@ pub async fn launcher_set_native_anti_censor(
         apply_with_game_root(&local_low, &resolved_platform, game_root.as_deref(), enabled)
     })
     .await
-    .map_err(|_| err("ANTI_CENSOR_WRITE", "写入原生反和谐配置未完成。"))?;
-    if res.is_ok() {
-        let _ = app.emit_to(crate::module_panel::LABEL, "xingshu:modules-changed", ());
-    }
-    res
+    .map_err(|_| err("ANTI_CENSOR_WRITE", "写入原生反和谐配置未完成。"))?
 }
 
 #[cfg(test)]

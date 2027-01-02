@@ -1219,10 +1219,6 @@ fn match_runtime_in(
     Ok((None, saw_bundle))
 }
 
-fn notify_module_panel_changed(app: &tauri::AppHandle) {
-    let _ = app.emit_to(crate::module_panel::LABEL, "xingshu:modules-changed", ());
-}
-
 type Progress<'a> = &'a (dyn Fn(&str, u64, u64, u8, &str) + Send + Sync);
 
 /// What an installation gets from the network. Tests bring their own.
@@ -1268,7 +1264,6 @@ async fn install_core_component_for_game(
             })
             .await;
         }
-        notify_module_panel_changed(app);
     }
     result
 }
@@ -1641,7 +1636,6 @@ pub async fn launcher_restore(
                 tracing::warn!(code = %e.code, "The system component of the speed-up stays: {}", e.message);
             }
             emit_component_progress(&app, &channel, "done", 1, 1, 100, restored_text(state));
-            notify_module_panel_changed(&app);
         }
         Err(err) => emit_component_progress(&app, &channel, "error", 0, 0, 0, err.message.clone()),
     }
@@ -1840,11 +1834,6 @@ pub(crate) fn current_modules() -> HubResult<Vec<ModuleDefinition>> {
         list.push(native_def);
     }
     Ok(list)
-}
-
-pub(crate) fn is_known_module(id: &str) -> bool {
-    id == crate::native_anti_censor::NATIVE_ANTI_CENSOR_ID
-        || modules().is_ok_and(|items| items.iter().any(|item| item.id == id))
 }
 
 pub(crate) fn installed_module_state(game: &GameInstallation, id: &str) -> HubResult<&'static str> {
@@ -2229,7 +2218,6 @@ pub async fn launcher_change_mod(installation_id: String, mod_id: String, instal
         })
         .await
         .map_err(|_| error("MOD_INSTALL", "原生反和谐切换未完成。"))??;
-        notify_module_panel_changed(&app);
         return Ok(());
     }
     let bundle = resolve_core_manifest(false).await?;
@@ -2271,9 +2259,6 @@ pub async fn launcher_change_mod(installation_id: String, mod_id: String, instal
             Err(err) => crate::workshop::emit_mod_progress(&app_for_end, &pkg_id_for_end, "error", 0, 0, 0, err.message.clone()),
         }
     }
-    if res.is_ok() {
-        notify_module_panel_changed(&app_for_end);
-    }
     res
 }
 
@@ -2313,7 +2298,7 @@ fn toggle_module_sync(
     Ok(next_state)
 }
 
-pub(crate) async fn toggle_module_for_game(
+async fn toggle_module_for_game(
     game: GameInstallation,
     mod_id: String,
     enabled: bool,
@@ -2342,11 +2327,9 @@ pub async fn launcher_toggle_mod(
     mod_id: String,
     enabled: bool,
     center: State<'_, ExtensionCenter>,
-    app: tauri::AppHandle,
 ) -> HubResult<()> {
     let game = extension_center::get_game(&center.db, &installation_id)?;
     let _ = toggle_module_for_game(game, mod_id, enabled).await?;
-    notify_module_panel_changed(&app);
     Ok(())
 }
 
@@ -2525,7 +2508,6 @@ pub async fn launcher_install_all_official_mods(
         100,
         format!("已完成官方插件与 {total_count} 项功能模组部署"),
     );
-    notify_module_panel_changed(&app);
 
     Ok(LauncherBatchModsResult {
         core_installed,
@@ -2565,7 +2547,6 @@ pub async fn launcher_uninstall_all_official_mods(
         .any(|m| m.id == crate::native_anti_censor::NATIVE_ANTI_CENSOR_ID);
     let total_count = all_modules.len() + usize::from(include_native);
 
-    let app_for_notify = app.clone();
     let (removed_count, skipped_count) = tauri::async_runtime::spawn_blocking(move || -> HubResult<(usize, usize)> {
         let (root, exe) = canonical_game(&game)?;
         let _lock = crate::workshop::operation_lock(&root)?;
@@ -2624,7 +2605,6 @@ pub async fn launcher_uninstall_all_official_mods(
     })
     .await
     .map_err(|_| error("MOD_INSTALL", "批量卸载任务未完成。"))??;
-    notify_module_panel_changed(&app_for_notify);
 
     Ok(LauncherBatchModsResult {
         core_installed: false,
