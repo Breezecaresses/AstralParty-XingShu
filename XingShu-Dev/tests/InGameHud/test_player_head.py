@@ -86,8 +86,8 @@ class PlayerHeadContracts(unittest.TestCase):
     def test_the_free_camera_makes_plates_smaller_only_if_the_player_wants_it(self):
         self.assertIn("MapLeastHeadDefault = 1f;", read("Core/XingShuConfigKeys.cs"))
         size = HUD.split("private float HeadZoom()", 1)[1].split("\n    }\n", 1)[0]
-        # Without the free camera they are as large as ever.
-        self.assertIn("float zoom = MapCameraProjection.HeadSize(MapCameraGUI.LeastHead);", size)
+        # Without the free camera they are as large as ever (short-circuit avoids reading config every frame).
+        self.assertIn("float zoom = MapCameraProjection.LabelZoom >= 0.999f ? 1f : MapCameraProjection.HeadSize(MapCameraGUI.LeastHead);", size)
         self.assertIn("LabelZoom >= 0.999f ? 1f : PortMath.LabelSize(LabelZoom, least, _headShare);", read("CameraPort/MapCameraProjection.cs"))
         # While the camera moves they are stretched, and drawn again once it rests. A slow
         # camera moves as well, so it is compared with where it was at first.

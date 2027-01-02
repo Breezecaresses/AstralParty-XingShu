@@ -1283,8 +1283,8 @@ internal sealed class SharedPart
         Of("GameLibraryExporter GameLibraryReplies HubReplayController NativeRoomController NativeRoomAutoEnter NativeSpectatorFollow SnapshotBuilder StarEngineDataService XingShuBridgeClient XingShuRuntimeHost XingShuSceneWatcher", "", false),
         // Loads plugins of other people. The modules are started elsewhere.
         Of("XingShuPluginEngine", "", false),
-        // Diagnostics, a repair of the discard window of the game, late loaded letters, the pictures of the ball.
-        Of("CharacterAnimProbe LoseCardHitboxGuard LateTextKeeper BallFigures CenterHeadView", "", false),
+        // Diagnostics, a repair of the discard window of the game, late loaded letters, the pictures and holiday probes of the ball.
+        Of("CharacterAnimProbe LoseCardHitboxGuard LateTextKeeper BallFigures BallGreetingGame CenterHeadView", "", false),
         // Answer "is this window open" or "is the interface hidden" for panels that step aside. Without an answer they stay where they are.
         Of("NativeHideUiHelper ShownNativeWindows HandCardVisibility MonsterHudToggle", "", false),
         Of("MonsterHeadBadgeHost MonsterBadgeView", "monster-status monster-route knockback-preview", true),
@@ -1292,7 +1292,7 @@ internal sealed class SharedPart
         Of("OwnShops", "chip-price action-assist mutator-aid", false),
         Of("PlayerCardBadgeHost", "party-detector", true),
         Of("StatsReportView", "battle-stats", false),
-        Of("SideColumn", "battle-stats megath-damage quick-phrases", false),
+        Of("SideColumn", "battle-stats megath-damage quick-phrases monster-status", false),
         Of("ModImgTextureLoader DynamicCardVideoManager", "static-portraits", true),
         Of("XingShuAutoPraiseView", "auto-praise", true),
         Of("XingShuHandPanelPeek", "hand-monitor", true),
@@ -1301,8 +1301,8 @@ internal sealed class SharedPart
     };
 
     // Methods that only look where the game shows something of its own, to keep a panel off it. What is gone is in nobody's way.
-    private static readonly HashSet<string> Surroundings = new HashSet<string>(("LandingThreatRuntime::NoteBlocked EventMonsterSpawnRuntime::Opened EventMonsterSpawnRuntime::PresentBar EventMonsterSpawnRuntime::Occupied EventMonsterSpawnRuntime::BarOccupied EventMonsterSpawnRuntime::OpenedByGame LandingThreatRuntime::Occupied " +
-        "PlayerCombatStatusHud::CollectHeadCovers ScreenReader::Windows ScreenReader::KeepQuiet InsightView::ListTop RightEdge::Tiles").Split(' '));
+    private static readonly HashSet<string> Surroundings = new HashSet<string>(("LandingThreatRuntime::Blocked EventMonsterSpawnRuntime::Opened EventMonsterSpawnRuntime::PresentBar EventMonsterSpawnRuntime::Occupied EventMonsterSpawnRuntime::BarOccupied EventMonsterSpawnRuntime::OpenedByGame LandingThreatRuntime::Occupied " +
+        "PlayerCombatStatusHud::CollectHeadCovers ScreenReader::Windows ScreenReader::KeepQuiet InsightView::ListTop RightEdge::Tiles RightEdge::Buttons MonsterOrderRuntime::LookAround MonsterOrderRuntime::Under").Split(' '));
 
     internal static bool OnlyLooksAround(MethodDefinition method) { return Surroundings.Contains(method.DeclaringType.Name + "::" + method.Name); }
 

@@ -1,7 +1,9 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine;
 using UnityEngine.UI;
+using XingShu.Runtime;
 using XingShuRuntime.Core;
 using XingShuRuntime.UI;
 using XingShuRuntime.UI.Ball;
@@ -37,6 +39,9 @@ internal sealed partial class AssistBallGUI
 
 	private string _tipSays, _tipKeyNews, _tipKeySpeed;
 
+	private bool _greetBroken;
+	private double _greetFailLoggedAt = -1;
+
 	private void BuildBall()
 	{
 		RectTransform canvas = _ballRootObj.GetComponent<RectTransform>();
@@ -64,6 +69,7 @@ internal sealed partial class AssistBallGUI
 		if (Instance == null) return;
 		Instance._ballLook = null;
 		Instance._greetRead = false;
+		Instance._greetBroken = false;
 	}
 
 	private float EdgeX(AssistDockSide side)
@@ -121,7 +127,25 @@ internal sealed partial class AssistBallGUI
 			float y = Mathf.Clamp(_ballPos.y, minY, maxY);
 			_ballButtonRt.anchoredPosition = Vector2.Lerp(_ballButtonRt.anchoredPosition, new Vector2(x, y), Time.unscaledDeltaTime * 15f);
 		}
-		TickGreeting();
+		if (!_greetBroken)
+		{
+			try
+			{
+				TickGreeting();
+			}
+			catch (Exception ex)
+			{
+				_greetBroken = true;
+				_onlookers.Ended(_ballView.Greeting);
+				_ballView.Greeting = null;
+				double realNow = ThinkingClock.RealSeconds();
+				if (_greetFailLoggedAt < 0 || Math.Abs(realNow - _greetFailLoggedAt) >= 60.0)
+				{
+					_greetFailLoggedAt = realNow;
+					XingShuRuntimeHost.LogLifecycle("[XingShu AssistBall] 节日动画异常，已自动停用: " + ex);
+				}
+			}
+		}
 		DrawBall();
 
 		bool greets = _ballView.Greeting != null && (!_ballView.Greeting.Small || _ballView.Greeting.Rare), lit = (_isDragging || _isHoveringUGUI || BallOpen || greets) && Time.unscaledTime >= _ballSolidUntil;

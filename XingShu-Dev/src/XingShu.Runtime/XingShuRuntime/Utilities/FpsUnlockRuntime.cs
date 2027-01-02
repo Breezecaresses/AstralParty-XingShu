@@ -30,6 +30,7 @@ namespace XingShuRuntime.Utilities
         private float _measuredFps;
         private int _frames;
         private float _windowStart;
+        private Action _rereadTarget;
 
         internal int Target => _target;
         internal float MeasuredFps => _measuredFps;
@@ -86,7 +87,8 @@ namespace XingShuRuntime.Utilities
             _windowStart = Time.unscaledTime;
 
             ReadTarget();
-            BuiltInPlugins.Reread[BuiltInPlugins.Fps] = ReadTarget;
+            _rereadTarget = ReadTarget;
+            BuiltInPlugins.Reread[BuiltInPlugins.Fps] = _rereadTarget;
 
             try
             {
@@ -214,6 +216,11 @@ namespace XingShuRuntime.Utilities
 
         private void OnDestroy()
         {
+            if (_rereadTarget != null && BuiltInPlugins.Reread.TryGetValue(BuiltInPlugins.Fps, out Action reread) && ReferenceEquals(reread, _rereadTarget))
+            {
+                BuiltInPlugins.Reread.Remove(BuiltInPlugins.Fps);
+            }
+            _rereadTarget = null;
             if (_target != 0)
             {
                 _target = 0;

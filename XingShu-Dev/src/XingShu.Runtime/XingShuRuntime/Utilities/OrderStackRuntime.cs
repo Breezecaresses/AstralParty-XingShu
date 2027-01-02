@@ -174,7 +174,7 @@ internal sealed class OrderStackRuntime : MonoBehaviour
         List<OrderStack> stacks = MonsterOrderRuntime.Stacks;
         try
         {
-            if (stacks.Count == 0)
+            if (stacks.Count == 0 || GRoot.inst == null || GRoot.inst.isDisposed)
             {
                 foreach (Tag tag in _tags) if (tag.Track.Visible) tag.Hide();
                 _again = 0f;
@@ -212,7 +212,8 @@ internal sealed class OrderStackRuntime : MonoBehaviour
     // Over the plates of the monsters, and under everything else of the game: the hand, and what can be clicked.
     private bool Lay()
     {
-        UIBattleInfoPanel info = SimpleSingletonProvider<GameLogicManager>.inst?.battle?.battleInfo?.UIObject;
+        if (GRoot.inst == null || GRoot.inst.isDisposed) return false;
+        UIBattleInfoPanel info = SimpleSingletonProvider<GameLogicManager>.hasInstance ? SimpleSingletonProvider<GameLogicManager>.inst?.battle?.battleInfo?.UIObject : null;
         GComponent home = info != null && !info.isDisposed ? info : (GComponent)GRoot.inst;
         if (PanelParts.Lost(_layer, home))
         {
@@ -233,7 +234,15 @@ internal sealed class OrderStackRuntime : MonoBehaviour
     {
         OrderStack stack = _seen[index].Stack;
         PanelBox tile = _seen[index].Tile;
-        Tag tag = _tags.Find(one => one.Tile == stack.Tile) ?? _tags.Find(one => one.SeenInFrame < Time.frameCount - 1);
+        Tag tag = null, stale = null;
+        int prevFrame = Time.frameCount - 1;
+        for (int i = 0; i < _tags.Count; i++)
+        {
+            Tag one = _tags[i];
+            if (one.Tile == stack.Tile) { tag = one; break; }
+            if (stale == null && one.SeenInFrame < prevFrame) stale = one;
+        }
+        tag ??= stale;
         if (tag == null) _tags.Add(tag = new Tag());
         if (tag.Tile != stack.Tile)
         {

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace XingShuRuntime.UI.Ball;
 
@@ -50,9 +49,9 @@ internal sealed class BallGiftBox : BallPlaylet
     }
 
     private const int LidRows = 7, HeadRows = 6;
-    private static readonly string[] BodyRows = GiftRows.Skip(LidRows).ToArray();
+    private static readonly string[] BodyRows = Slice(GiftRows, LidRows, GiftRows.Length - LidRows);
     private static readonly int[] BoxParts = PartsOf(GiftRows), BodyParts = PartsOf(BodyRows);
-    private static readonly Print Lid = new Print(GiftRows.Take(LidRows).ToArray()), Body = new Print(BodyRows);
+    private static readonly Print Lid = new Print(Slice(GiftRows, 0, LidRows)), Body = new Print(BodyRows);
     private static readonly Print MiddleLid = new Print("..YYY.YYY..", "...YYYYY...", "ccccYYYcccc", "ccccYYYcccc");
     private static readonly Print MiddleBody = new Print(".CCCYYYCCC.", ".CCCYYYCCC.", ".CCCYYYCCC.", ".CCCYYYCCC.", ".CCCyyyCCC.");
     private static readonly Print SmallLid = new Print(".YY.YY.", "GGGYGGG"), SmallBody = new Print(".GGYGG.", ".GGYGG.", ".ggygg.");
@@ -62,11 +61,27 @@ internal sealed class BallGiftBox : BallPlaylet
     private static readonly Print Duck = new Print(DuckRows);
     // The same duck with its beak open.
     private static readonly string[] QuackHead = { "....HYYY.......", "...HYYYYY......", "OO.YYKYYY......", ".OOYYKYYY......", ".PPYYYYYy.....Y", "OOO.YYYYy....YY" };
-    private static readonly Print Quack = new Print(QuackHead.Concat(DuckRows.Skip(HeadRows)).ToArray());
+    private static readonly Print Quack = new Print(JoinRows(QuackHead, DuckRows, HeadRows));
     private static readonly Print[] Bug =
     {
         new Print(".WW.WW..", "..WWWW..", "..YKYYY.", "KYYKYYKY", "..YKYYY.", "........"), new Print("........", "........", "..YKYYY.", "KYYKYYKY", "..WWWYY.", ".WW.WW.."),
     };
+
+    private static string[] Slice(string[] source, int start, int count)
+    {
+        var result = new string[count];
+        Array.Copy(source, start, result, 0, count);
+        return result;
+    }
+
+    private static string[] JoinRows(string[] head, string[] tail, int skip)
+    {
+        int tailCount = tail.Length - skip;
+        var result = new string[head.Length + tailCount];
+        Array.Copy(head, 0, result, 0, head.Length);
+        Array.Copy(tail, skip, result, head.Length, tailCount);
+        return result;
+    }
 
     // What is in the box each time, and who jumps out if one of them is a monster.
     private readonly Gift[] _gifts = new Gift[Most];
@@ -77,15 +92,20 @@ internal sealed class BallGiftBox : BallPlaylet
     internal BallGiftBox(double now, BallFigure me, Func<int, BallFigure> who, int seed) : base(now, me, who, seed)
     {
         // The game may not have loaded all of them. Without any the next gift takes the place of the monster.
-        BallFigure[] loaded = Monsters.Select(who).Where(one => one != null).ToArray();
+        var loaded = new List<BallFigure>(Monsters.Length);
+        for (int i = 0; i < Monsters.Length; i++)
+        {
+            BallFigure one = who(Monsters[i]);
+            if (one != null) loaded.Add(one);
+        }
         for (int n = 0, step = 0; n < Most; step++)
         {
             // Backwards through the six, so that nothing comes twice.
             var gift = (Gift)((((long)seed - step) % Kinds + Kinds) % Kinds);
             if (gift == Gift.Monster)
             {
-                if (loaded.Length == 0) continue;
-                _monster = new Print(BallFigure.Side, BallFigure.Side, loaded[(int)(Chance(seed, n + 7) * loaded.Length)].Ink);
+                if (loaded.Count == 0) continue;
+                _monster = new Print(BallFigure.Side, BallFigure.Side, loaded[(int)(Chance(seed, n + 7) * loaded.Count)].Ink);
             }
             _gifts[n++] = gift;
         }

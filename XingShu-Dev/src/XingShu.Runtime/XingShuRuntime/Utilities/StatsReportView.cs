@@ -91,13 +91,14 @@ internal sealed class StatsReportView : StatsTouch
     internal void Clear()
     {
         Remove();
+        _aside.Leave();
         PanelParts.Drop(ref _corner);
         PanelParts.Drop(ref _table);
         _dim = _behind = null;
         _buttonPainter = _sheetPainter = null;
         _data = null;
         _note = null;
-        _open = _figures = _nameless = _saving = _laidOut = false;
+        _open = _figures = _nameless = _saving = _laidOut = _covered = false;
         _shown = _savedUntil = 0f;
         _buttonLaid = _sheetLaid = default;
     }

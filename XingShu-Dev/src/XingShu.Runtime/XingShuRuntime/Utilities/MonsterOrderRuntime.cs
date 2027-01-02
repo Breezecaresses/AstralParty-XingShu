@@ -229,7 +229,8 @@ internal sealed class MonsterOrderRuntime : MonoBehaviour
 
     private static BattleLogic Battle()
     {
-        if (!MonsterCooldownRuntime.IsEnabled || GRoot.inst == null || GRoot.inst.isDisposed || !SimpleSingletonProvider<GameLogicManager>.hasInstance ||
+        if (!MonsterCooldownRuntime.IsEnabled || !LauncherModules.CanLoad(nameof(MonsterCooldownRuntime)) ||
+            GRoot.inst == null || GRoot.inst.isDisposed || !SimpleSingletonProvider<GameLogicManager>.hasInstance ||
             !SimpleSingletonProvider<SceneManager>.hasInstance || SimpleSingletonProvider<SceneManager>.inst.currentType == null ||
             SimpleSingletonProvider<SceneManager>.inst.currentType.Value != SceneType.Battle || !HandCardDisplayManager.IsPVEMode()) return null;
         BattleLogic battle = SimpleSingletonProvider<GameLogicManager>.inst?.battle;
@@ -265,7 +266,9 @@ internal sealed class MonsterOrderRuntime : MonoBehaviour
             long id = data.player.Id;
             if (!_peaceful.TryGetValue(id, out bool peaceful))
             {
-                peaceful = MonsterOrder.PeacefulKind(data.player.Hero.HeroId) || team != 0L && data.player.TeamId == team || HasPeace(data);
+                peaceful = MonsterOrder.PeacefulKind(data.player.Hero.HeroId) ||
+                    data.player.Hero.MonsterType == Hero.Types.MonsterType.PveAllyMonster ||
+                    team != 0L && data.player.TeamId == team || HasPeace(data);
                 _peaceful[id] = peaceful;
             }
             Character body = data.CharacterInst;
@@ -351,15 +354,18 @@ internal sealed class MonsterOrderRuntime : MonoBehaviour
     // ── the turns ──
     private static bool Fighting()
     {
-        var fight = SimpleSingletonProvider<GameLogicManager>.inst?.fight?.battleFightData;
-        return fight != null && !fight.isEnd || ShownNativeWindows.Find<FightWindow>(SimpleSingletonProvider<UIManager>.inst) != null;
+        var fight = SimpleSingletonProvider<GameLogicManager>.hasInstance ? SimpleSingletonProvider<GameLogicManager>.inst?.fight?.battleFightData : null;
+        if (fight != null && !fight.isEnd) return true;
+        if (!SimpleSingletonProvider<UIManager>.hasInstance) return false;
+        FightWindow window = ShownNativeWindows.Find<FightWindow>(SimpleSingletonProvider<UIManager>.inst);
+        return window != null && (!(window.contentPane is UIFightWindow ui) || ui.step?.selectedIndex != 0) && !NativeHideUiHelper.IsWindowInHideUi(window);
     }
 
     // Large words of the game that are there for a moment only: the dice, the tile somebody has come to, "your turn".
     private bool Under(UIBattleInfoPanel info)
     {
         if (!_queue.Built) return false;
-        var tips = SimpleSingletonProvider<UIManager>.inst?.tips?.contentPane as UITipsWindow;
+        var tips = SimpleSingletonProvider<UIManager>.hasInstance ? SimpleSingletonProvider<UIManager>.inst?.tips?.contentPane as UITipsWindow : null;
         return Meets(tips?.yourRoundStart) || info != null && !info.isDisposed && (Meets(info.txt_DicePoint) || Meets(info.com_LandTip));
     }
 
@@ -477,7 +483,8 @@ internal sealed class MonsterOrderRuntime : MonoBehaviour
         _held = Time.unscaledTime + Held;
         try
         {
-            MapCameraGUI.ReturnCameraToCharacter(SimpleSingletonProvider<CameraManager>.inst, body);
+            if (SimpleSingletonProvider<CameraManager>.hasInstance)
+                MapCameraGUI.ReturnCameraToCharacter(SimpleSingletonProvider<CameraManager>.inst, body);
         }
         catch (Exception ex)
         {
@@ -517,7 +524,7 @@ internal sealed class MonsterOrderRuntime : MonoBehaviour
         for (int i = 0; i < _monsters.Count; i++)
         {
             int tile = _monsters[i].Is.Tile, used = Stacks.Count;
-            if (tile == 0 || _monsters[i].Is.Peaceful || Stacks.Exists(one => one.Tile == tile)) continue;
+            if (tile == 0 || _monsters[i].Is.Peaceful || HasStack(tile)) continue;
             OrderStack stack = used < _stacks.Count ? _stacks[used] : null;
             if (stack == null) _stacks.Add(stack = new OrderStack());
             stack.Tile = tile;
@@ -529,7 +536,14 @@ internal sealed class MonsterOrderRuntime : MonoBehaviour
         }
     }
 
-    private static UIBattleInfoPanel Info() => SimpleSingletonProvider<GameLogicManager>.inst?.battle?.battleInfo?.UIObject;
+    private static bool HasStack(int tile)
+    {
+        for (int i = 0; i < Stacks.Count; i++)
+            if (Stacks[i].Tile == tile) return true;
+        return false;
+    }
+
+    private static UIBattleInfoPanel Info() => SimpleSingletonProvider<GameLogicManager>.hasInstance ? SimpleSingletonProvider<GameLogicManager>.inst?.battle?.battleInfo?.UIObject : null;
 
     // Whoever is asked has to know what else is coming.
     private static OrderCell Told(OrderCell cell, BattlePlayerData monster)
@@ -578,7 +592,7 @@ internal sealed class MonsterOrderRuntime : MonoBehaviour
         Block(GRoot.inst.GetChild("XINGSHU_SpeedPad"));
         Block(GRoot.inst.GetChild("XINGSHU_EventSpawnBannerRoot"));
         Block(PlayerPanelRows.OpenTasks);
-        BattleLogic battle = SimpleSingletonProvider<GameLogicManager>.inst?.battle;
+        BattleLogic battle = SimpleSingletonProvider<GameLogicManager>.hasInstance ? SimpleSingletonProvider<GameLogicManager>.inst?.battle : null;
         UIHandCardPanel hand = battle?.handCard?.UIObject;
         if (hand != null && !hand.isDisposed)
         {
@@ -688,6 +702,7 @@ internal sealed class MonsterOrderRuntime : MonoBehaviour
     {
         button = null;
         window = null;
+        if (!SimpleSingletonProvider<UIManager>.hasInstance || !SimpleSingletonProvider<GameLogicManager>.hasInstance) return false;
         var fight = ShownNativeWindows.Find<FightWindow>(SimpleSingletonProvider<UIManager>.inst);
         // The question whether to fight is the first step.
         if (fight == null || !(fight.contentPane is UIFightWindow ui) || ui.isDisposed || ui.step?.selectedIndex != 1 || NativeHideUiHelper.IsWindowInHideUi(fight)) return false;
@@ -701,7 +716,15 @@ internal sealed class MonsterOrderRuntime : MonoBehaviour
         // A gate or a card reaches one from afar, and then there is no next one.
         int tile = attacker.CharacterInst?.standLand?.Id ?? -1;
         if (tile < 0 || defender.CharacterInst?.standLand?.Id != tile) return false;
-        int asked = _monsters.FindIndex(one => one.Data == defender);
+        int asked = -1;
+        for (int i = 0; i < _monsters.Count; i++)
+        {
+            if (_monsters[i].Data == defender)
+            {
+                asked = i;
+                break;
+            }
+        }
         if (asked < 0) return false;
         _cells.Clear();
         for (int i = asked + 1; i < _monsters.Count; i++)

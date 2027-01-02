@@ -86,6 +86,17 @@ class MonsterOrderSourceTests(unittest.TestCase):
         self.assertIn("hitArea is OrderQueueView queue && !queue.Covers(vector)", INPUT)
         self.assertIn("=> Covers(localPoint);", VIEW)
 
+    def test_ally_monsters_and_hidden_fight_window_are_handled(self):
+        look = RUNTIME.split("private void Look(", 1)[1].split("private static bool HasPeace(", 1)[0]
+        self.assertIn("Hero.Types.MonsterType.PveAllyMonster", look)
+        fighting = RUNTIME.split("private static bool Fighting()", 1)[1].split("private bool Under(", 1)[0]
+        self.assertIn("ui.step?.selectedIndex != 0", fighting)
+        self.assertIn("!NativeHideUiHelper.IsWindowInHideUi(window)", fighting)
+        way = (ROOT / "Targeting/MonsterWayRuntime.cs").read_text(encoding="utf-8-sig")
+        board = way.split("private static BattleLogic Board()", 1)[1].split("// ---- who stands where", 1)[0]
+        self.assertIn("ui.step?.selectedIndex != 0", board)
+        self.assertIn("!NativeHideUiHelper.IsWindowInHideUi(window)", board)
+
 
 if __name__ == "__main__":
     unittest.main()

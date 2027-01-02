@@ -1,5 +1,4 @@
 using System;
-using Core;
 using GameLogic;
 using party.protocol;
 using Tools;
@@ -214,20 +213,7 @@ internal sealed partial class AssistBallGUI
 	private bool MyTurnNow => _lobbySince < 0 && StatsBoardSource.MyTurn;
 
 	// A fight has a picture of its own, and that is where everybody looks.
-	private static bool Fighting
-	{
-		get
-		{
-			try
-			{
-				return SimpleSingletonProvider<UIManager>.hasInstance && ShownNativeWindows.Find<FightWindow>(SimpleSingletonProvider<UIManager>.inst) != null;
-			}
-			catch (Exception)
-			{
-				return false;
-			}
-		}
-	}
+	private static bool Fighting => BallGreetingGame.Fighting;
 
 	// Never while it is put away or somebody is busy with it, and not in the turn of the player. A rare one waits for
 	// somebody to look, and the others wait for it.
@@ -259,14 +245,7 @@ internal sealed partial class AssistBallGUI
 			_greetRead = true;
 		}
 		if (!_greetOn || !BallDays.Any(DateTime.Now) || AndroidCoreUpdatePrompt.IsShowing || !AndroidCoreUpdatePrompt.IsLobbyPanelActive()) return false;
-		try
-		{
-			return !ShownNativeWindows.Any(UIManager.inst);
-		}
-		catch (Exception)
-		{
-			return false;
-		}
+		return BallGreetingGame.LobbyQuiet();
 	}
 
 	private void Greet(BallShow show)
@@ -336,7 +315,7 @@ internal sealed partial class AssistBallGUI
 		Instance._matchOver = ThinkingClock.RealSeconds();
 		try
 		{
-			Instance._won = Won(message);
+			Instance._won = BallGreetingGame.Won(message);
 		}
 		catch (Exception)
 		{
@@ -344,9 +323,41 @@ internal sealed partial class AssistBallGUI
 			Instance._won = false;
 		}
 	}
+}
 
-	private static bool Won(GameFinishS2C message)
+/// <summary>Game-state probes for holiday ball greetings, isolated from Core type <see cref="AssistBallGUI"/>.</summary>
+internal static class BallGreetingGame
+{
+	internal static bool Fighting
 	{
+		get
+		{
+			try
+			{
+				return SimpleSingletonProvider<UIManager>.hasInstance && ShownNativeWindows.Find<FightWindow>(SimpleSingletonProvider<UIManager>.inst) != null;
+			}
+			catch (Exception)
+			{
+				return false;
+			}
+		}
+	}
+
+	internal static bool LobbyQuiet()
+	{
+		try
+		{
+			return SimpleSingletonProvider<UIManager>.hasInstance && !ShownNativeWindows.Any(SimpleSingletonProvider<UIManager>.inst);
+		}
+		catch (Exception)
+		{
+			return false;
+		}
+	}
+
+	internal static bool Won(GameFinishS2C message)
+	{
+		if (XingShu.Spectator.SpectatorStateStore.IsInSpectatorSession()) return false;
 		GameLogicManager logic = SimpleSingletonProvider<GameLogicManager>.hasInstance ? SimpleSingletonProvider<GameLogicManager>.inst : null;
 		RoomInfo room = logic?.room?.curRoomInfo;
 		if (message == null || room == null || room.Id != message.RoomId) return false;

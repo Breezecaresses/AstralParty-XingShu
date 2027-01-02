@@ -24,6 +24,7 @@ namespace XingShuRuntime.VoiceSubtitle
         private SubtitleStage _stage;
         private VoiceSubtitleAdjustBar _bar;
         private Action _viewTick;
+        private Action _rereadSettings;
 
         private bool _shown;
         private bool _tickFailed;
@@ -83,7 +84,8 @@ namespace XingShuRuntime.VoiceSubtitle
             try
             {
                 Settings = new SubtitleSettings();
-                BuiltInPlugins.Reread[BuiltInPlugins.Subtitles] = Settings.Read;
+                _rereadSettings = Settings.Read;
+                BuiltInPlugins.Reread[BuiltInPlugins.Subtitles] = _rereadSettings;
                 LineTable lineTable = new LineTable(LineData.Heroes, LineData.Rows);
                 GameVoice gameVoice = new GameVoice();
                 _tap = new VoiceTap(gameVoice, lineTable, Log);
@@ -204,6 +206,11 @@ namespace XingShuRuntime.VoiceSubtitle
 
         private void OnDestroy()
         {
+            if (_rereadSettings != null && BuiltInPlugins.Reread.TryGetValue(BuiltInPlugins.Subtitles, out Action reread) && ReferenceEquals(reread, _rereadSettings))
+            {
+                BuiltInPlugins.Reread.Remove(BuiltInPlugins.Subtitles);
+            }
+            _rereadSettings = null;
             TapState state = TapState.Off;
             if (_tap != null)
             {

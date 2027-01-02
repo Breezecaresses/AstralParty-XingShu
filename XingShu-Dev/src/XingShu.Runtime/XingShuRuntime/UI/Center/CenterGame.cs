@@ -94,7 +94,7 @@ internal sealed class CenterGame : CenterWorld
 
     internal override float Below(float x, float y, float w, float h)
     {
-        if (!_inMatch || GRoot.inst == null || GRoot.inst.isDisposed) return y;
+        if (!_inMatch || GRoot.inst == null || GRoot.inst.isDisposed || GRoot.inst.height <= 0f) return y;
         _near.Clear();
         // The boxes come in units of the interface of the game, and the board is 1080 high.
         float unit = 1080f / GRoot.inst.height;
@@ -107,7 +107,7 @@ internal sealed class CenterGame : CenterWorld
 
         void Block(GObject part)
         {
-            if (!MonsterHeadBadgeHost.OnScreen(part)) return;
+            if (!MonsterHeadBadgeHost.OnScreen(part) || part.width <= 0f || part.height <= 0f) return;
             Rect at = GRoot.inst.GlobalToLocal(part.LocalToGlobal(new Rect(0f, 0f, part.width, part.height)));
             _near.Add(new PanelBox(at.x, at.y, at.width, at.height));
         }
@@ -440,7 +440,7 @@ internal static class CenterPlugins
         AddPages(store, id, items, pages);
 
         string path = record.FilePath;
-        bool on = record.State != XingShuPluginState.Disabled && record.State != XingShuPluginState.Stopped;
+        bool on = record.State != XingShuPluginState.Disabled;
         store.Switch(id + "/on", () => on, value =>
         {
             bool done = XingShuPluginEngine.HotSetPluginDisabled(path, !value, out string news);

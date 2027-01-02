@@ -28,6 +28,7 @@ $taskRequirements = @(
     @('UI.ExpressionWindow', '_btn_QuickReply'),
     @('UI.ExpressionWindow', 'quickReplyCts'),
     @('UI.ExpressionWindow', '_showQuickReply'),
+    @('UI.ExpressionWindow', 'ChatConfigs'),
     @('FairyGUI.EventListener', '_bridge'),
     @('FairyGUI.EventBridge', '_isLocking'),
     @('GameLogic.AccountLogic', 'playerCareer'),
@@ -47,11 +48,20 @@ $taskRequirements = @(
     @('UI.FightWindow', '_AttackerData'),
     @('UI.FightWindow', '_DefenderData'),
     @('UI.UIManager', '_cachedFightWindow'),
+    @('UI.UIManager', 'propUpWindows'),
     @('UI.SkillWindow', 'skillShowCts'),
     @('UI.BattleInfoPanel', 'showTimeTsc'),
     @('Core.Net.RPCMsgManager', '_OnPushRPCMsg'),
     @('Core.Net.RPCMsgManager', '_lockObj'),
     @('Core.Net.NetManager', '_Reconnecting'),
+    @('Core.Net.NetManager', 'pingStartTime'),
+    @('Core.Net.NetManager', '_clientUpdateServerTimeTick'),
+    @('Tools.CTimerSystem', 'm_AllTimers'),
+    @('Tools.CTimerHandle', 'm_unLastCallTick'),
+    @('Core.Unit.BattleFullScreenQuad', '_trackSpeed'),
+    @('UI.CriManaMovieControllerForGGraph', 'CurrentVideoKey'),
+    @('Core.Unit.BattleCustomVideoQuad', 'speed'),
+    @('UI.UILandEventWindow', 'showCard'),
     @('UI.AccountInfoWindow', 'playerCareer'),
     @('UI.AccountInfoWindow', 'operatorData'),
     @('UI.UIAccountInfo_Com_Main', 'btn_GameProgression'),
@@ -133,6 +143,24 @@ $taskPendantType = $taskRuntime.MainModule.Types | Where-Object FullName -eq 'Sk
 if (!$taskPendantType -or !($taskPendantType.Fields | Where-Object Name -eq 'replacePerform_')) {
     throw 'Missing reflected field: SkinSkinPendantConfigure::replacePerform_'
 }
-Write-Output "PASS: $taskCount game member references resolve; $($taskRequirements.Count) reflected fields, native artwork callback and match redraw exist; all $($taskSfwFound.Count) SFW pictures of skins are known"
+$taskNetType = $taskRuntime.MainModule.Types | Where-Object FullName -eq 'Core.Net.NetManager'
+if (!$taskNetType -or !($taskNetType.Methods | Where-Object {
+    $_.Name -eq 'UpdatePingState' -and !$_.IsStatic -and $_.Parameters.Count -eq 1 -and $_.Parameters[0].ParameterType.FullName -eq 'System.Single'
+})) {
+    throw 'Missing reflected method: Core.Net.NetManager::UpdatePingState(System.Single)'
+}
+$taskSettingsType = $taskRuntime.MainModule.Types | Where-Object FullName -eq 'Core.GameSettings'
+if (!$taskSettingsType -or !($taskSettingsType.Methods | Where-Object {
+    $_.Name -eq 'GetShortcutKey' -and $_.IsStatic -and $_.Parameters.Count -eq 1 -and $_.Parameters[0].ParameterType.Name -eq 'KeyboardType'
+})) {
+    throw 'Missing reflected method: Core.GameSettings::GetShortcutKey(KeyboardType)'
+}
+$taskMarkDetectType = $taskRuntime.MainModule.Types | Where-Object FullName -eq 'Core.Mark.MarkDetectionSystem'
+if (!$taskMarkDetectType -or !($taskMarkDetectType.Methods | Where-Object {
+    $_.Name -eq 'DetectWorld' -and !$_.IsStatic -and $_.Parameters.Count -eq 0
+})) {
+    throw 'Missing reflected method: Core.Mark.MarkDetectionSystem::DetectWorld()'
+}
+Write-Output "PASS: $taskCount game member references resolve; $($taskRequirements.Count) reflected fields, native artwork callback, match redraw and speed/quick-phrase methods exist; all $($taskSfwFound.Count) SFW pictures of skins are known"
 $taskHooks.Dispose()
 $taskRuntime.Dispose()

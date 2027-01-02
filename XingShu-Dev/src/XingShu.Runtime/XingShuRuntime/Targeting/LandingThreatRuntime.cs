@@ -999,15 +999,20 @@ namespace XingShuRuntime.Targeting
 
         internal static void Blocked(GObject window, List<PanelBox> into)
         {
+            if (GRoot.inst == null || GRoot.inst.isDisposed) return;
             Block(into, GRoot.inst.GetChild("__xs_action_nav_bar__"));
             Block(into, window);
             Block(into, GRoot.inst.GetChild("XINGSHU_EventSpawnBannerRoot"));
+            Block(into, GRoot.inst.GetChild(OrderButton.Name));
+            Block(into, GRoot.inst.GetChild(OrderQueueView.Name));
             BlockParts(into, TeamPickView.Cover);
             // What is left of the window that asks for a monster while it is out of the way: a line of text and the eye.
-            var asks = ShownNativeWindows.Find<BattleSelectMonsterWindow>(SimpleSingletonProvider<UIManager>.inst)?.contentPane as UIBattleSelectMonsterWindow;
+            var asks = SimpleSingletonProvider<UIManager>.hasInstance
+                ? ShownNativeWindows.Find<BattleSelectMonsterWindow>(SimpleSingletonProvider<UIManager>.inst)?.contentPane as UIBattleSelectMonsterWindow
+                : null;
             Block(into, asks?.txt_HideTip);
             Block(into, asks?.GetChild("n37"));
-            BattleLogic battle = SimpleSingletonProvider<GameLogicManager>.inst?.battle;
+            BattleLogic battle = SimpleSingletonProvider<GameLogicManager>.hasInstance ? SimpleSingletonProvider<GameLogicManager>.inst?.battle : null;
             UIBattleInfoPanel info = battle?.battleInfo?.UIObject;
             if (info != null && !info.isDisposed)
             {

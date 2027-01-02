@@ -608,7 +608,7 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
     // of it would draw all of them again: until it rests, they are only stretched.
     private float HeadZoom()
     {
-        float zoom = MapCameraProjection.HeadSize(MapCameraGUI.LeastHead);
+        float zoom = MapCameraProjection.LabelZoom >= 0.999f ? 1f : MapCameraProjection.HeadSize(MapCameraGUI.LeastHead);
         float now = Time.unscaledTime;
         if (Mathf.Abs(zoom - _headZoom) > .001f)
         {

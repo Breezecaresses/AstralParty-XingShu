@@ -44,7 +44,7 @@ internal sealed class QuickPhraseRuntime : MonoBehaviour
     private List<ChatInfoConfigure> _ours;
     private GList _list;
     private Controller _style;
-    private bool _moved;
+    private bool _moved, _rollOutHooked;
     // What we have put in the middle of the wheel, and whom it is about.
     private GComponent _middle;
     private long _mate;
@@ -93,17 +93,27 @@ internal sealed class QuickPhraseRuntime : MonoBehaviour
         Read();
     }
 
+    private void OnDisable()
+    {
+        Leave();
+        if (_middle != null && !_middle.isDisposed) _middle.visible = false;
+        _mate = 0;
+    }
+
     private void OnDestroy()
     {
+        Leave();
         if (_instance == this) _instance = null;
         if (_middle != null && !_middle.isDisposed) _middle.Dispose();
+        _middle = null;
+        _mate = 0;
     }
 
     // ── the frame ──
 
     private void Update()
     {
-        if (!_enabled || !_focus || !_guard.Ready) return;
+        if (!_enabled || !_focus || !_guard.Ready || !LauncherModules.CanLoad(nameof(QuickPhraseRuntime))) return;
         try
         {
             // It asks for the key only where it has a use for it.
@@ -117,6 +127,13 @@ internal sealed class QuickPhraseRuntime : MonoBehaviour
     private void LateUpdate()
     {
         if (!_guard.Ready) return;
+        if (!LauncherModules.CanLoad(nameof(QuickPhraseRuntime)))
+        {
+            Leave();
+            if (_middle != null && !_middle.isDisposed) _middle.visible = false;
+            _mate = 0;
+            return;
+        }
         try
         {
             Fill();
@@ -131,8 +148,8 @@ internal sealed class QuickPhraseRuntime : MonoBehaviour
     {
         XingShuHotkeys.Binding key = XingShuHotkeys.Get(XingShuShortcut.QuickFocus);
         if (key.Key == KeyCode.None || !Input.GetKeyDown(key.Key)) return false;
-        // The player may have given it to something of the game.
-        if (KeyOf != null && KeyOf.GetParameters().Length == 1 && KeyOf.GetParameters()[0].ParameterType.IsEnum)
+        // The player may have given it to something of the game; chords with modifiers never clash with bare game keys.
+        if (key.Modifiers == XingShuHotkeyModifiers.None && KeyOf != null && KeyOf.GetParameters().Length == 1 && KeyOf.GetParameters()[0].ParameterType.IsEnum)
             foreach (object one in Enum.GetValues(KeyOf.GetParameters()[0].ParameterType))
                 if (KeyOf.Invoke(null, new[] { one }) is KeyCode theirs && theirs == key.Key) return false;
         return true;
@@ -242,13 +259,18 @@ internal sealed class QuickPhraseRuntime : MonoBehaviour
             _mate = 0;
             return;
         }
-        if (_middle == null || _middle.isDisposed || _middle.parent != menu) _middle = Middle(menu);
+        if (_middle == null || _middle.isDisposed || _middle.parent != menu)
+        {
+            if (_middle != null && !_middle.isDisposed) _middle.Dispose();
+            _middle = Middle(menu);
+        }
         _mate = mate.player.Id;
         _middle.visible = true;
     }
 
     private static BattlePlayerData Teammate(IMarkTarget target)
     {
+        if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return null;
         BattlePlayerData who = target is UIBattleInfo_Button_PlayerInfo row ? row.PlayerData : null;
         RoomPlayer player = who != null ? who.player : (target as CharacterAnimator)?.owner?.player;
         GameLogicManager logic = SimpleSingletonProvider<GameLogicManager>.inst;
@@ -287,10 +309,16 @@ internal sealed class QuickPhraseRuntime : MonoBehaviour
             lit.visible = false;
             menu.showTip.selectedIndex = 0;
         });
+        middle.onRemovedFromStage.Add(() =>
+        {
+            if (!lit.isDisposed) lit.visible = false;
+        });
         middle.onClick.Add(() =>
         {
             long mate = _mate;
+            if (!lit.isDisposed) lit.visible = false;
             menu.visible = false;
+            if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return;
             BattleLogic battle = SimpleSingletonProvider<GameLogicManager>.inst.battle;
             BattlePlayerData who = battle?.GetPlayerDataById(mate);
             if (who != null) Say(battle, who);
@@ -329,13 +357,14 @@ internal sealed class QuickPhraseRuntime : MonoBehaviour
         if (!ReferenceEquals(listed, _ours) || _list != list)
         {
             Leave();
-            Add(window, list, style, listed);
+            Add(window, content, list, style, listed, phone);
         }
-        else if (_moved && Input.GetMouseButtonDown(0) && !Within(GRoot.inst.touchTarget, list)) style.selectedIndex = 0;
+        else if (_moved && Input.GetMouseButtonDown(0) && !Within(GRoot.inst?.touchTarget, list)) style.selectedIndex = 0;
     }
 
-    private void Add(ExpressionWindow window, GList list, Controller style, List<ChatInfoConfigure> listed)
+    private void Add(ExpressionWindow window, UIExpressionWindow content, GList list, Controller style, List<ChatInfoConfigure> listed, bool phone)
     {
+        if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return;
         GameLogicManager logic = SimpleSingletonProvider<GameLogicManager>.inst;
         RoomInfo room = logic.room?.curRoomInfo;
         if (room == null || !Together(logic, room) || list.scrollPane == null || list.numItems != listed.Count) return;
@@ -354,18 +383,21 @@ internal sealed class QuickPhraseRuntime : MonoBehaviour
         var longer = new List<ChatInfoConfigure>(listed);
         foreach (int i in missing) longer.Add(known[i]);
         Listed.SetValue(window, longer);
-        Lengthen(list, style, listed.Count, longer);
+        Lengthen(list, style, listed.Count, longer, phone, content.height);
     }
 
     // listed: how many of them the game shows.
-    private void Lengthen(GList list, Controller style, int listed, List<ChatInfoConfigure> longer)
+    private void Lengthen(GList list, Controller style, int listed, List<ChatInfoConfigure> longer, bool phone, float contentHeight)
     {
         list.numItems = longer.Count;
         list.EnsureBoundsCorrect();
         GObject row = list.GetChildAt(0);
         float unit = list.LocalToGlobal(Vector2.up).y - list.LocalToGlobal(Vector2.zero).y;
         float down = Screen.height - QuickPhrasePolicy.Below / PlayerPanelRows.Pixel - list.LocalToGlobal(Vector2.zero).y;
-        list.viewHeight = QuickPhrasePolicy.Height(listed, longer.Count, row.height, list.lineGap, unit > 0f ? down / unit : float.MaxValue);
+        float room = unit > 0f ? down / unit : float.MaxValue;
+        // Mobile's native chat list caps at 60% of the window height so it never covers controls below.
+        if (phone && contentHeight > 0f) room = Mathf.Min(room, contentHeight * 0.6f);
+        list.viewHeight = QuickPhrasePolicy.Height(listed, longer.Count, row.height, list.lineGap, room);
         list.scrollPane.touchEffect = true;
         list.scrollPane.mouseWheelEnabled = true;
         list.scrollPane.SetPercY(0f, false);
@@ -375,8 +407,12 @@ internal sealed class QuickPhraseRuntime : MonoBehaviour
         _moved = false;
         list.scrollPane.onScroll.Add(Moved);
         list.onTouchBegin.Add(Touched);
-        // The game closes it when the pointer leaves it. A finger leaves it by letting go, also after moving it.
-        list.onRollOut.Set((EventCallback0)Left);
+        // Desktop closes the list when the pointer leaves it; mobile native code attaches no onRollOut.
+        if (!phone)
+        {
+            list.onRollOut.Set((EventCallback0)Left);
+            _rollOutHooked = true;
+        }
     }
 
     private static QuickPhrase Phrase(ChatInfoConfigure one, int map) =>
@@ -399,10 +435,13 @@ internal sealed class QuickPhraseRuntime : MonoBehaviour
         {
             _list.scrollPane?.onScroll.Remove(Moved);
             _list.onTouchBegin.Remove(Touched);
+            if (_rollOutHooked) _list.onRollOut.Remove((EventCallback0)Left);
         }
         _list = null;
+        _style = null;
         _ours = null;
         _moved = false;
+        _rollOutHooked = false;
     }
 
     private static bool Within(GObject part, GObject whole)

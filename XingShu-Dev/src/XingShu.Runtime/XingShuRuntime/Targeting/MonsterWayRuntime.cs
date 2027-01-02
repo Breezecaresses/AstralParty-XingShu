@@ -47,16 +47,19 @@ internal sealed class MonsterWayRuntime : MonoBehaviour
     private readonly WayFocus _focus = new WayFocus();
     private readonly WayTaps _taps = new WayTaps();
     private readonly List<Standing> _stack = new List<Standing>();
+    private readonly List<Standing> _stackPool = new List<Standing>();
     private readonly List<List<int>> _ways = new List<List<int>>();
     private readonly List<int> _groups = new List<int>();
-    private readonly Dictionary<int, List<int>> _around = new Dictionary<int, List<int>>();
+    private readonly List<int> _neighbors = new List<int>(8);
     private readonly Dictionary<int, int> _crowd = new Dictionary<int, int>();
     private readonly Dictionary<SpriteRenderer, SeenThrough> _through = new Dictionary<SpriteRenderer, SeenThrough>();
+    private readonly Dictionary<CharacterAnimator, SpriteRenderer> _sprites = new Dictionary<CharacterAnimator, SpriteRenderer>();
     private readonly Dictionary<Component, Renderer[]> _rings = new Dictionary<Component, Renderer[]>();
     private readonly HashSet<SpriteRenderer> _pale = new HashSet<SpriteRenderer>();
     private readonly HashSet<Component> _away = new HashSet<Component>();
     private readonly List<SpriteRenderer> _done = new List<SpriteRenderer>();
     private readonly List<Component> _back = new List<Component>();
+    private readonly List<CharacterAnimator> _deadSprites = new List<CharacterAnimator>();
     private readonly WayMarks _marks = new WayMarks();
     private int _tile = -1;
     private float _shown, _pressedTime;
@@ -126,7 +129,13 @@ internal sealed class MonsterWayRuntime : MonoBehaviour
             logic.battle?.PlayerDatas == null || !HandCardDisplayManager.IsPVEMode() || MonsterHeadBadgeHost.HintsCollapsed ||
             MonsterHeadBadgeHost.BadgesCovered() || ActionAssistRouteBridge.IsForkSelecting()) return null;
         var fight = logic.fight?.battleFightData;
-        if (fight != null && !fight.isEnd || ShownNativeWindows.Find<FightWindow>(SimpleSingletonProvider<UIManager>.inst) != null) return null;
+        if (fight != null && !fight.isEnd) return null;
+        if (SimpleSingletonProvider<UIManager>.hasInstance)
+        {
+            FightWindow window = ShownNativeWindows.Find<FightWindow>(SimpleSingletonProvider<UIManager>.inst);
+            if (window != null && (!(window.contentPane is UIFightWindow ui) || ui.step?.selectedIndex != 0) && !NativeHideUiHelper.IsWindowInHideUi(window))
+                return null;
+        }
         return logic.battle;
     }
 
@@ -160,32 +169,98 @@ internal sealed class MonsterWayRuntime : MonoBehaviour
     // The monsters of this tile and their ways. Whoever is walking has none at the moment.
     private int Gather(BattleLogic battle, int tile)
     {
+        for (int i = 0; i < _stack.Count; i++)
+        {
+            Standing reused = _stack[i];
+            reused.Data = null;
+            reused.Ways.Clear();
+            _stackPool.Add(reused);
+        }
         _stack.Clear();
         _ways.Clear();
         _groups.Clear();
         if (tile < 0) return 0;
-        _around.Clear();
+        _neighbors.Clear();
+        bool loadedNeighbors = false;
+        Dictionary<int, UnitLand> nodes = SimpleSingletonProvider<LandManager>.hasInstance ? SimpleSingletonProvider<LandManager>.inst.NodeDict : null;
         for (int i = 0; i < battle.PlayerDatas.Count; i++)
         {
             BattlePlayerData data = battle.PlayerDatas[i];
             if (!Hostile(data) || data.CharacterInst.standLand.Id != tile) continue;
-            if (_around.Count == 0)
+            if (!loadedNeighbors)
             {
-                _around[tile] = new List<int>(data.CharacterInst.standLand.AdjacencyLandIds);
-                foreach (int next in _around[tile])
-                    if (next != tile) _around[next] = null;
+                loadedNeighbors = true;
+                var adj = data.CharacterInst.standLand.AdjacencyLandIds;
+                for (int k = 0; adj != null && k < adj.Count; k++) _neighbors.Add(adj[k]);
             }
-            List<int> ways = MonsterTargetContext.ExtractForwardSteps(data, _around);
-            if (ways == null || ways.Count == 0) continue;
-            _stack.Add(new Standing { Id = data.player.Id, Data = data, Ways = ways });
-            _ways.Add(ways);
+            Standing standing;
+            if (_stackPool.Count > 0)
+            {
+                int last = _stackPool.Count - 1;
+                standing = _stackPool[last];
+                _stackPool.RemoveAt(last);
+            }
+            else
+            {
+                standing = new Standing { Ways = new List<int>(4) };
+            }
+            standing.Ways.Clear();
+            if (!ReadVisibleForwardSteps(data, tile, _neighbors, nodes, standing.Ways))
+            {
+                _stackPool.Add(standing);
+                continue;
+            }
+            standing.Id = data.player.Id;
+            standing.Data = data;
+            _stack.Add(standing);
+            _ways.Add(standing.Ways);
         }
         if (_stack.Count < 2)
         {
+            for (int i = 0; i < _stack.Count; i++)
+            {
+                Standing reused = _stack[i];
+                reused.Data = null;
+                reused.Ways.Clear();
+                _stackPool.Add(reused);
+            }
             _stack.Clear();
             return 0;
         }
         return WayGroups.Sort(_ways, _groups);
+    }
+
+    // Allocation-free equivalent of MonsterTargetContext.ExtractForwardSteps for live characters on the board.
+    private static bool ReadVisibleForwardSteps(BattlePlayerData monster, int tile, List<int> neighbors, Dictionary<int, UnitLand> nodes, List<int> into)
+    {
+        global::Core.Unit.Character character = monster?.CharacterInst;
+        if (character == null || character.standLand == null || nodes == null || Movement == null || WalkDirections == null) return false;
+        object movement = Movement.GetValue(character);
+        if (movement == null || !(WalkDirections.GetValue(movement) is IList drawn) || drawn.Count == 0) return false;
+        Vector3 standPos = character.standLand.transform.localPosition;
+        for (int i = 0; i < drawn.Count; i++)
+        {
+            var effect = drawn[i] as Component;
+            if (effect == null || !effect.gameObject.activeInHierarchy) return false;
+            Vector3 facing = effect.transform.forward;
+            facing.y = 0f;
+            if (facing.sqrMagnitude < 0.0001f) return false;
+            facing = facing.normalized;
+            int matched = -1;
+            for (int k = 0; k < neighbors.Count; k++)
+            {
+                int next = neighbors[k];
+                if (next < 0 || next == tile || !nodes.TryGetValue(next, out UnitLand land) || land == null) continue;
+                Vector3 direction = land.transform.localPosition - standPos;
+                direction.y = 0f;
+                if (direction.sqrMagnitude < 0.0001f || Vector3.Dot(facing, direction.normalized) < 0.999f) continue;
+                if (matched >= 0) return false;
+                matched = next;
+            }
+            if (matched < 0) return false;
+            if (!into.Contains(matched)) into.Add(matched);
+        }
+        return into.Count > 0;
     }
 
     // ---- what is pointed at
@@ -369,24 +444,33 @@ internal sealed class MonsterWayRuntime : MonoBehaviour
         object movement = Movement?.GetValue(character);
         if (movement == null || !(WalkDirections?.GetValue(movement) is IList drawn)) return false;
         bool any = false;
-        foreach (object entry in drawn)
+        for (int i = 0; i < drawn.Count; i++)
         {
-            var ring = entry as Component;
+            var ring = drawn[i] as Component;
             if (ring == null) continue;
             any = true;
             layer = ring.gameObject.layer;
             _away.Add(ring);
             if (!_rings.TryGetValue(ring, out Renderer[] parts)) _rings[ring] = parts = ring.GetComponentsInChildren<Renderer>(true);
-            foreach (Renderer part in parts)
+            for (int k = 0; k < parts.Length; k++)
+            {
+                Renderer part = parts[k];
                 if (part != null && !part.forceRenderingOff) part.forceRenderingOff = true;
+            }
         }
         return any;
     }
 
     private void Pale(global::Core.Unit.Character character)
     {
-        var sprite = character.characterAnimator.GetComponent<SpriteRenderer>();
-        if (sprite == null) return;
+        CharacterAnimator animator = character.characterAnimator;
+        if (animator == null) return;
+        if (!_sprites.TryGetValue(animator, out SpriteRenderer sprite) || sprite == null)
+        {
+            sprite = animator.GetComponent<SpriteRenderer>();
+            if (sprite == null) return;
+            _sprites[animator] = sprite;
+        }
         _pale.Add(sprite);
         Color color = sprite.color;
         if (!_through.TryGetValue(sprite, out SeenThrough own)) _through[sprite] = own = new SeenThrough { Own = color.a, Ours = -1f };
@@ -421,6 +505,13 @@ internal sealed class MonsterWayRuntime : MonoBehaviour
                 if (part != null) part.forceRenderingOff = false;
         }
         foreach (Component ring in _back) _rings.Remove(ring);
+        if (_sprites.Count > 0)
+        {
+            _deadSprites.Clear();
+            foreach (var entry in _sprites)
+                if (entry.Key == null || entry.Value == null) _deadSprites.Add(entry.Key);
+            for (int i = 0; i < _deadSprites.Count; i++) _sprites.Remove(_deadSprites[i]);
+        }
     }
 
     private void Away()
@@ -439,6 +530,7 @@ internal sealed class MonsterWayRuntime : MonoBehaviour
         _focus.Clear();
         _taps.Clear();
         _pressed = _tappable = false;
+        _sprites.Clear();
         Away();
     }
 }

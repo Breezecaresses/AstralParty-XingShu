@@ -50,7 +50,19 @@ class QuickPhrases(unittest.TestCase):
         add = PHRASES.split("private void Add(", 1)[1].split("private static QuickPhrase Phrase(", 1)[0]
         self.assertIn("new List<ChatInfoConfigure>(listed)", add)
         self.assertNotIn("listed.Add(", add)
-        self.assertLess(add.index("Listed.SetValue(window, longer)"), add.index("Lengthen(list, style, listed.Count, longer)"))
+        self.assertLess(add.index("Listed.SetValue(window, longer)"), add.index("Lengthen(list, style, listed.Count, longer, phone, content.height)"))
+
+    def test_mobile_list_keeps_native_height_cap_and_no_rollout_leak(self):
+        lengthen = PHRASES.split("private void Lengthen(", 1)[1].split("private static QuickPhrase Phrase(", 1)[0]
+        self.assertIn("if (phone && contentHeight > 0f) room = Mathf.Min(room, contentHeight * 0.6f);", lengthen)
+        self.assertIn("if (!phone)", lengthen)
+        self.assertIn("_rollOutHooked = true;", lengthen)
+        leave = PHRASES.split("private void Leave()", 1)[1].split("private static bool Within(", 1)[0]
+        self.assertIn("if (_rollOutHooked) _list.onRollOut.Remove((EventCallback0)Left);", leave)
+        self.assertIn("_style = null;", leave)
+        self.assertIn("Leave();", PHRASES.split("private void OnDisable()", 1)[1].split("private void OnDestroy()", 1)[0])
+        self.assertIn("Leave();", PHRASES.split("private void OnDestroy()", 1)[1].split("// ── the frame", 1)[0])
+        self.assertIn("key.Modifiers == XingShuHotkeyModifiers.None", PHRASES.split("private static bool KeyIsOurs()", 1)[1].split("private static bool CanMark(", 1)[0])
 
     def test_its_key_is_none_that_the_game_starts_with(self):
         # Of both builds: skill Q, move E, marking G, measuring J or F, the camera, replays and the list of rooms.
