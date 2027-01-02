@@ -1,0 +1,273 @@
+/* The launch bar scenes that were seen: the page, and the cell on the data page that leads to it. */
+.xs-scene-picture {
+  display: block;
+  width: 180px;
+  height: 90px;
+  image-rendering: pixelated;
+}
+
+/* Not seen yet: only the outline of what is there. */
+.xs-scene-picture[data-hidden] {
+  filter: brightness(0) opacity(0.13);
+}
+
+[data-xs-scheme='dark'] .xs-scene-picture[data-hidden] {
+  filter: brightness(0) invert(1) opacity(0.09);
+}
+
+/* Two pages side by side, so they switch like the top bar does. The first name lines up with the
+   heading, and its dot falls into the page margin. */
+.xs-scene-tabs {
+  display: flex;
+  margin-left: -26px;
+  padding: 8px var(--xs-page-r) 0 var(--xs-page-x);
+}
+
+@media (max-width: 1000px) {
+  .xs-scene-tabs {
+    margin-left: -20px;
+  }
+}
+
+.xs-scene-tabs + .xs-page {
+  padding-top: 4px;
+}
+
+/* Something new there. Yellow needs a dark edge to be seen on paper. */
+.xs-scene-news {
+  position: absolute;
+  top: 8px;
+  right: 2px;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--xs-on-yellow);
+  border-radius: 3px;
+  background: var(--xs-yellow);
+}
+
+/* The names have less room beside them there, see .xs-nav-item. */
+@media (max-width: 1000px) {
+  .xs-scene-news {
+    right: -4px;
+  }
+}
+
+.xs-scene-half {
+  display: inline-block;
+}
+
+.xs-scene-lead {
+  margin: 8px 0 0;
+  color: var(--xs-text-3);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.xs-scene-group {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0 0 12px;
+}
+
+.xs-scene-group > i {
+  color: var(--xs-text-3);
+  font-family: var(--xs-font-sans);
+  font-size: 14px;
+  font-style: normal;
+  font-weight: 400;
+}
+
+section + section > .xs-scene-group {
+  margin-top: 32px;
+}
+
+.xs-scenes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
+  gap: 18px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.xs-scene {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: var(--xs-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.xs-scene > span:not(.xs-scene-art) {
+  display: block;
+  margin-top: 9px;
+  padding: 0 2px;
+  text-wrap: balance;
+}
+
+.xs-scene-art {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 102px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--xs-dock);
+  transition: background-color var(--xs-fast) ease;
+}
+
+button.xs-scene {
+  cursor: pointer;
+}
+
+button.xs-scene:hover > .xs-scene-art {
+  background: color-mix(in srgb, var(--xs-dock) 86%, var(--xs-on-raised));
+}
+
+button.xs-scene:active > .xs-scene-art {
+  background: var(--xs-dock);
+}
+
+.xs-scene[aria-pressed='true'] > .xs-scene-art {
+  box-shadow: 0 0 0 2px var(--xs-bg), 0 0 0 5px var(--xs-pink);
+}
+
+/* The launch bar has no room for them either: the same width as in dockScene.css. */
+.xs-scene-narrow {
+  display: none;
+}
+
+@media (max-width: 1000px) {
+  .xs-scene-narrow {
+    display: inline;
+  }
+}
+
+.xs-scene--locked {
+  color: var(--xs-text-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.xs-scene--locked > .xs-scene-art {
+  background: var(--xs-tile);
+}
+
+/* The corner that says there is a rare one behind it. */
+.xs-scene-rare {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: var(--xs-yellow);
+  color: var(--xs-on-yellow);
+}
+
+.xs-scene-rare > svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+
+:is(.xs-scene-art, .xs-scene-big) > .xs-scene-rare {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 0 0 0 12px;
+}
+
+.xs-page--pick > .xs-scene-side {
+  gap: 16px;
+  padding-top: 0;
+}
+
+.xs-scene-big {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  container-type: inline-size;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--xs-dock);
+}
+
+/* Whole cells only, or some of them would be wider than others. */
+.xs-scene-big > .xs-scene-picture {
+  width: 240px;
+  height: 120px;
+}
+
+@container (min-width: 300px) {
+  .xs-scene-big > .xs-scene-picture {
+    width: 300px;
+    height: 150px;
+  }
+}
+
+@container (min-width: 360px) {
+  .xs-scene-big > .xs-scene-picture {
+    width: 360px;
+    height: 180px;
+  }
+}
+
+.xs-scene-name {
+  margin: 4px 0 0;
+  font-family: var(--xs-font-serif);
+  font-size: 20px;
+  font-weight: 900;
+  line-height: 1.45;
+}
+
+.xs-scene-day {
+  margin: 6px 0 0;
+  color: var(--xs-text-3);
+  font-size: 14px;
+}
+
+.xs-scene-other {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-top: 16px;
+  border-top: 1px solid var(--xs-line);
+}
+
+.xs-scene-other > span:not(.xs-scene-rare) {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--xs-text-3);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.xs-scene-other strong {
+  display: block;
+  color: var(--xs-text);
+  font-size: 14px;
+}
+
+/* On the data page. */
+.xs-chk-cell--scenes > .xs-scene-picture {
+  flex: 0 0 auto;
+  align-self: flex-end;
+}
+
+.xs-chk-cell--scenes > .xs-scene-picture[data-hidden] {
+  filter: brightness(0) invert(1) opacity(0.12);
+}

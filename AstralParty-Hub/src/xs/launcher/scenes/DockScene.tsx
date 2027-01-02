@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useDot } from '../../web/figures/Figure';
-import { noteSeen } from './album';
+import { momentOf } from './album';
 import { rareSeen, sceneNow } from './dockFigures';
+import { poked, saw } from './medals/case';
 import { paint } from './paint';
 import { beatOf, pokesOf, type Scene } from './scene';
 import { scenesOn } from './scenes';
@@ -15,9 +16,9 @@ const ENOUGH = 3;
 /**
  * 一个会动的小场景。点一下，里面的人有个反应。
  * 游戏开着（resting）、窗口看不见、系统设置了减少动态效果时停在一个画面上，不占用电脑。
- * 有隐藏款（rare）时先照常演，等人在看的时候变身一次，演完接着照常演。
+ * 有隐藏款（rare）时先照常演，等人在看的时候变身一次，演完接着照常演。变着的时候，onChanged 说的是真。
  */
-export function SceneView({ scene, rare, resting, zh }: { scene: Scene; rare?: Scene; resting: boolean; zh: boolean }) {
+export function SceneView({ scene, rare, resting, zh, onChanged }: { scene: Scene; rare?: Scene; resting: boolean; zh: boolean; onChanged: (changed: boolean) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   // 走到第几拍、点了以后第几拍。重新开始计时时接着走，不从头来。
   const at = useRef<{ beat: number; poke?: number }>({ beat: scene.still });
@@ -65,7 +66,7 @@ export function SceneView({ scene, rare, resting, zh }: { scene: Scene; rare?: S
       if (on !== scene && now.beat === on.still && box.offsetWidth && facing()) {
         waiting.current = undefined;
         rareSeen();
-        noteSeen([scene.id, on.id]);
+        saw([scene.id, on.id]);
       }
       // 停着的时候点的，演完那一下就停。
       const done = still && now.poke === undefined;
@@ -82,15 +83,26 @@ export function SceneView({ scene, rare, resting, zh }: { scene: Scene; rare?: S
     return stop;
   }, [scene, on, resting, pokes]);
 
+  const changed = on !== scene;
+  useEffect(() => {
+    onChanged(changed);
+    return () => onChanged(false);
+  }, [changed, onChanged]);
+
   // 窗口在最前面，这个场景也露着，才算在看。窗口窄时它是收起来的。
+  // 有的成就看是几点看到的，所以一直开着的，每到新的一个钟头再算一次。
   useEffect(() => {
     let seen = 0;
+    // 带着日子：收进托盘过了一夜，第二天在同一个钟头打开，也要再算一次。
+    let counted = '';
     const timer = window.setInterval(() => {
-      if (!canvas.current?.offsetWidth || !facing()) return;
+      const hour = momentOf(new Date()).slice(0, 13);
+      if (hour === counted || !canvas.current?.offsetWidth || !facing()) return;
       seen += 1;
       if (seen < ENOUGH) return;
-      window.clearInterval(timer);
-      noteSeen([scene.id]);
+      seen = 0;
+      counted = hour;
+      saw([scene.id]);
     }, 1000);
     return () => window.clearInterval(timer);
   }, [scene]);
@@ -105,6 +117,7 @@ export function SceneView({ scene, rare, resting, zh }: { scene: Scene; rare?: S
       title={name}
       onClick={() => {
         at.current.poke = 0;
+        poked(scene.id);
         // 已经在走就接着走。每点一下都重新计时的话，点得快时画面会停住。
         if (!ticking.current) setPokes((count) => count + 1);
       }}
@@ -115,7 +128,7 @@ export function SceneView({ scene, rare, resting, zh }: { scene: Scene; rare?: S
 }
 
 /** 过年的时候，底栏空着的地方有个小场景，每次打开启动器换一个。 */
-export default function DockScene({ resting, zh }: { resting: boolean; zh: boolean }) {
+export default function DockScene({ resting, zh, onChanged }: { resting: boolean; zh: boolean; onChanged: (changed: boolean) => void }) {
   const [now] = useState(() => sceneNow(scenesOn(new Date())));
-  return now ? <SceneView scene={now.scene} rare={now.rare} resting={resting} zh={zh} /> : null;
+  return now ? <SceneView scene={now.scene} rare={now.rare} resting={resting} zh={zh} onChanged={onChanged} /> : null;
 }

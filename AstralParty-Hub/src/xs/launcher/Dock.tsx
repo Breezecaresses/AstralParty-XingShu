@@ -6,10 +6,12 @@ import { useLaunchNotes } from './launchNotes';
 import { applyingText, CORE_KEY, useMods } from './modsController';
 import { notForNow, pausedEffect, skippedRunning } from './pluginIssue';
 import { useDockFigures } from './scenes/dockFigures';
+import { useParade } from './scenes/medals/waiting';
 import { seasonOf } from './scenes/season';
 import { forwardWheel } from './trail';
 
 const DockScene = lazy(() => import('./scenes/DockScene'));
+const MedalParade = lazy(() => import('./scenes/medals/MedalParade'));
 
 /** 启动进度画成几格，一格是百分之五。 */
 const STEPS = 20;
@@ -58,6 +60,9 @@ export function Dock() {
   const { running, queued, going, pickFolder, checkFailed, locked, press } = state;
   const [figures] = useDockFigures();
   const [festive] = useState(() => seasonOf(new Date()) !== undefined);
+  // 小场景正演着隐藏款。
+  const [changed, setChanged] = useState(false);
+  const parade = useParade();
   const finishing = useFinish(busy, phase === 'connected' || phase === 'waiting');
   const steps = useSteps(finishing ? STEPS : busy ? Math.max(1, Math.round((launch.phasePercent / 100) * STEPS)) : queued ? 1 : 0);
 
@@ -198,7 +203,13 @@ export function Dock() {
       )}
       {festive && figures && !going && !finishing && (
         <Suspense fallback={null}>
-          <DockScene resting={running} zh={zh} />
+          <DockScene resting={running} zh={zh} onChanged={setChanged} />
+        </Suspense>
+      )}
+      {/* 平时也会拿到奖章，所以不看是不是过节、小场景开没开着。隐藏款正演着的时候不打断它。 */}
+      {parade && (
+        <Suspense fallback={null}>
+          <MedalParade waits={running || going || finishing || changed} zh={zh} />
         </Suspense>
       )}
 
