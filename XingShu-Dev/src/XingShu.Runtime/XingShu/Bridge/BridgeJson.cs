@@ -605,21 +605,24 @@ namespace XingShu.Bridge
             return null;
         }
 
+        private const int MaxParseDepth = 32;
+
         public static object Parse(string json)
         {
             if (string.IsNullOrEmpty(json)) return null;
             int index = 0;
-            return ParseValue(json, ref index);
+            return ParseValue(json, ref index, 0);
         }
 
-        private static object ParseValue(string json, ref int index)
+        private static object ParseValue(string json, ref int index, int depth)
         {
+            if (depth > MaxParseDepth) return null;
             SkipWhitespace(json, ref index);
             if (index >= json.Length) return null;
 
             char c = json[index];
-            if (c == '{') return ParseObject(json, ref index);
-            if (c == '[') return ParseArray(json, ref index);
+            if (c == '{') return ParseObject(json, ref index, depth + 1);
+            if (c == '[') return ParseArray(json, ref index, depth + 1);
             if (c == '"') return ParseString(json, ref index);
             if (c == 't' || c == 'f') return ParseBool(json, ref index);
             if (c == 'n') return ParseNull(json, ref index);
@@ -628,7 +631,7 @@ namespace XingShu.Bridge
             return null;
         }
 
-        private static Dictionary<string, object> ParseObject(string json, ref int index)
+        private static Dictionary<string, object> ParseObject(string json, ref int index, int depth)
         {
             var dict = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
             index++; // skip '{'
@@ -655,17 +658,19 @@ namespace XingShu.Bridge
                     return dict;
                 }
 
+                int before = index;
                 string key = ParseString(json, ref index);
                 SkipWhitespace(json, ref index);
                 if (index < json.Length && json[index] == ':') index++;
                 SkipWhitespace(json, ref index);
-                object val = ParseValue(json, ref index);
+                object val = ParseValue(json, ref index, depth);
                 if (key != null) dict[key] = val;
+                if (index == before) return null;
             }
             return dict;
         }
 
-        private static List<object> ParseArray(string json, ref int index)
+        private static List<object> ParseArray(string json, ref int index, int depth)
         {
             var list = new List<object>();
             index++; // skip '['
@@ -692,7 +697,9 @@ namespace XingShu.Bridge
                     return list;
                 }
 
-                object val = ParseValue(json, ref index);
+                int before = index;
+                object val = ParseValue(json, ref index, depth);
+                if (index == before) return null;
                 list.Add(val);
             }
             return list;
@@ -795,6 +802,7 @@ namespace XingShu.Bridge
             if (json.Length - index >= 4 && json.Substring(index, 4) == "null")
             {
                 index += 4;
+                return null;
             }
             return null;
         }

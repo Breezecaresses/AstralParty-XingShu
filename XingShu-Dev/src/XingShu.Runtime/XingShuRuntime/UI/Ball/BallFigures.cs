@@ -14,6 +14,7 @@ namespace XingShuRuntime.UI.Ball;
 internal static class BallFigures
 {
     private const double AskAgain = 5, LookAgain = 10, LogInAgain = 1;
+    private const int MaxRetries = 3;
     // The large monsters have a picture with the card around it. The one without is drawn like all others.
     private const string OnCard = "UT_Item_PlayerPhoto_Boss_03", WithoutCard = "UT_AccountHeadShot_Boss_03";
 
@@ -21,6 +22,7 @@ internal static class BallFigures
     private static readonly Dictionary<int, BallSitter> ById = new Dictionary<int, BallSitter>();
     private static readonly Dictionary<int, BallFigure> Figures = new Dictionary<int, BallFigure>();
     private static readonly Dictionary<int, double> Asked = new Dictionary<int, double>();
+    private static readonly Dictionary<int, int> Retries = new Dictionary<int, int>();
     private static double _lookedAt = -LookAgain;
     private static bool _chosenLoaded, _usualLoaded, _starterLoaded;
     private static int _chosenCached, _usualCached, _starterCached;
@@ -113,8 +115,13 @@ internal static class BallFigures
             }
             else if (now - asked > AskAgain)
             {
-                Asked[id] = now;
-                PlayerHeadFigure.Forget(entry.Picture);
+                Retries.TryGetValue(id, out int tries);
+                if (tries < MaxRetries)
+                {
+                    Retries[id] = tries + 1;
+                    Asked[id] = now;
+                    PlayerHeadFigure.Forget(entry.Picture);
+                }
             }
         }
         catch (Exception)

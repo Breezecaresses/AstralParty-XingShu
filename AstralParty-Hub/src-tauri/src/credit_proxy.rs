@@ -31,6 +31,7 @@ fn write_discovery_file(port: u16, nonce: &str) {
         "port": port,
         "nonce": nonce,
         "pid": std::process::id(),
+        "matchChat": true,
     });
     if let Ok(bytes) = serde_json::to_vec(&payload) {
         if let Some(parent) = path.parent() {
@@ -69,6 +70,13 @@ fn is_allowed_credit_path(path: &str) -> bool {
         }
     }
     true
+}
+
+fn is_allowed_proxy_route(method: &str, path: &str) -> bool {
+    if method == "POST" && path == "/api/match-chat/sync" {
+        return true;
+    }
+    matches!(method, "GET" | "POST" | "DELETE") && is_allowed_credit_path(path)
 }
 
 fn constant_time_eq(a: &str, b: &str) -> bool {
@@ -202,7 +210,7 @@ async fn handle_connection<F>(
         return;
     }
 
-    if !matches!(method.as_str(), "GET" | "POST" | "DELETE") || !is_allowed_credit_path(&path) {
+    if !is_allowed_proxy_route(&method, &path) {
         write_json_response(&mut stream, 403, "Forbidden", br#"{"error":"Route not permitted"}"#).await;
         return;
     }
@@ -350,6 +358,11 @@ mod tests {
         assert!(!is_allowed_credit_path("/api/credit/profiles#frag"));
         assert!(!is_allowed_credit_path("/auth/me"));
         assert!(!is_allowed_credit_path("/api/credit/foo\\bar"));
+        assert!(is_allowed_proxy_route("POST", "/api/match-chat/sync"));
+        assert!(!is_allowed_proxy_route("GET", "/api/match-chat/sync"));
+        assert!(!is_allowed_proxy_route("DELETE", "/api/match-chat/sync"));
+        assert!(!is_allowed_proxy_route("POST", "/api/match-chat/sync?x=1"));
+        assert!(!is_allowed_proxy_route("POST", "/api/match-chat/other"));
     }
 
     #[tokio::test]

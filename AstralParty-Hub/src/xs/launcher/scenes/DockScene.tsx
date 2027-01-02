@@ -96,8 +96,9 @@ export function SceneView({ scene, rare, resting, zh, onChanged }: { scene: Scen
     // 带着日子：收进托盘过了一夜，第二天在同一个钟头打开，也要再算一次。
     let counted = '';
     const timer = window.setInterval(() => {
+      if (document.hidden || !canvas.current?.offsetWidth || !facing()) return;
       const hour = momentOf(new Date()).slice(0, 13);
-      if (hour === counted || !canvas.current?.offsetWidth || !facing()) return;
+      if (hour === counted) return;
       seen += 1;
       if (seen < ENOUGH) return;
       seen = 0;

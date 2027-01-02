@@ -574,6 +574,11 @@ internal sealed partial class AssistBallGUI : MonoBehaviour
 			UnityEngine.Object.Destroy(_menuRootObj);
 			_menuRootObj = null;
 		}
+		if (_parade != null)
+		{
+			UnityEngine.Object.Destroy(_parade.gameObject);
+			_parade = null;
+		}
 		if (_uiBundle != null)
 		{
 			try

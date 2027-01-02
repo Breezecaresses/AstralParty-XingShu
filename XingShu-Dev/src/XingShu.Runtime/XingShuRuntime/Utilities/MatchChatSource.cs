@@ -42,11 +42,11 @@ internal sealed class MatchChatSource
     private readonly List<long> _players = new List<long>();
     private readonly Queue<MatchHeard> _waiting = new Queue<MatchHeard>();
     private UnityWebRequest _request;
-    private double _askedAt;
+    private double _askedAt, _proxyBypassUntil;
     // The server knows the player by it as long as this match lasts, also after an interruption.
     private string _key = "";
     private long _keyFor, _keyMatch;
-    private bool _opened;
+    private bool _opened, _proxyUsed;
     private readonly NTexture[] _signs = new NTexture[Enum.GetValues(typeof(MatchSign)).Length];
     private readonly List<ChatInfoConfigure> _listed = new List<ChatInfoConfigure>();
     private CommunicateSignal _signal;
@@ -78,21 +78,21 @@ internal sealed class MatchChatSource
     internal MatchWord Latest { get; private set; }
     internal double CameAt { get; private set; } = -100;
 
-    private static GameLogicManager Logic => SimpleSingletonProvider<GameLogicManager>.inst;
+    private static GameLogicManager Logic => SimpleSingletonProvider<GameLogicManager>.hasInstance ? SimpleSingletonProvider<GameLogicManager>.inst : null;
 
-    private static RoomInfo Room => Logic.room?.curRoomInfo;
+    private static RoomInfo Room => Logic?.room?.curRoomInfo;
 
     // Whoever watches, and whoever is being taught, has nothing to say here.
-    internal static bool Says => !FriendChatSource.Watching && Room is RoomInfo room && !room.IsNovice() && Logic.battle?.GetSelfPlayerData()?.player != null;
+    internal static bool Says => !FriendChatSource.Watching && Room is RoomInfo room && !room.IsNovice() && Logic?.battle?.GetSelfPlayerData()?.player != null;
 
     // null: no longer.
     internal void Listen(CommunicateLogic communicate)
     {
         CommunicateSignal signal = communicate?.Signal;
         if (_signal == signal) return;
-        _signal?.battleMessage.RemoveListener(Heard);
+        _signal?.battleMessage?.RemoveListener(Heard);
         _signal = signal;
-        _signal?.battleMessage.AddListener(Heard);
+        _signal?.battleMessage?.AddListener(Heard);
     }
 
     // The game goes on telling others after this, so nothing may fail here.
@@ -104,10 +104,11 @@ internal sealed class MatchChatSource
             // The referee talks by itself all the time, and a chip that somebody got is nothing they have said.
             if (message?.Sender?.player == null || !message.ShowSenderAvatar || message.MsgType == MessageType.REFEREE) return;
             RoomPlayer player = message.Sender.player;
-            if (!Logic.account.IsSelf(player.Id) && Muted(player.Id)) return;
+            bool mine = Logic?.account?.IsSelf(player.Id) == true;
+            if (!mine && Muted(player.Id)) return;
             var word = new MatchWord
             {
-                Who = player.Id, Mine = Logic.account.IsSelf(player.Id), Name = Named(player), Head = player.HeadURL() ?? "", Round = Room?.Round ?? 1
+                Who = player.Id, Mine = mine, Name = Named(player), Head = player.HeadURL() ?? "", Round = Room?.Round ?? 1
             };
             if (message.MsgType == MessageType.EXPRESSION)
             {
@@ -131,7 +132,7 @@ internal sealed class MatchChatSource
     // Somebody else is there who is no bot.
     internal bool Company => _players.Count > 1;
 
-    internal bool CanType => Company && _line.State == MatchLineState.Open && (To == 0L || _line.IsHere(To));
+    internal bool CanType => Company && _line.State == MatchLineState.Open && (To == 0L || _line.IsHere(To) && !Muted(To));
 
     // How many of those who play here can read it.
     internal int Readers
@@ -160,7 +161,13 @@ internal sealed class MatchChatSource
         RoomInfo room = Room;
         // The time comes with the match, and is the same for everybody in it.
         long match = room?.info?.StartTime ?? 0L;
+        long self = FriendChatSource.Me;
         if (!types || !Says || match <= 0L)
+        {
+            Rest();
+            return;
+        }
+        if (room.Id <= 0L || self <= 0L)
         {
             Rest();
             return;
@@ -180,7 +187,7 @@ internal sealed class MatchChatSource
             }
             _keyFor = room.Id;
             _keyMatch = match;
-            _line.Begin(room.Id, match, FriendChatSource.Me, _key, now);
+            _line.Begin(room.Id, match, self, _key, now);
         }
         _players.Clear();
         foreach (RoomPlayer player in room.Players)
@@ -216,7 +223,8 @@ internal sealed class MatchChatSource
 #else
             "pc";
 #endif
-        var request = new UnityWebRequest(Address, "POST");
+        bool viaProxy = CreditGuardRuntime.TryResolveMatchChatTransport(Address, now >= _proxyBypassUntil, out string targetUrl, out string proxyNonce, out string bearerToken);
+        var request = new UnityWebRequest(targetUrl, "POST");
         try
         {
             request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(BridgeJson.Serialize(ask)));
@@ -225,34 +233,66 @@ internal sealed class MatchChatSource
             request.timeout = 0;
             request.redirectLimit = 0;
             request.SetRequestHeader("Content-Type", "application/json; charset=utf-8");
+            if (viaProxy && !string.IsNullOrEmpty(proxyNonce))
+            {
+                request.SetRequestHeader("X-XingShu-Proxy-Nonce", proxyNonce);
+            }
+            else if (!string.IsNullOrEmpty(bearerToken))
+            {
+                request.SetRequestHeader("Authorization", "Bearer " + bearerToken);
+            }
             request.SendWebRequest();
         }
         catch
         {
             request.Dispose();
+            if (viaProxy) _proxyBypassUntil = now + 120d;
             _line.Answer(0, null, false, now);
             throw;
         }
         _request = request;
         _askedAt = now;
+        _proxyUsed = viaProxy;
     }
 
     private void Receive(bool open, double now)
     {
         if (_request == null) return;
         bool late = now - _askedAt > Longest;
-        if (!_request.isDone && !late) return;
+        bool oversized = _request.downloadedBytes > Largest;
+        if (!_request.isDone && !late && !oversized) return;
         UnityWebRequest request = _request;
+        bool usedProxy = _proxyUsed;
         _request = null;
+        _proxyUsed = false;
         long code = 0;
         Dictionary<string, object> body = null;
+        string raw = null;
         try
         {
             if (!request.isDone) request.Abort();
-            else if (request.result != UnityWebRequest.Result.ConnectionError && request.downloadedBytes <= Largest)
+            else if (request.result != UnityWebRequest.Result.ConnectionError)
             {
                 code = request.responseCode;
-                if (code >= 200 && code < 300) body = BridgeJson.Parse(request.downloadHandler.text) as Dictionary<string, object>;
+                if (request.result == UnityWebRequest.Result.Success && request.downloadedBytes <= Largest)
+                {
+                    string ct = request.GetResponseHeader("Content-Type");
+                    if (string.IsNullOrEmpty(ct) || ct.IndexOf("json", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        raw = request.downloadHandler?.text;
+                        if (code >= 200 && code < 300 && !string.IsNullOrEmpty(raw))
+                            body = BridgeJson.Parse(raw) as Dictionary<string, object>;
+                    }
+                }
+                else if (usedProxy && code == 403 && request.downloadedBytes <= 1024)
+                {
+                    raw = request.downloadHandler?.text;
+                }
+            }
+            if (usedProxy && (code == 0 || code == 502 || code == 503 || code == 404 || (code == 403 && (raw == null || raw.IndexOf("taken", StringComparison.OrdinalIgnoreCase) < 0))))
+            {
+                _proxyBypassUntil = now + 120d;
+                if (code == 403 || code == 404) code = 0;
             }
         }
         // Something in between has answered, and not with what was asked for.
@@ -266,14 +306,16 @@ internal sealed class MatchChatSource
 
     private void Write(MatchHeard heard, bool open)
     {
+        RoomInfo room = Room;
+        if (room?.Players == null) return;
         RoomPlayer who = null;
-        foreach (RoomPlayer player in Room.Players) if (player != null && player.Id == heard.Who) who = player;
-        bool mine = Logic.account.IsSelf(heard.Who);
-        if (who == null || Muted(heard.Who) || heard.To != 0L && !mine && !Logic.account.IsSelf(heard.To)) return;
+        foreach (RoomPlayer player in room.Players) if (player != null && player.Id == heard.Who) who = player;
+        bool mine = Logic?.account?.IsSelf(heard.Who) == true;
+        if (who == null || who.IsBot || Muted(heard.Who) || heard.To != 0L && !mine && Logic?.account?.IsSelf(heard.To) != true) return;
         string text = heard.Text.DealSensitiveWord();
         if (string.IsNullOrWhiteSpace(text)) return;
         string to = "";
-        if (mine) foreach (RoomPlayer player in Room.Players) if (player != null && player.Id == heard.To) to = Named(player);
+        if (mine) foreach (RoomPlayer player in room.Players) if (player != null && player.Id == heard.To) to = Named(player);
         MatchWord word = Typed(who, text, mine, heard.To, to);
         Log.Add(word);
         if (mine || open || heard.Old) return;
@@ -289,7 +331,7 @@ internal sealed class MatchChatSource
         return word;
     }
 
-    private static bool Muted(long id) => Logic.lockExpressionPlayerID.Contains(id) || Logic.friend != null && Logic.friend.IsBlack(id);
+    private static bool Muted(long id) => Logic?.lockExpressionPlayerID?.Contains(id) == true || Logic?.friend != null && Logic.friend.IsBlack(id);
 
     // False if it stays in the box: nobody is there, or it is too soon after the last one.
     internal bool Type(string text)
@@ -298,13 +340,16 @@ internal sealed class MatchChatSource
         if (!Says || !CanType || !FriendChatRules.CanSend(text)) return false;
         if (_line.TooSoon(now))
         {
-            SimpleSingletonProvider<UIManager>.inst.systemTips.ShowTips(1144);
+            if (SimpleSingletonProvider<UIManager>.hasInstance) SimpleSingletonProvider<UIManager>.inst?.systemTips?.ShowTips(1144);
             return false;
         }
-        text = text.Trim().DealSensitiveWord();
+        text = FriendChatRules.Clean(text.Trim().DealSensitiveWord(), MatchLine.Limit).Trim();
+        if (!FriendChatRules.CanSend(text)) return false;
+        RoomPlayer self = Logic?.battle?.GetSelfPlayerData()?.player;
+        if (self == null) return false;
         string id = _line.Say(text, now, To);
         if (id == null) return false;
-        MatchWord word = Typed(Logic.battle.GetSelfPlayerData().player, text, true, To, ToName);
+        MatchWord word = Typed(self, text, true, To, ToName);
         word.Id = id;
         Log.Add(word);
         return true;
@@ -320,6 +365,7 @@ internal sealed class MatchChatSource
             {
                 _request.Dispose();
                 _request = null;
+                _proxyUsed = false;
             }
         }
         if (_line.Running)
@@ -329,6 +375,8 @@ internal sealed class MatchChatSource
         }
         _players.Clear();
         _opened = false;
+        Unread = 0;
+        Latest = null;
     }
 
     // ── who is there, and what there is to say ──
@@ -343,7 +391,7 @@ internal sealed class MatchChatSource
         {
             RoomPlayer player = PlayerPanelRows.All[i].Player?.player;
             if (player == null || player.Id == 0L || PlayerPanelRows.All[i].Id != player.Id) continue;
-            bool self = Logic.account.IsSelf(player.Id), friend = !self && FriendChatSource.Friend(player.Id, out _);
+            bool self = Logic?.account?.IsSelf(player.Id) == true, friend = !self && FriendChatSource.Friend(player.Id, out _);
             bool muted = !self && Muted(player.Id), knows = types && !self && !player.IsBot && _line.State == MatchLineState.Open, reads = knows && _line.IsHere(player.Id);
             into.Add(new MatchPerson
             {
@@ -375,19 +423,19 @@ internal sealed class MatchChatSource
     internal static void Expressions(List<int> into)
     {
         into.Clear();
-        BattlePlayerData self = Logic.battle?.GetSelfPlayerData();
-        if (self?.player?.Hero == null) return;
+        BattlePlayerData self = Logic?.battle?.GetSelfPlayerData();
+        if (self?.player?.Hero == null || !SimpleSingletonProvider<CharacterAssetManager>.hasInstance) return;
         CharacterExpression pack = SimpleSingletonProvider<CharacterAssetManager>.inst.GetExpression(self.player.Hero.HeroId);
         if (pack?.expressionDict == null) return;
         foreach (KeyValuePair<int, ExpressionData> one in pack.expressionDict)
-            if (one.Value?.expressionConfig != null && (one.Value.expressionConfig.IsDefault || Logic.bag.ExistItem(one.Key))) into.Add(one.Key);
+            if (one.Value?.expressionConfig != null && (one.Value.expressionConfig.IsDefault || Logic?.bag?.ExistItem(one.Key) == true)) into.Add(one.Key);
     }
 
     // False if it is too soon after the last one. The game says so itself.
     internal static bool Say(int sentence)
     {
         if (!Ready(out BattlePlayerData self)) return false;
-        Logic.communicate.Signal.battleMessage.Dispatch(new BattleMessage(MessageType.SHORTINFO, self, sentence));
+        Logic.communicate.Signal?.battleMessage?.Dispatch(new BattleMessage(MessageType.SHORTINFO, self, sentence));
         Logic.communicate.RequestRoomShortChatC2S(sentence);
         return true;
     }
@@ -395,7 +443,7 @@ internal sealed class MatchChatSource
     internal static bool Express(int expression)
     {
         if (!Ready(out BattlePlayerData self)) return false;
-        Logic.communicate.Signal.battleMessage.Dispatch(new BattleMessage(MessageType.EXPRESSION, self, expression));
+        Logic.communicate.Signal?.battleMessage?.Dispatch(new BattleMessage(MessageType.EXPRESSION, self, expression));
         Logic.communicate.RequestSendChatC2S(expression);
         return true;
     }
@@ -403,9 +451,9 @@ internal sealed class MatchChatSource
     private static bool Ready(out BattlePlayerData self)
     {
         self = null;
-        if (!Says) return false;
-        self = Logic.battle.GetSelfPlayerData();
-        return Logic.communicate.SendChatLicense();
+        if (!Says || Logic?.communicate == null) return false;
+        self = Logic.battle?.GetSelfPlayerData();
+        return self != null && Logic.communicate.SendChatLicense();
     }
 
     // The signs as the game has them in its wheel, null as long as that is not there.

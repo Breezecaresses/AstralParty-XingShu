@@ -104,9 +104,23 @@ internal static class BallMedals
     // These are filled on first use: the books above are made before them.
     private static string[] _treats, _cakes, _everything;
 
-    private static string[] Treats => _treats ??= Array.ConvertAll(BallEggs.Treats, egg => egg.Id);
+    private static string[] Treats => _treats ??= ReadTreats();
 
-    private static string[] Cakes => _cakes ??= Array.ConvertAll(BallDays.Born, BallEggs.CakeOf);
+    private static string[] Cakes => _cakes ??= ReadCakes();
+
+    private static string[] ReadTreats()
+    {
+        var list = new string[BallEggs.Treats.Length];
+        for (int i = 0; i < BallEggs.Treats.Length; i++) list[i] = BallEggs.Treats[i].Id;
+        return list;
+    }
+
+    private static string[] ReadCakes()
+    {
+        var list = new string[BallDays.Born.Length];
+        for (int i = 0; i < BallDays.Born.Length; i++) list[i] = BallEggs.CakeOf(BallDays.Born[i]);
+        return list;
+    }
 
     /// <summary>Every show there is but the rare ones, each cake by itself.</summary>
     internal static string[] Everything

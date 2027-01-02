@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useScheme } from '../../../scheme';
 import { useDot } from '../../../web/figures/Figure';
-import { isCalm } from '../../../web/useMedia';
+import { CALM, useMedia } from '../../../web/useMedia';
 import { facing, watchHands } from '../watching';
 import { type Medal, tellingOf } from './books';
 import { medalCase, tallyOf, tell, untell, useMedalCase } from './case';
@@ -30,6 +31,8 @@ const clear = () => facing() && !document.querySelector('.pcl-splash-overlay');
 /** 拿到了奖章，在启动栏所在的页面上演一次。waits 是现在不合适，先留着。 */
 export default function MedalParade({ waits, zh }: { waits: boolean; zh: boolean }) {
   const { untold } = useMedalCase();
+  const { scheme } = useScheme();
+  const calm = useMedia(CALM);
   const [news, setNews] = useState<News>();
   // 取走了，还没让人看清。
   const unread = useRef(false);
@@ -78,9 +81,9 @@ export default function MedalParade({ waits, zh }: { waits: boolean; zh: boolean
     <>
       <span className="xs-sr" role="status">{news && (zh ? `获得奖章：${name}。${news.line}` : `Medal earned: ${name}. ${news.line}`)}</span>
       {news && name && createPortal(
-        isCalm()
-          ? <Quiet news={news} name={name} onRead={read} onDone={end} />
-          : <Show news={news} name={name} hurry={waits} onRead={read} onDone={end} />,
+        calm
+          ? <Quiet news={news} name={name} hurry={waits} scheme={scheme} onRead={read} onDone={end} />
+          : <Show news={news} name={name} hurry={waits} scheme={scheme} onRead={read} onDone={end} />,
         document.body,
       )}
     </>
@@ -90,13 +93,16 @@ export default function MedalParade({ waits, zh }: { waits: boolean; zh: boolean
 interface Showing {
   news: News;
   name: string;
+  hurry: boolean;
+  scheme: 'light' | 'dark';
   /** 看得清了。 */
   onRead: () => void;
   onDone: () => void;
 }
 
 /** 系统设置了减少动态效果：启动栏上方安静的一行。 */
-function Quiet({ news, name, onRead, onDone }: Showing) {
+function Quiet({ news, name, hurry, scheme, onRead, onDone }: Showing) {
+  useEffect(() => { if (hurry) onDone(); }, [hurry, onDone]);
   useEffect(() => {
     const timers = [window.setTimeout(onRead, PARADE.named), window.setTimeout(onDone, STAYS)];
     return () => timers.forEach((timer) => window.clearTimeout(timer));
@@ -104,7 +110,7 @@ function Quiet({ news, name, onRead, onDone }: Showing) {
   const dot = useDot();
   const [bottom] = useState(() => window.innerHeight - (document.querySelector('.xs-dock')?.getBoundingClientRect().top ?? window.innerHeight) + 12);
   return (
-    <div className="xs-portal" aria-hidden="true">
+    <div className="xs-portal" data-xs-scheme={scheme} aria-hidden="true">
       <div className="xs-medal-quiet" style={{ bottom }}>
         <ShelfCoin medal={news.medal} lit cell={cellOf(1, dot)} />
         <span>
@@ -119,7 +125,7 @@ function Quiet({ news, name, onRead, onDone }: Showing) {
 const [EDGE, PANEL, YELLOW, WHITE, DARK, DEEP] = ['#0e0b15', '#221e2e', '#ffc83d', '#ffffff', '#14111c', '#a3154f'];
 
 /** 斜着的横条扫进来，奖章砸在上面。盖住整个窗口，不挡点击；点一下、按一下键就提前收场。 */
-function Show({ news, name, hurry, onRead, onDone }: Showing & { hurry: boolean }) {
+function Show({ news, name, hurry, scheme, onRead, onDone }: Showing) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const leave = useRef<() => void>(undefined);
   useEffect(() => { if (hurry) leave.current?.(); }, [hurry]);
@@ -132,13 +138,14 @@ function Show({ news, name, hurry, onRead, onDone }: Showing & { hurry: boolean 
     const { fontFamily } = getComputedStyle(box);
     const fontOf = (size: number, weight = 900) => `${weight} ${size}px ${fontFamily}`;
     // 字是一小包一小包取的，先取来，不然落下来的那一下还是别的字体。
-    void document.fonts.load(fontOf(PARADE.name), name);
-    void document.fonts.load(fontOf(PARADE.line, 700), line);
+    document.fonts?.load(fontOf(PARADE.name), name).catch(() => {});
+    document.fonts?.load(fontOf(PARADE.line, 700), line).catch(() => {});
     const coin = coinSheet(medal);
     const rays = raysSheet();
     let start = performance.now();
     let frame = 0;
     let cut = false;
+    let marked = false;
     leave.current = () => {
       const now = performance.now();
       cut ||= now - start < PARADE.named;
@@ -171,9 +178,13 @@ function Show({ news, name, hurry, onRead, onDone }: Showing & { hurry: boolean 
     const draw = () => {
       const t = performance.now() - start;
       if (t >= PARADE.ends) return onDone();
-      if (t >= PARADE.named && !cut) onRead();
+      if (t >= PARADE.named && !cut && !marked) {
+        marked = true;
+        onRead();
+      }
       frame = requestAnimationFrame(draw);
       const dpr = fit(box);
+      if (!box.width || !box.height) return;
       const k = box.height / 1080;
       const width = box.width / k;
       const now = paradeAt(t, width, coin.width);
@@ -235,7 +246,7 @@ function Show({ news, name, hurry, onRead, onDone }: Showing & { hurry: boolean 
   }, [news, name, onRead, onDone]);
 
   return (
-    <div className="xs-portal" aria-hidden="true">
+    <div className="xs-portal" data-xs-scheme={scheme} aria-hidden="true">
       <canvas ref={canvas} className="xs-medal-sky" />
     </div>
   );

@@ -38,6 +38,7 @@ internal sealed class CenterMergeView : MonoBehaviour
 
     internal void Show(CenterNode node)
     {
+        if (node?.Merge == null) return;
         if (_flash == null) Build();
         _node = node;
         _merge = node.Merge;
@@ -83,10 +84,12 @@ internal sealed class CenterMergeView : MonoBehaviour
         _over = false;
         _from = _beat = _sparkBeat = -1;
         while (_flyers.Count < _merge.Medals.Count) _flyers.Add(new Flyer { Image = CenterMedalArt.Image("medal", _flying) });
-        foreach (Flyer flyer in _flyers)
+        for (int i = 0; i < _flyers.Count; i++)
         {
+            Flyer flyer = _flyers[i];
             flyer.Drawn = false;
             flyer.Image.enabled = false;
+            if (i >= _merge.Medals.Count) flyer.Sheet.Drop();
         }
         _raysImage.enabled = _largeImage.enabled = _flash.enabled = false;
         foreach (Image spark in _sparks) spark.enabled = false;
@@ -98,6 +101,7 @@ internal sealed class CenterMergeView : MonoBehaviour
         double now = ThinkingClock.RealSeconds() * 1000.0;
         // They wait on their shelves until all of them are drawn.
         if (_from < 0 && Ready()) _from = now + Calm;
+        if (_from >= 0 && _from - now > Calm) _from = now;
         double t = _from < 0 ? 0 : Math.Max(0, now - _from);
         if (t >= BallMerge.Ends)
         {

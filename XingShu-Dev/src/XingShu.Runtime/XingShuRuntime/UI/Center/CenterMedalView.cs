@@ -100,6 +100,7 @@ internal sealed class CenterMedalView : MonoBehaviour
         if (!same) _drawn = _rocks = false;
         if (_medal.Fresh && (!same || !_fresh))
         {
+            _drawn = false;
             _falls = true;
             _fallsFrom = -1;
             _image.color = Color.clear;

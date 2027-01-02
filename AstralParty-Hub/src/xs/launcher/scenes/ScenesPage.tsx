@@ -23,7 +23,7 @@ const GROUPS: Array<[season: Season, zh: string, en: string]> = [
 function hint(scene: Scene, zh: boolean): string {
   if (scene.day) {
     const [month, day] = scene.day.split('-').map(Number);
-    return zh ? `${month} 月 ${day} 日当天出现` : `Appears on ${new Date(2027, month - 1, day).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}`;
+    return zh ? `${month} 月 ${day} 日当天出现` : `Appears on ${new Date(2028, month - 1, day).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}`;
   }
   if (scene.season === 'spring') return zh ? '小年到元宵节出现' : 'Appears around the Spring Festival';
   return zh ? '元旦到元宵节出现' : 'Appears from New Year to the Lantern Festival';

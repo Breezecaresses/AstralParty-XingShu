@@ -13,9 +13,15 @@ let any: boolean | undefined;
 function left(): boolean {
   try {
     const text = localStorage.getItem(KEY);
-    return text === null ? Object.keys(album()).length > 0 : text.includes('"untold":["');
+    if (text === null) return Object.keys(album()).length > 0;
+    const parsed: unknown = JSON.parse(text);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const untold = (parsed as { untold?: unknown }).untold;
+      return Array.isArray(untold) && untold.some((item) => typeof item === 'string' && item.length > 0);
+    }
+    return Object.keys(album()).length > 0;
   } catch {
-    return false;
+    return Object.keys(album()).length > 0;
   }
 }
 

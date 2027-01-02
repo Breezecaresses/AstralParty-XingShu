@@ -128,6 +128,7 @@ public sealed class FriendChatRuntime : MonoBehaviour
             }
             if (pane == null || pane.isDisposed) Left();
             else if (!_going) Menu(pane);
+            else if (!_covered) MatchMenuPage.AskTabs(_turn, _match.Unread, _source.News.All);
             bool looked = _source.Tick(_open && _desk.Page && _page != null ? _page.Reading : 0L);
             _match.Tick(_source, Typing, _open && _desk.Page && _desk.Match);
             if (_open && _desk.Page) Page(pane, looked);
@@ -194,7 +195,7 @@ public sealed class FriendChatRuntime : MonoBehaviour
         float keys = 0f;
         if (Stage.keyboardInput && _page.Typing && TouchScreenKeyboard.visible)
         {
-            keys = TouchScreenKeyboard.area.height / UIContentScaler.scaleFactor;
+            keys = TouchScreenKeyboard.area.height / Mathf.Max(.01f, UIContentScaler.scaleFactor);
             // Many phones do not say how high it is.
             if (keys < pane.height * .2f) keys = pane.height * .52f;
         }

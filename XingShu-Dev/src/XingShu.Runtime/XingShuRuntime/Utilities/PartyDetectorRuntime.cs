@@ -1159,8 +1159,10 @@ namespace XingShuRuntime.Utilities
         // The same in words, for whoever points at the figure (star) or at the team. Null if there is nothing to say.
         internal static string Say(PanelRow row, bool star)
         {
+            PartyDetectorRuntime self = _instance;
+            PartyDetectorMath.RoomSnapshot snap = self?._snapshot;
             PanelMark mark = Mark(row);
-            if (mark.Empty || !_instance._snapshot.PlayersByUid.TryGetValue(row.Id, out PartyDetectorMath.PlayerResult pr)) return null;
+            if (mark.Empty || snap == null || !snap.PlayersByUid.TryGetValue(row.Id, out PartyDetectorMath.PlayerResult pr) || pr == null) return null;
             if (star)
                 return mark.Star == PanelStar.Live ? PanelTip.Compose("正在用星枢", PanelInk.Text, PartyDetectorMath.Platform(pr), null)
                     : mark.Star == PanelStar.Used ? PanelTip.Compose("用过星枢", PanelInk.Text, PartyDetectorMath.NotHeard, null) : null;

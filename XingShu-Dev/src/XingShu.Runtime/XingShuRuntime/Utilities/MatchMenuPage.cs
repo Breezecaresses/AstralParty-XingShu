@@ -49,7 +49,11 @@ public sealed class MatchMenuPage : MonoBehaviour
     }
 
     // Whoever has nothing for the page any more says so, or the place stays empty for a while.
-    internal static void NoTabs() => TabsAsked.Drop();
+    internal static void NoTabs()
+    {
+        TabsAsked.Drop();
+        _turn = null;
+    }
     internal static void NoPeople() => PeopleAsked.Drop();
     internal static void NoMissions() => MissionsAsked.Drop();
 

@@ -43,12 +43,33 @@ const maskOf = (inks: Int32Array): Mask => Uint8Array.from(inks, (ink) => Number
 
 /** 每一格和上下左右四格，any 是有一个就算，不然要五格都有。 */
 function around(mask: Mask, any: boolean): Mask {
-  const side = Math.sqrt(mask.length);
-  return mask.map((on, at) => {
-    const x = at % side;
-    const near = [on, x > 0 && mask[at - 1], x < side - 1 && mask[at + 1], mask[at - side], mask[at + side]];
-    return Number(any ? near.some(Boolean) : near.every(Boolean));
-  });
+  const len = mask.length;
+  const side = Math.sqrt(len);
+  const out = new Uint8Array(len);
+  if (any) {
+    for (let at = 0; at < len; at += 1) {
+      const x = at % side;
+      if (
+        mask[at]
+        || (x > 0 && mask[at - 1])
+        || (x < side - 1 && mask[at + 1])
+        || (at >= side && mask[at - side])
+        || (at + side < len && mask[at + side])
+      ) out[at] = 1;
+    }
+  } else {
+    for (let at = 0; at < len; at += 1) {
+      const x = at % side;
+      if (
+        mask[at]
+        && x > 0 && mask[at - 1]
+        && x < side - 1 && mask[at + 1]
+        && at >= side && mask[at - side]
+        && at + side < len && mask[at + side]
+      ) out[at] = 1;
+    }
+  }
+  return out;
 }
 const grow = (mask: Mask) => around(mask, true);
 const shrink = (mask: Mask) => around(mask, false);
@@ -253,8 +274,15 @@ export function lockedInks(id?: ArtId, tier: Tier = 1, secret = false): Int32Arr
 /** 换成画布认的像素，一格一个点：ctx.putImageData(new ImageData(pixelsOf(inks), side), 0, 0)。 */
 export function pixelsOf(inks: Int32Array) {
   const pixels = new Uint8ClampedArray(inks.length * 4);
-  inks.forEach((ink, i) => {
-    if (ink >= 0) pixels.set([ink >> 16, (ink >> 8) & 255, ink & 255, 255], i * 4);
-  });
+  for (let i = 0; i < inks.length; i += 1) {
+    const ink = inks[i];
+    if (ink >= 0) {
+      const off = i * 4;
+      pixels[off] = ink >> 16;
+      pixels[off + 1] = (ink >> 8) & 255;
+      pixels[off + 2] = ink & 255;
+      pixels[off + 3] = 255;
+    }
+  }
   return pixels;
 }

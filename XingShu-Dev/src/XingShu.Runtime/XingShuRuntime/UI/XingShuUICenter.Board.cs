@@ -254,6 +254,7 @@ namespace XingShuRuntime.UI
                 _canvas.enabled = seen;
                 _raycaster.enabled = seen;
                 _canvasGroup.interactable = _canvasGroup.blocksRaycasts = seen;
+                _boardCanvas?.SetActive(seen);
             }
             if (!seen) _boardCovers = _boardNews = default;
             // In the same frame, or the old picture would be seen first.

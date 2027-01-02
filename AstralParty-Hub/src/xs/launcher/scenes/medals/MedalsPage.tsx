@@ -32,7 +32,7 @@ interface Room {
 /** 台子里面有这么宽时，奖章画多大。一格只能是整数个屏幕上的点，所以不跟着宽度一点点变。 */
 function roomOf(wide: number, dot: number): Room {
   const rest = (cell: number, grand: number) => wide - ROW * SMALL * cell - LARGE * grand - GAP;
-  for (let cell = cellOf(3, dot); cell >= 1.5; cell -= dot) {
+  for (let cell = cellOf(3, dot); cell >= 1.5 - 1e-6; cell -= dot) {
     if (rest(cell, cell) < 0) continue;
     let grand = cell;
     while (grand + dot <= 1.5 * cell && rest(cell, grand + dot) >= 0) grand += dot;
@@ -109,8 +109,9 @@ export default function MedalsPage() {
   const dot = useDot();
   const { cols, cell, grand, beside } = roomOf(wide, dot);
 
-  // 合成时量的是它们站着的位置，所以也都别动。
-  useTurns(coins, still || Boolean(merging));
+  // 合成时量的是它们站着的位置，所以也都别动；还没有拿到奖章时不空跑帧循环。
+  useTurns(coins, still || Boolean(merging) || had === 0);
+  useEffect(() => { if (still && merging) setMerging(undefined); }, [still, merging]);
   // 一进来就记下看过了：停在这一页直接退出启动器时，离开的那一步是不会走的。
   useEffect(() => lookedAt(), []);
   useLayoutEffect(() => {
@@ -121,14 +122,17 @@ export default function MedalsPage() {
       const { paddingLeft, paddingRight } = getComputedStyle(one);
       return one.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
     };
-    const measure = () => setWide([inside(area.querySelector('.xs-medal-case')), inside(page.current?.querySelector('.xs-medal-stage'))]);
+    const measure = () => {
+      const next: [number, number] = [inside(area.querySelector('.xs-medal-case')), inside(page.current?.querySelector('.xs-medal-stage'))];
+      setWide((was) => (was[0] === next[0] && was[1] === next[1] ? was : next));
+    };
     measure();
     const watch = new ResizeObserver(measure);
     watch.observe(area);
     return () => watch.disconnect();
   }, []);
-  // 上面的字折了几行、窗口多宽，都会把它们挪开，所以每次画完都对一遍。
-  useLayoutEffect(() => { if (page.current) alignCoins(page.current, dot); });
+  // 上面的字折了几行、窗口多宽，都会把它们挪开，所以布局变化后对一遍。
+  useLayoutEffect(() => { if (page.current) alignCoins(page.current, dot); }, [wide, stageWide, dot, zh, box, picked, merging]);
   useEffect(() => {
     // 只在打开时滚过去。要合成的由 MedalMerge 滚。
     if (fresh.length && !merging) cells.reveal(on);
@@ -226,7 +230,7 @@ export default function MedalsPage() {
         again={!still && box.got[picked.id] ? BOOKS.filter((book) => book.large === picked).map((book) => () => merge(book))[0] : undefined}
         zh={zh}
       />
-      {merging && show && (
+      {!still && merging && show && (
         <MedalMerge
           key={merging.id}
           {...show}

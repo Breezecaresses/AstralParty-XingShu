@@ -359,6 +359,7 @@ internal sealed partial class AssistBallGUI
 		if (now < _tellsAfter && _tellsAfter - now <= TellsAgain || !Case.Untold || !_onlookers.InFront) return false;
 		if (!CanGreet()) return false;
 		BallMedal medal = Case.Tell(out int others);
+		if (medal == null) return false;
 		// Before it is shown, so that it does not come again and again if something goes wrong.
 		KeepCase();
 		_parade = MedalParadeView.Begin(medal, medal.TierName + (others > 0 ? " · 另有 " + others + " 枚" : " · 第 " + Case.Total + " 枚"));

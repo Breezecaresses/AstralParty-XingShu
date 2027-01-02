@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useScheme } from '../../../scheme';
 import type { Medal } from './books';
 import { coinSide } from './coin';
 import { coinSheet, fit, putCoin, raysSheet, stamp, stampTurned } from './draw';
@@ -34,6 +35,7 @@ function linesOf(one: HTMLElement): Array<{ text: string; x: number; y: number }
  * 合到一起的那一下叫 onMeet，闪白正好盖住架子上的亮回来。
  */
 export default function MedalMerge({ medals, large, shelf, stage, onMeet, onDone }: { medals: readonly Medal[]; large: Medal; shelf: HTMLElement; stage: HTMLElement; onMeet: () => void; onDone: () => void }) {
+  const { scheme } = useScheme();
   const canvas = useRef<HTMLCanvasElement>(null);
   const done = useRef(onDone);
   const meet = useRef(onMeet);
@@ -58,6 +60,7 @@ export default function MedalMerge({ medals, large, shelf, stage, onMeet, onDone
     const start = performance.now();
     let frame = 0;
     let met = false;
+    let cachedWords: Array<{ color: string; fontWeight: string; fontSize: number; fontFamily: string; lines: Array<{ text: string; dx: number; dy: number }> }> | undefined;
     // 整块台子都要在眼前，不然第一层是从顶栏底下飞出来的。换页时外壳会先滚回最上面，所以晚一帧。
     const rolls = requestAnimationFrame(() => {
       const [view, own] = [page.getBoundingClientRect(), shelf.getBoundingClientRect()];
@@ -67,11 +70,15 @@ export default function MedalMerge({ medals, large, shelf, stage, onMeet, onDone
       if (event instanceof KeyboardEvent && event.repeat) return;
       done.current();
     };
+    const onHide = () => {
+      if (document.hidden) done.current();
+    };
     const draw = () => {
       const t = performance.now() - start - WAITS;
       if (t >= MERGE.ends) return finish();
       frame = requestAnimationFrame(draw);
       const dpr = fit(box);
+      if (!box.width || !box.height) return;
       ink.setTransform(1, 0, 0, 1, 0, 0);
       ink.clearRect(0, 0, box.width, box.height);
       ink.save();
@@ -120,26 +127,32 @@ export default function MedalMerge({ medals, large, shelf, stage, onMeet, onDone
       ink.restore();
       putCoin(coin, large, { spin: now.spin });
       stamp(ink, coin, to.x, to.y, to.size * now.size);
-      const { width, height } = stage.getBoundingClientRect();
+      const stageRect = stage.getBoundingClientRect();
+      const { width, height } = stageRect;
       for (const spark of fireworksAt(t, width * 0.62 * dpr, height * 0.6 * dpr, cell)) {
         if (!spark.alpha) continue;
         ink.fillStyle = spark.ink;
         ink.fillRect(Math.round(to.x + spark.x - spark.w / 2), Math.round(to.y + spark.y - spark.h / 2), Math.round(spark.w), Math.round(spark.h));
       }
-      // 光从名字后面过：照页面上折好的几行再写一遍，描一圈边。
-      for (const one of words) {
-        const { color, fontWeight, fontSize, fontFamily } = getComputedStyle(one);
-        ink.font = `${fontWeight} ${parseFloat(fontSize) * dpr}px ${fontFamily}`;
+      // 光从名字后面过：照页面上折好的几行再写一遍，描一圈边（按 stage 相对偏移缓存，避免每帧触发布局重算）。
+      if (!cachedWords) {
+        cachedWords = words.map((one) => {
+          const { color, fontWeight, fontSize, fontFamily } = getComputedStyle(one);
+          const lines = linesOf(one).map(({ text, x, y }) => ({ text, dx: x - stageRect.left, dy: y - stageRect.top }));
+          return { color, fontWeight, fontSize: parseFloat(fontSize), fontFamily, lines };
+        });
+      }
+      for (const one of cachedWords) {
+        ink.font = `${one.fontWeight} ${one.fontSize * dpr}px ${one.fontFamily}`;
         ink.textAlign = 'center';
         ink.textBaseline = 'middle';
         ink.lineJoin = 'round';
         ink.lineWidth = 8 * dpr;
         ink.strokeStyle = '#0e0b15';
-        ink.fillStyle = color;
+        ink.fillStyle = one.color;
         // 先描完所有的边，上一行的字才不会被下一行的边压住。
-        const lines = linesOf(one);
-        for (const { text, x, y } of lines) ink.strokeText(text, x * dpr, y * dpr);
-        for (const { text, x, y } of lines) ink.fillText(text, x * dpr, y * dpr);
+        for (const { text, dx, dy } of one.lines) ink.strokeText(text, (stageRect.left + dx) * dpr, (stageRect.top + dy) * dpr);
+        for (const { text, dx, dy } of one.lines) ink.fillText(text, (stageRect.left + dx) * dpr, (stageRect.top + dy) * dpr);
       }
       if (!now.flash) return;
       ink.globalAlpha = now.flash;
@@ -153,15 +166,22 @@ export default function MedalMerge({ medals, large, shelf, stage, onMeet, onDone
     draw();
     window.addEventListener('pointerdown', finish, { capture: true });
     window.addEventListener('keydown', finish, { capture: true });
+    document.addEventListener('visibilitychange', onHide);
     return () => {
       cancelAnimationFrame(frame);
       cancelAnimationFrame(rolls);
       window.removeEventListener('pointerdown', finish, { capture: true });
       window.removeEventListener('keydown', finish, { capture: true });
+      document.removeEventListener('visibilitychange', onHide);
       big.style.visibility = '';
       for (const one of words) one.style.opacity = '';
     };
   }, [medals, large, shelf, stage]);
 
-  return createPortal(<canvas ref={canvas} className="xs-medal-sky" aria-hidden="true" />, document.body);
+  return createPortal(
+    <div className="xs-portal" data-xs-scheme={scheme} aria-hidden="true">
+      <canvas ref={canvas} className="xs-medal-sky" />
+    </div>,
+    document.body,
+  );
 }

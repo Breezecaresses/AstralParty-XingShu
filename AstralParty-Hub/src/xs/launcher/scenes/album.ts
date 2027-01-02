@@ -7,7 +7,23 @@ const two = (value: number) => String(value).padStart(2, '0');
 export type Album = Readonly<Record<string, string>>;
 
 export const momentOf = (now: Date) => `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}:${two(now.getMinutes())}`;
-export const isMoment = (when: unknown): when is string => typeof when === 'string' && /^\d{4}-\d\d-\d\d( \d\d:\d\d)?$/.test(when);
+export const isMoment = (when: unknown): when is string => {
+  if (typeof when !== 'string') return false;
+  const match = /^(\d{4})-(\d\d)-(\d\d)(?: (\d\d):(\d\d))?$/.exec(when);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1) return false;
+  const maxDay = new Date(year, month, 0).getDate();
+  if (day > maxDay) return false;
+  if (match[4] !== undefined) {
+    const hour = Number(match[4]);
+    const minute = Number(match[5]);
+    if (hour > 23 || minute > 59) return false;
+  }
+  return true;
+};
 
 let kept: Record<string, string> | undefined;
 

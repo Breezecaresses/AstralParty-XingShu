@@ -663,7 +663,7 @@ internal sealed class MatchChatView
     private bool Scroll()
     {
         double now = ThinkingClock.RealSeconds();
-        float seconds = (float)Math.Min(.1d, Math.Max(0d, now - _movedAt));
+        float seconds = _movedAt > 0d ? (float)Math.Min(.1d, Math.Max(0d, now - _movedAt)) : 0f;
         _movedAt = now;
         _talk.Tick(seconds);
         int first = MatchFirst(_talk.Glide.At - _lift), last = MatchFirst(_talk.Glide.At - _lift + _plan.Talk.H) + 1;

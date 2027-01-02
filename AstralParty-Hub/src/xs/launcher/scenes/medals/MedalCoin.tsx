@@ -41,26 +41,37 @@ function poser(box: HTMLCanvasElement, medal: Medal) {
   };
 }
 
-/** 每一帧叫一次 step，t 从 from 走起，毫秒。卡住了最多算 100 毫秒；窗口藏起来就回到 0，等看得见了再走。返回的是停下。 */
+/** 每一帧叫一次 step，t 从 from 走起，毫秒。卡住了最多算 100 毫秒；窗口藏起来就停掉帧循环并回到 0，等看得见了再走。返回的是停下。 */
 function play(step: (t: number) => void, from: number) {
   let t = from;
   let last: number | undefined;
+  let frame = 0;
   const next = (now: number) => {
-    frame = requestAnimationFrame(next);
+    frame = 0;
     if (document.hidden) return;
     t += Math.min(100, now - (last ?? now));
     last = now;
     step(t);
+    frame = requestAnimationFrame(next);
   };
-  let frame = requestAnimationFrame(next);
+  const kick = () => {
+    if (!document.hidden && !frame) frame = requestAnimationFrame(next);
+  };
+  kick();
   const hide = () => {
-    if (!document.hidden) return;
-    [t, last] = [0, undefined];
-    step(t);
+    if (document.hidden) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      [t, last] = [0, undefined];
+      step(t);
+    } else {
+      kick();
+    }
   };
   document.addEventListener('visibilitychange', hide);
   return () => {
     cancelAnimationFrame(frame);
+    frame = 0;
     document.removeEventListener('visibilitychange', hide);
   };
 }

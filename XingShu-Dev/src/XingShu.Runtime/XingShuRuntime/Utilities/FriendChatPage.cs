@@ -230,7 +230,7 @@ internal sealed class FriendChatPage
     {
         _later = false;
         // The keyboard of a phone still has the old text, which belongs to the one before.
-        if (_phone && Writes) Rest(_box);
+        if (Stage.keyboardInput && Writes) Rest(_box);
         _said.Aim(id, name);
         Hint();
         // To each what has been begun for them, and never to the others: so at once.

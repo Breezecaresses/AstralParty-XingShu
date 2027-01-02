@@ -250,7 +250,8 @@ internal sealed partial class CenterWindow
         at += counted + 18f;
         foreach (BallMedal medal in book.Medals)
         {
-            list.Box(record.Got(medal.Id) != 0 ? MedalParts[medal.Tier] : MedalMissing, at, y + 13f, 18f, 10f);
+            int part = Math.Max(0, Math.Min(medal.Tier, MedalParts.Length - 1));
+            list.Box(record.Got(medal.Id) != 0 ? MedalParts[part] : MedalMissing, at, y + 13f, 18f, 10f);
             at += 22f;
         }
         y += 42f;

@@ -36,6 +36,7 @@ internal sealed class CenterShowView : MonoBehaviour
 
     internal void Show(CenterNode node)
     {
+        if (node?.Show == null) return;
         if (_ballImage == null)
         {
             _sceneImage = Picture("show");

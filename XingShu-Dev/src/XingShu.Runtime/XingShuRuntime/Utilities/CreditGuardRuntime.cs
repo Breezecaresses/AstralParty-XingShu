@@ -267,11 +267,18 @@ namespace XingShuRuntime.Utilities
         // PC Desktop Hub localhost proxy auto-reuse (no re-login, no game kick)
         private bool _hubProxyReachable;
         private bool _hubProxySignedIn;
+        private bool _hubProxySupportsMatchChat;
         private int _hubProxyPort;
         private string _hubProxyNonce = string.Empty;
         private double _lastHubProxyProbeAt = -1000d;
         private bool _hubProxyProbeInFlight;
         private int _hubProxyConsecutiveFails;
+#if !XINGSHU_ANDROID_PREVIEW
+        private static double _staticProxyReadAt = -1000d;
+        private static int _staticProxyPort;
+        private static string _staticProxyNonce = string.Empty;
+        private static bool _staticProxyMatchChat;
+#endif
 
         // Official PVE map & difficulty presets (matches room_host.py OFFICIAL_MAPS)
         internal static readonly int[] FleetPveMapIds = { 82017, 82016, 82015, 82014, 82013, 82012, 82010, 82008, 82007 };
@@ -513,20 +520,24 @@ namespace XingShuRuntime.Utilities
                 {
                     _hubProxyReachable = false;
                     _hubProxySignedIn = false;
+                    _hubProxySupportsMatchChat = false;
                     return;
                 }
                 string raw = File.ReadAllText(cfgPath, Encoding.UTF8);
                 var d = BridgeJson.Parse(raw) as Dictionary<string, object>;
                 int port = Int(d, "port");
                 string nonce = Str(d, "nonce");
+                bool supportsMatchChat = Bool(d, "matchChat");
                 if (port <= 0 || port > 65535 || string.IsNullOrEmpty(nonce))
                 {
                     _hubProxyReachable = false;
                     _hubProxySignedIn = false;
+                    _hubProxySupportsMatchChat = false;
                     return;
                 }
                 _hubProxyPort = port;
                 _hubProxyNonce = nonce;
+                _hubProxySupportsMatchChat = supportsMatchChat;
                 _hubProxyProbeInFlight = true;
 
                 var req = new UnityWebRequest(string.Format(CultureInfo.InvariantCulture, "http://127.0.0.1:{0}/_status", port), "GET");
@@ -591,6 +602,119 @@ namespace XingShuRuntime.Utilities
             }
             return PlayerPrefs.GetString(PrefTokenFallback, string.Empty);
         }
+
+        /// <summary>
+        /// Resolves optional authenticated transport for `/api/match-chat/sync`:
+        /// - On PC when Desktop Hub (&gt;= 0.3.18 with `"matchChat": true`) is running and signed in,
+        ///   routes through the localhost Hub proxy with `X-XingShu-Proxy-Nonce` (token never leaves Hub).
+        /// - Otherwise uses `directUrl` and attaches any saved XingShu bearer token (Android / manual login)
+        ///   so the server can cryptographically verify slot ownership and evict unverified squatters.
+        /// Returns true iff the localhost Hub proxy was selected.
+        /// </summary>
+        internal static bool TryResolveMatchChatTransport(
+            string directUrl,
+            bool allowProxy,
+            out string targetUrl,
+            out string proxyNonce,
+            out string bearerToken)
+        {
+            targetUrl = directUrl;
+            proxyNonce = null;
+            bearerToken = null;
+            CreditGuardRuntime inst = _instance;
+#if !XINGSHU_ANDROID_PREVIEW
+            if (allowProxy)
+            {
+                if (inst != null && inst.IsUsingHubProxy && inst._hubProxySupportsMatchChat
+                    && inst._hubProxyPort > 0 && !string.IsNullOrEmpty(inst._hubProxyNonce))
+                {
+                    targetUrl = string.Format(CultureInfo.InvariantCulture, "http://127.0.0.1:{0}/api/match-chat/sync", inst._hubProxyPort);
+                    proxyNonce = inst._hubProxyNonce;
+                    return true;
+                }
+                if (inst == null && TryReadStaticMatchChatProxy(out int port, out string nonce))
+                {
+                    targetUrl = string.Format(CultureInfo.InvariantCulture, "http://127.0.0.1:{0}/api/match-chat/sync", port);
+                    proxyNonce = nonce;
+                    return true;
+                }
+            }
+#endif
+            if (inst != null)
+            {
+                bearerToken = inst.GetAuthToken();
+            }
+            else
+            {
+                bearerToken = ReadStaticSavedToken();
+            }
+            return false;
+        }
+
+        private static string ReadStaticSavedToken()
+        {
+            try
+            {
+#if XINGSHU_ANDROID_PREVIEW
+                string androidTok = AndroidCloudHands.ActiveSessionToken;
+                if (!string.IsNullOrEmpty(androidTok)) return androidTok;
+#endif
+                long uid = XingShuRuntimeHost.CurrentLocalPlayerId;
+                if (uid > 0L)
+                {
+                    string perUid = PlayerPrefs.GetString(PrefTokenPrefix + uid.ToString(CultureInfo.InvariantCulture), string.Empty);
+                    if (!string.IsNullOrEmpty(perUid)) return perUid;
+                }
+                return PlayerPrefs.GetString(PrefTokenFallback, string.Empty);
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
+#if !XINGSHU_ANDROID_PREVIEW
+        private static bool TryReadStaticMatchChatProxy(out int port, out string nonce)
+        {
+            port = 0;
+            nonce = null;
+            double now = ThinkingClock.RealSeconds();
+            if (now - _staticProxyReadAt >= 30d || now < _staticProxyReadAt)
+            {
+                _staticProxyReadAt = now;
+                _staticProxyPort = 0;
+                _staticProxyNonce = string.Empty;
+                _staticProxyMatchChat = false;
+                try
+                {
+                    string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                    if (!string.IsNullOrEmpty(localApp))
+                    {
+                        string cfgPath = Path.Combine(localApp, "XingShu-Hub", "credit-proxy.json");
+                        if (File.Exists(cfgPath))
+                        {
+                            string raw = File.ReadAllText(cfgPath, Encoding.UTF8);
+                            var d = BridgeJson.Parse(raw) as Dictionary<string, object>;
+                            int p = Int(d, "port");
+                            string n = Str(d, "nonce");
+                            bool mc = Bool(d, "matchChat");
+                            if (mc && p > 0 && p <= 65535 && !string.IsNullOrEmpty(n))
+                            {
+                                _staticProxyPort = p;
+                                _staticProxyNonce = n;
+                                _staticProxyMatchChat = true;
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+            if (!_staticProxyMatchChat || _staticProxyPort <= 0 || string.IsNullOrEmpty(_staticProxyNonce)) return false;
+            port = _staticProxyPort;
+            nonce = _staticProxyNonce;
+            return true;
+        }
+#endif
 
         // What the server has said is that of one account: whom it has blocked, and its squad.
         private void ForgetAccount()

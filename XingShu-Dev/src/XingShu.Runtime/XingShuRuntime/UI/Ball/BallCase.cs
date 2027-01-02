@@ -10,7 +10,14 @@ namespace XingShuRuntime.UI.Ball;
 /// </summary>
 internal sealed class BallCase
 {
-    internal static readonly string[] Rares = Array.ConvertAll(BallEggs.Treats, egg => egg.Rare);
+    internal static readonly string[] Rares = ReadRares();
+
+    private static string[] ReadRares()
+    {
+        var rares = new string[BallEggs.Treats.Length];
+        for (int i = 0; i < BallEggs.Treats.Length; i++) rares[i] = BallEggs.Treats[i].Rare;
+        return rares;
+    }
 
     private const int Most = 400, Longest = 40;
     private const char IsMedal = '+', IsMark = '.', IsUntold = '!', IsNew = '*';
@@ -24,7 +31,7 @@ internal sealed class BallCase
     /// <summary>text: what ToString gave. What cannot be read is left out. first: when a show was seen first, or 0.</summary>
     internal BallCase(string text, Func<string, long> first)
     {
-        _first = first;
+        _first = first ?? (_ => 0);
         foreach (string one in (text ?? "").Split(';'))
         {
             if (one.Length < 2 || _got.Count + _marks.Count >= Most) continue;
@@ -41,10 +48,10 @@ internal sealed class BallCase
                     _marks.Add(id);
                     break;
                 case IsUntold:
-                    if (!_untold.Contains(id)) _untold.Add(id);
+                    if (_untold.Count < Most && !_untold.Contains(id)) _untold.Add(id);
                     break;
                 case IsNew:
-                    if (!_new.Contains(id)) _new.Add(id);
+                    if (_new.Count < Most && !_new.Contains(id)) _new.Add(id);
                     break;
             }
         }
@@ -157,7 +164,7 @@ internal sealed class BallCase
             foreach (string id in _untold)
             {
                 BallMedal medal = BallMedals.Find(id);
-                if (best == null || medal.Tier > best.Tier) best = medal;
+                if (medal != null && (best == null || medal.Tier > best.Tier)) best = medal;
             }
             return best;
         }

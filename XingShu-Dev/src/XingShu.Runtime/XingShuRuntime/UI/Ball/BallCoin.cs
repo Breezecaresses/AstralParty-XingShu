@@ -140,7 +140,7 @@ internal sealed class BallCoin
     /// <summary>art: which one of BallMedalArt, or null for a place that is still empty. tier: as of BallMedal.</summary>
     internal static BallCoin Of(string art, int tier)
     {
-        tier = Math.Min(tier, BallMedal.Legend) - 1;
+        tier = Math.Max(BallMedal.Common, Math.Min(tier, BallMedal.Legend)) - 1;
         foreach (BallCoin coin in Known)
             if (coin._tier == tier && coin._art == art) return coin;
         var made = new BallCoin(art, tier);
@@ -148,7 +148,7 @@ internal sealed class BallCoin
         return made;
     }
 
-    internal static int Color(int tier) => Tones[Math.Min(tier, BallMedal.Legend) - 1][2];
+    internal static int Color(int tier) => Tones[Math.Max(BallMedal.Common, Math.Min(tier, BallMedal.Legend)) - 1][2];
 
     // ── What is read once ──
 

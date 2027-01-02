@@ -31,8 +31,13 @@ internal static class FriendChatRules
         var left = new StringBuilder(typed.Length);
         foreach (char letter in typed)
         {
-            if (char.IsSurrogate(letter) || letter == '\uFE0F' || letter == '\u200D') continue;
-            left.Append(letter == '\n' || letter == '\r' || letter == '\t' ? ' ' : letter);
+            if (letter == '\n' || letter == '\r' || letter == '\t')
+            {
+                left.Append(' ');
+                continue;
+            }
+            if (char.IsSurrogate(letter) || char.IsControl(letter) || char.GetUnicodeCategory(letter) == UnicodeCategory.Format || letter == '\uFE0F' || letter == '\u200D') continue;
+            left.Append(letter);
         }
         if (most >= LeastLimit && left.Length > most) left.Length = most;
         return left.ToString();

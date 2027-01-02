@@ -51,7 +51,7 @@ export const HOP_MERGED = 3400;
 /** 架子上隔多久轮到下一枚。 */
 const ROCK = 2000;
 /** 架子上有 count 枚，第 t 毫秒轮到第几枚。 */
-export const rockTurn = (t: number, count: number) => Math.floor(t / ROCK) % count;
+export const rockTurn = (t: number, count: number) => (count > 0 ? Math.floor(t / ROCK) % count : -1);
 /** 轮到的那一枚，像不倒翁一样晃几下。 */
 export function rockPose(t: number, side: number): Move {
   const now = t % ROCK;

@@ -89,7 +89,7 @@ internal sealed class FriendChatNotice
 
         double now = ThinkingClock.RealSeconds();
         bool tells = known && !draft && (here || source.Came == who) && now - came < Reading;
-        string last = !tells ? "" : here ? (match.Latest.To != 0L ? "私聊你：" : "") + match.Latest.Runs[0].Text : FriendChatSource.Last(source.Session(who), true);
+        string last = !tells ? "" : here ? (match.Latest.Runs != null && match.Latest.Runs.Count > 0 ? (match.Latest.To != 0L ? "私聊你：" : "") + match.Latest.Runs[0].Text : "") : FriendChatSource.Last(source.Session(who), true);
         string head = known ? friend.Head ?? "" : "";
         string shown = friend.Shown ?? "";
         bool changed = !_drawnValid || _drawnWho != who || _drawnUnread != unread || _drawnKnown != known

@@ -103,13 +103,21 @@ internal sealed class BallSheet
     /// <summary>For any size: a larger picture is made smaller, so that all cells look the same.</summary>
     internal void Soft(RawImage image, float part)
     {
+        if (_picture == null || Wide <= 0 || High <= 0) return;
         float cell = _cells == null ? part : part * BallLook.Parts / _cells.Side;
-        int whole = Mathf.Max(1, Mathf.CeilToInt(cell)), wide = Wide * whole, high = High * whole;
+        int maxSide = Mathf.Min(1024, Math.Max(64, SystemInfo.maxTextureSize));
+        int maxWhole = Math.Max(1, Math.Min(maxSide / Wide, maxSide / High));
+        int whole = Mathf.Clamp(Mathf.CeilToInt(cell), 1, maxWhole), wide = Wide * whole, high = High * whole;
         if (_large == null || _large.width != wide || _large.height != high || !_large.IsCreated())
         {
             Drop();
             _large = new RenderTexture(wide, high, 0, RenderTextureFormat.ARGB32) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
-            _large.Create();
+            if (!_large.Create())
+            {
+                Drop();
+                if (image.texture != _picture) image.texture = _picture;
+                return;
+            }
             _changed = true;
         }
         if (_changed)

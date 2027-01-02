@@ -49,6 +49,7 @@ internal sealed partial class CenterWindow
 
     internal void BeginEggs()
     {
+        if (_medalling) LeaveMedals();
         _egging = true;
         _eggRare = false;
         _eggTurn = 0;
@@ -152,7 +153,8 @@ internal sealed partial class CenterWindow
         _egg = egg;
         _eggRare = rare;
         _eggTurn++;
-        _world.EggPlayed(rare ? egg.Rare : egg.Id == BallEggs.Cake ? BallEggs.CakeOf(_eggWho) : egg.Id);
+        int cakeWho = _eggWho != 0 ? _eggWho : BallDays.Born[0];
+        _world.EggPlayed(rare ? egg.Rare : egg.Id == BallEggs.Cake ? BallEggs.CakeOf(cakeWho) : egg.Id);
         Stale = true;
     }
 

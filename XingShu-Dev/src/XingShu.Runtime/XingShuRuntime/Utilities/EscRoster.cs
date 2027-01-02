@@ -346,8 +346,11 @@ public sealed class EscRoster : MonoBehaviour
         _said = "";
     }
 
+    private void OnDisable() => Clear();
+
     private void OnDestroy()
     {
+        MatchMenuPage.NoPeople();
         Clear();
         if (_instance == this) _instance = null;
     }

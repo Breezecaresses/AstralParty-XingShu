@@ -71,7 +71,7 @@ internal sealed class MedalParadeView : MonoBehaviour
         _canvas = gameObject.AddComponent<Canvas>();
         _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         _canvas.sortingOrder = Order;
-        _canvas.scaleFactor = Screen.height / High;
+        _canvas.scaleFactor = Mathf.Max(.1f, Screen.height / High);
 
         _shade = Box(gameObject, "shade", 0x000000);
         Fill(_shade.rectTransform, 0f, 0f);
@@ -230,7 +230,7 @@ internal sealed class MedalParadeView : MonoBehaviour
         if (Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1)) return true;
         for (int i = 0; i < Input.touchCount; i++)
             if (Input.GetTouch(i).phase == TouchPhase.Began) return true;
-        if (now - _looked < LookAgain) return false;
+        if (Math.Abs(now - _looked) < LookAgain) return false;
         _looked = now;
         return !AssistBallGUI.ParadeMayStay;
     }

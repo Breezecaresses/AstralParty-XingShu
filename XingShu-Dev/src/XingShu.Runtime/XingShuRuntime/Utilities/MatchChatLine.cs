@@ -184,12 +184,20 @@ internal sealed class MatchLine
             if (Whole(one, out long player) && player != _self) _here.Add(player);
         foreach (object one in Many(body, "got")) Done(one as string, Went);
         foreach (object one in Many(body, "refused")) Done(one as string, Failed);
+        int seen = 0;
         foreach (object one in Many(body, "messages"))
         {
-            if (!(one is Dictionary<string, object> message) || !Whole(Of(message, "player"), out long who) || who == 0) continue;
-            string id = Of(message, "id") as string ?? "", text = FriendChatRules.Clean(Of(message, "text") as string, Limit).Trim();
+            if (++seen > 200) break;
+            if (!(one is Dictionary<string, object> message) || !Whole(Of(message, "player"), out long who) || who <= 0) continue;
+            string id = Of(message, "id") as string ?? "";
+            if (string.IsNullOrEmpty(id)) continue;
+            string text = FriendChatRules.Clean(Of(message, "text") as string, Limit).Trim();
             if (text.Length == 0) continue;
-            if (_known.Add(Known(who, id))) Heard.Add(new MatchHeard { Who = who, To = Whole(message, "to", 0), Text = text, Old = Whole(message, "ago", 0) > now - _begun + Early });
+            long to = Whole(message, "to", 0);
+            if (to < 0) continue;
+            string key = Known(who, id);
+            bool added = _known.Contains(key) ? false : (_known.Count < 2000 ? _known.Add(key) : true);
+            if (added) Heard.Add(new MatchHeard { Who = who, To = to, Text = text, Old = Whole(message, "ago", 0) > now - _begun + Early });
             // It did get there, even if the answer that said so was lost.
             else if (who == _self) Went.Add(id);
         }

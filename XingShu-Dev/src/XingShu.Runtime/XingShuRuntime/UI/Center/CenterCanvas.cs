@@ -84,6 +84,11 @@ internal sealed class CenterCanvas
         }
     }
 
+    internal void SetActive(bool active)
+    {
+        if (_root.Object != null && _root.Object.activeSelf != active) _root.Object.SetActive(active);
+    }
+
     internal void Show(CenterNode tree)
     {
         _applying = true;
