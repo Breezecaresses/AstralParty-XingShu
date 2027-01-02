@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import {
   cancelHostedObserverAuth,
   confirmHostedObserver,
+  hostedAuthStep,
   needsSeparateAck,
   pollHostedObserverAuth,
   startHostedObserverNativeAuth,
@@ -11,7 +12,7 @@ import {
 } from '../../../services/cloudManagedAccountProvider';
 import { isTauriRuntime } from '../../../shared/runtime';
 import { plainRichGameName } from '../../../shared/richGameName';
-import { errorText } from '../errorText';
+import { errorCode, errorText } from '../errorText';
 
 /**
  * 把小号交给星枢云端的那一套：同意条约、登录小号、核对是哪个号、再确认一次。
@@ -142,12 +143,16 @@ export function useHostedAuth({
       attemptRef.current = id;
       setActiveAttemptId(id);
       setWaitingLabel(zh ? '登录后请核对账号，再确认托管。' : 'Check the account after sign-in, then confirm hosting.');
+      let failures = 0;
+      let lastError: unknown;
+      const again = () => { pollTimerRef.current = window.setTimeout(() => void step(), 2000); };
       const step = async () => {
         if (generation !== authGeneration.current) return;
         try {
           const result = await pollHostedObserverAuth(id);
           if (generation !== authGeneration.current) return;
-          if (result.status === 'confirm') {
+          const next = hostedAuthStep(result.status);
+          if (next === 'confirm') {
             // The live main and the account bound on this PC can differ during a switch.
             const uid = String(result.uid ?? '').trim().replace(/^0+/, '');
             if (uid && (uid === ownerMainUid || uid === String(boundId))) {
@@ -160,12 +165,26 @@ export function useHostedAuth({
             setPreview({ uid: /^\d{1,20}$/.test(uid) ? uid : null, nick: plainRichGameName(result.nick || '') });
             return;
           }
-          if (result.status === 'pending' || result.status === 'waiting' || result.status === 'scanned') {
-            pollTimerRef.current = window.setTimeout(() => void step(), 2000);
+          if (next === 'wait') {
+            failures = 0;
+            if (result.status === 'opened') {
+              setWaitingLabel(zh ? '登录页面已打开，请在那里完成登录，再回到这里核对账号。' : 'The sign-in page is open. Finish there, then check the account here.');
+            }
+            again();
             return;
           }
-          fail(result.message || (zh ? '本次授权已失效，请重新登录小号。' : 'Authorization expired. Sign in to the alt again.'));
-        } catch (err) { fail(err); }
+          // The backend drops the sign-in along with some errors. Say what went wrong, not that it is gone.
+          fail(failures ? lastError : result.message || (zh ? '本次授权已失效，请重新登录小号。' : 'Authorization expired. Sign in to the alt again.'));
+        } catch (err) {
+          if (generation !== authGeneration.current) return;
+          // One dropped connection must not end a sign-in the player is still typing into.
+          if (['HOSTED_MAIN_ACCOUNT', 'PROFILE_RATE_LIMIT'].includes(errorCode(err)) || ++failures >= 5) {
+            fail(err);
+            return;
+          }
+          lastError = err;
+          again();
+        }
       };
       pollTimerRef.current = window.setTimeout(() => void step(), 1800);
     } catch (err) { fail(err); }

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { errorText } from '../xs/launcher/errorText.ts';
+import { errorCode, errorText } from '../xs/launcher/errorText.ts';
 import {
-  confirmHostedObserver, pollHostedObserverAuth, hostedActionConfirmed, needsSeparateAck,
+  confirmHostedObserver, pollHostedObserverAuth, hostedActionConfirmed, hostedAuthStep, needsSeparateAck,
   fetchCloudSpectatorStatus, listMyHostedObservers, readHostedObservers, removeHostedObserver, type HostedObserverItem,
 } from '../services/cloudManagedAccountProvider.ts';
 
@@ -24,6 +24,14 @@ for (const screen of [view, guide]) {
   assert.ok(screen.includes('agreement.clauses.map(') && screen.includes('auth.agree('), 'the terms are shown and ticked');
   assert.ok(screen.includes('requireAck') && screen.includes('isMain') && screen.includes('allowConfirm'));
 }
+// The service answers "opened" as soon as the sign-in page is open, while the player is still typing
+// the phone number. Only a real ending may stop the sign-in, also for stages added later.
+for (const status of ['pending', 'opened', 'scanned', 'waiting', 'a_later_stage']) assert.equal(hostedAuthStep(status), 'wait', status);
+for (const status of ['expired', 'superseded', 'failed']) assert.equal(hostedAuthStep(status), 'stop', status);
+assert.equal(hostedAuthStep('confirm'), 'confirm');
+assert.ok(auth.includes('hostedAuthStep(result.status)') && !auth.includes("result.status === 'pending'"));
+assert.ok(rust.includes('"HOSTED_MAIN_ACCOUNT"') && auth.includes("'HOSTED_MAIN_ACCOUNT'"), 'a main account stops at once');
+assert.equal(errorCode({ code: 'HOSTED_MAIN_ACCOUNT' }), 'HOSTED_MAIN_ACCOUNT');
 // Consent, the main account and an unknown UID are each checked before anything is hosted.
 assert.ok(auth.includes('if (!agreed ||') && auth.includes('agreementAccepted: true'));
 assert.match(auth, /allowConfirm = agreed && !confirming && !held && !isMain && !!approvalUid && \(!requireAck \|\| checked\)/);

@@ -216,6 +216,16 @@ export interface HostedAuthStatus {
   nick?: string;
   message?: string;
 }
+/**
+ * What to do with one answer about a sign-in that is still going on. The service names its own
+ * in-between stages ("opened" once the sign-in page is open, for one), so only the answers that
+ * really end a sign-in stop it. The backend gives up on its own after ten minutes.
+ */
+export function hostedAuthStep(status: string): 'confirm' | 'wait' | 'stop' {
+  if (status === 'confirm') return 'confirm';
+  return status === 'expired' || status === 'superseded' || status === 'failed' ? 'stop' : 'wait';
+}
+
 export async function pollHostedObserverAuth(attemptId: string): Promise<HostedAuthStatus> {
   return invoke('hosted_observer_poll_auth', { attemptId });
 }
