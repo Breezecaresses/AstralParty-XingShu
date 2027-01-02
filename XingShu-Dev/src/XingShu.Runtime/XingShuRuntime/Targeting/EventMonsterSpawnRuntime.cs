@@ -65,6 +65,9 @@ namespace XingShuRuntime.Targeting
             _barGuard = new PanelGuard("spawn bar");
         private SpawnBarView _bar;
         private List<SpawnWave> _waves = new List<SpawnWave>();
+        // For somebody else, who looks this many steps ahead. 0 as long as nobody has asked.
+        private List<SpawnWave> _ahead;
+        private int _farther, _limit;
         private bool _enabled;
         private bool _showBar;
         private bool _uiLocked = XingShuConfigKeys.EventSpawnUiLockedDefault;
@@ -107,11 +110,42 @@ namespace XingShuRuntime.Targeting
 
         internal static int LearnedEventCount => _instance == null ? 0 : _instance._memory.BucketCount;
 
+        private static bool Loaded => LauncherModules.CanLoad(nameof(EventMonsterSpawnRuntime));
+
         internal static void Install(GameObject host)
         {
-            if (!LauncherModules.CanLoad(nameof(EventMonsterSpawnRuntime))) return;
+            if (!Loaded) return;
+            // It may be there already, and has only been working for somebody else.
+            if (_instance != null)
+            {
+                MonsterHeadBadgeHost.Install(host);
+                _instance.ReadSwitches();
+                _instance._nextTick = 0;
+            }
+            else Follow(host);
+        }
+
+        // Without the module it shows nothing by itself, but it still knows what is coming.
+        internal static void Follow(GameObject host)
+        {
             if (host == null || _instance != null) return;
             _instance = host.GetComponent<EventMonsterSpawnRuntime>() ?? host.AddComponent<EventMonsterSpawnRuntime>();
+        }
+
+        // What comes within so many steps of the progress. Null when that is not known, or not yet.
+        internal static List<SpawnWave> Ahead(int steps, out int progress, out int limit)
+        {
+            progress = limit = 0;
+            if (_instance == null) return null;
+            if (_instance._farther != steps)
+            {
+                _instance._farther = steps;
+                _instance._ahead = null;
+                _instance._nextTick = 0;
+            }
+            progress = _instance._progress;
+            limit = _instance._limit;
+            return _instance._room == null ? null : _instance._ahead;
         }
 
         internal static void SetEnabled(bool value)
@@ -215,19 +249,24 @@ namespace XingShuRuntime.Targeting
 
         private void LoadUiConfig()
         {
-            _showBar = ReadShowBar();
+            ReadSwitches();
             _uiLocked = XingShuConfigService.GetBool(XingShuConfigKeys.EventSpawnUiLocked, XingShuConfigKeys.EventSpawnUiLockedDefault);
             _look = ReadLook();
             _barPlace = ReadBarPlace();
+        }
+
+        private void ReadSwitches()
+        {
+            _enabled = Loaded && XingShuConfigService.GetBool(XingShuConfigKeys.EventSpawnPreviewEnabled, XingShuConfigKeys.EventSpawnPreviewEnabledDefault);
+            _showBar = Loaded && ReadShowBar();
         }
 
         private void Awake()
         {
             if (_instance != null && _instance != this) { Destroy(this); return; }
             _instance = this;
-            // The forecast may be the only installed monster module.
-            MonsterHeadBadgeHost.Install(gameObject);
-            _enabled = XingShuConfigService.GetBool(XingShuConfigKeys.EventSpawnPreviewEnabled, XingShuConfigKeys.EventSpawnPreviewEnabledDefault);
+            // The forecast may be the only installed monster module; headless Follow() for Hiro does not need monster plates.
+            if (Loaded) MonsterHeadBadgeHost.Install(gameObject);
             LoadUiConfig();
             try
             {
@@ -483,6 +522,14 @@ namespace XingShuRuntime.Targeting
                 return;
             }
 
+            if (!Loaded && _farther <= 0)
+            {
+                _shown = false;
+                _progress = room.GameProgress;
+                ClearMarks();
+                return;
+            }
+
             var ui = SimpleSingletonProvider<UIManager>.hasInstance ? SimpleSingletonProvider<UIManager>.inst : null;
             var fight = logic.fight?.battleFightData;
             bool inCombat = (fight != null && !fight.isEnd) || ShownNativeWindows.Find<FightWindow>(ui) != null;
@@ -508,18 +555,16 @@ namespace XingShuRuntime.Targeting
             int progressLimit;
             var elected = new List<EventSpawnSpec>();
             List<EventSpawnSpec> specs = CollectScheduledEvents(room, elected, out progressLimit);
-            // The vote is held in the first scene of the map, and the boss waits in the next one.
-            _awaitsVote = room.MapIndex == 0 && EventMonsterSpawnMath.AwaitsElectedBoss(elected, specs, _triggeredEventProgress);
             int curProgress = room.GameProgress;
             int maxProgress = logic.battle != null ? logic.battle.CurMaxGameProgress : curProgress;
             string sceneName = room.SceneConfig != null ? (room.SceneConfig.AssetName ?? "") : "";
             int mapId = room.MapId;
 
-            List<UpcomingEventSpawnPlan> plans = EventMonsterSpawnMath.BuildUpcomingPlans(
+            List<UpcomingEventSpawnPlan> Within(int steps) => EventMonsterSpawnMath.BuildUpcomingPlans(
                 curProgress,
                 maxProgress,
                 progressLimit,
-                EventMonsterSpawnMath.DefaultLookaheadRounds,
+                steps,
                 specs,
                 validNodeIds,
                 eventId => EventMonsterSpawnCatalog.LookupWithFallback(mapId, eventId, _memory.Lookup(mapId, sceneName, eventId), validNodeIds),
@@ -527,12 +572,28 @@ namespace XingShuRuntime.Targeting
                 IsKnownMonsterId,
                 _triggeredEventProgress);
 
-            BuildStatusSummary(curProgress, plans);
-            _waves = SpawnNotice.Waves(plans);
-            List<SpawnTile> tiles = SpawnNotice.Tiles(plans);
-            _arrivals.Follow(tiles, HasBegun, now);
-            if (_enabled) UpdateMarks(tiles, nodeDict);
-            else ClearMarks();
+            if (_enabled || _showBar)
+            {
+                // The vote is held in the first scene of the map, and the boss waits in the next one.
+                _awaitsVote = room.MapIndex == 0 && EventMonsterSpawnMath.AwaitsElectedBoss(elected, specs, _triggeredEventProgress);
+                List<UpcomingEventSpawnPlan> plans = Within(EventMonsterSpawnMath.DefaultLookaheadRounds);
+                BuildStatusSummary(curProgress, plans);
+                _waves = SpawnNotice.Waves(plans);
+                List<SpawnTile> tiles = SpawnNotice.Tiles(plans);
+                _arrivals.Follow(tiles, HasBegun, now);
+                if (_enabled) UpdateMarks(tiles, nodeDict);
+                else ClearMarks();
+            }
+            else
+            {
+                _awaitsVote = false;
+                if (_waves.Count > 0) _waves = new List<SpawnWave>();
+                ClearMarks();
+                _statusSummary = "已停用。点击上方开关或顶部提示条上的眼睛可以启用。";
+            }
+
+            _ahead = _farther > 0 ? SpawnNotice.Waves(Within(_farther)) : null;
+            _limit = progressLimit;
         }
 
         private bool HasBegun(SpawnTile tile) => _triggeredEventProgress.ContainsKey(tile.EventId) || _progress >= tile.Progress;
@@ -1045,6 +1106,9 @@ namespace XingShuRuntime.Targeting
             _room = null;
             _progress = -1;
             _waves = new List<SpawnWave>();
+            _ahead = null;
+            _farther = 0;
+            _limit = 0;
             _awaitsVote = false;
             _visited = "";
             _arrivals.Clear();

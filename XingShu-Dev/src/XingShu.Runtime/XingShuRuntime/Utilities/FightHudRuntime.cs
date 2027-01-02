@@ -8,6 +8,7 @@ using UI;
 using UnityEngine;
 using XingShu.Runtime;
 using XingShuRuntime.CameraPort;
+using XingShuRuntime.Targeting;
 using XingShuRuntime.UI;
 
 namespace XingShuRuntime.Utilities;
@@ -38,7 +39,7 @@ public sealed class FightHudRuntime : MonoBehaviour
     }
 
     // Whatever has not been left again for a moment is not true any more.
-    private static readonly PanelNote Wanted = new PanelNote(), PointsLeft = new PanelNote(), StatesLeft = new PanelNote(), OddsLeft = new PanelNote(), AdviceLeft = new PanelNote();
+    private static readonly PanelNote Wanted = new PanelNote(), PointsLeft = new PanelNote(), StatesLeft = new PanelNote(), OddsLeft = new PanelNote(), AdviceLeft = new PanelNote(), CourseLeft = new PanelNote();
     // What has been left last, what it was before the choice, and what is shown.
     private static readonly FightFacts Left = new FightFacts(), Known = new FightFacts(), Facts = new FightFacts();
     private static FightStatesPlace _statesPlace;
@@ -107,6 +108,20 @@ public sealed class FightHudRuntime : MonoBehaviour
         Left.AdviceSize = size;
         AdviceLeft.Leave(1f);
         Want();
+    }
+
+    internal static void LeaveCourse(FightCourse course, float size)
+    {
+        Left.Course = course;
+        Left.CourseSize = size;
+        CourseLeft.Leave(1f);
+        Want();
+    }
+
+    internal static void ClearCourse()
+    {
+        Left.Course = Known.Course = Facts.Course = null;
+        CourseLeft.Drop();
     }
 
     // The shelf, in units of the screen, for whoever wants to stay clear of it.
@@ -215,6 +230,7 @@ public sealed class FightHudRuntime : MonoBehaviour
         Left.AttackerStates = Left.DefenderStates = Known.AttackerStates = Known.DefenderStates = Facts.AttackerStates = Facts.DefenderStates = null;
         Left.Odds = Known.Odds = Facts.Odds = null;
         Left.Advice = Facts.Advice = null;
+        Left.Course = Known.Course = Facts.Course = null;
         _view?.Forget();
     }
 
@@ -403,6 +419,12 @@ public sealed class FightHudRuntime : MonoBehaviour
             Known.AttackerStates = Left.AttackerStates;
             Known.DefenderStates = Left.DefenderStates;
         }
+        // The progress is told at once as well, and it only goes up in a fight when somebody has fallen.
+        // Keep the final step frozen too: at now == limit - 1, falling pushes progress to limit and makes Left.Course null.
+        bool sameStep = Known.Course == null || (Left.Course == null ? !Known.Course.Next.End : Left.Course.Now == Known.Course.Now);
+        if (_stage == FightStage.Challenge || !_chosen && sameStep) Known.Course = Left.Course;
+        // Another style gives nothing away.
+        else if (Known.Course != null && Left.Course != null && Left.Course.Style != Known.Course.Style) Known.Course = Known.Course.In(Left.Course.Style);
         // It is thrown in a step of its own. With the animations skipped the choice comes, and may be made, before it has stopped.
         bool rolls = _plates.There && (_stage == FightStage.AttackDie ? !_plates.Landed : _stage == FightStage.Answer && _plates.Rolls);
         if (!rolls || Known.Attack == null || Known.Attack.Rolled < 0) Facts.Attack = Known.Attack;
@@ -417,6 +439,8 @@ public sealed class FightHudRuntime : MonoBehaviour
         // It is about the seat he sits in now, and not about the fight before this one.
         bool his = AdviceLeft.Value > 0f && Left.Advice != null && _seat == (Left.Advice.Attacking ? FightSeat.Attacker : FightSeat.Defender);
         Facts.Advice = his && !rolls && Left.Advice.Choosing == (_stage == FightStage.Answer) && Asked(view) ? Left.Advice : null;
+        Facts.Course = CourseLeft.Value > 0f ? Known.Course : null;
+        Facts.CourseSize = Left.CourseSize;
         Facts.Detailed = Left.Detailed;
         Facts.Named = Left.Named;
         Facts.PointsSize = Left.PointsSize;
@@ -477,6 +501,8 @@ public sealed class FightHudRuntime : MonoBehaviour
         object what = _view.Parts[part].What(index, out int number);
         if (what is FightState state) return Tell(state);
         if (what is List<FightState> states) return Tell(states, number);
+        if (what is CourseStep step) return Tell(step);
+        if (what is FightCourse course) return Tell(course);
         return what is FightPoints points && number < points.Cards.Count ? Tell(points.Cards[number]) : null;
     }
 
@@ -516,6 +542,29 @@ public sealed class FightHudRuntime : MonoBehaviour
             // Its name will do.
         }
         return PanelTip.Compose(PanelTip.Plain(card.Name), PanelInk.Text, card.Sign, text);
+    }
+
+    private static string Tell(CourseStep step)
+    {
+        string body = "";
+        if (step.End) body = "进度到这里，本局失败。";
+        else if (step.Turns == 0) body = "全队目前的进度。每轮开始时加 1，有玩家倒下时立即再加 1。";
+        else if (!step.Comes) body = "没有已排定的刷怪。";
+        foreach (SpawnWave wave in step.Waves)
+        {
+            string who = "";
+            foreach (SpawnFace face in wave.Faces) who += (who.Length > 0 ? "、" : "") + face.Caption;
+            body += (body.Length > 0 ? "\n" : "") + PanelTip.Plain(wave.Event + (who.Length > 0 ? "：" + who : wave.Brief.Length > 0 ? "：" + wave.Brief : ""));
+        }
+        return PanelTip.Compose("进度 " + step.At, PanelInk.Lit, step.Turns == 0 ? "现在" : "还差 " + step.Turns, body, null);
+    }
+
+    private static string Tell(FightCourse course)
+    {
+        string body = course.Stays ? "这次倒下不加进度。" : course.Next.End ? "进度会立即到 " + course.Next.At + "，本局失败。" : "进度会立即到 " + course.Next.At + (course.Next.Comes ? "，这一格的怪物随即出现。" : "，那里没有已排定的刷怪。");
+        // When the match is lost nobody gets up any more.
+        if (course.Stays || !course.Next.End) body += course.Returns ? "\n“从头开始”已就绪：下个自己的回合开始时起身，进度减 1。已经出现的怪物不会消失。" : "\n“从头开始”未就绪，起身时进度不会减少。";
+        return PanelTip.Compose("在这场战斗中倒下", course.Harms ? PanelInk.Down : PanelInk.Up, "", body, null);
     }
 
     // ── The end of it ──

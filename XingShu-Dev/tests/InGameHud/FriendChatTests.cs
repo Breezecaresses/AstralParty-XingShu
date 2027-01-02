@@ -211,6 +211,10 @@ internal static class FriendChatTests
         Check(!hush.On(10.8f, true), "and then the keys belong to the game");
         hush.Begin(20f);
         Check(hush.On(21.4f, true) && !hush.On(21.5f, true), "never for long");
+        // Android ThinkingClock.RealSeconds() returns UTC seconds (~6.39e10); double keeps sub-second precision.
+        const double epoch = 63900000000.0;
+        hush.Begin(epoch);
+        Check(hush.On(epoch + .2, false) && hush.On(epoch + .6, true) && !hush.On(epoch + .7, false), "double precision at UTC epoch scale");
     }
 
     // ── The page ──
@@ -306,6 +310,15 @@ internal static class FriendChatTests
         Same(glide.At, 110f, "no need to move");
         glide.Measure(100f, 400f, false);
         Same(glide.At, 0f, "a short one does not move");
+        // Epoch-scale double timestamps keep fling velocity accurate on Android UTC clock.
+        glide.Measure(1000f, 400f, false);
+        const double epoch = 63900000000.0;
+        glide.Hold(100f, epoch);
+        glide.Drag(40f, epoch + .04);
+        glide.Let(epoch + .05);
+        before = glide.At;
+        glide.Pass(.05f);
+        Check(glide.At > before, "double epoch fling runs on");
     }
 
     private static void Talks()

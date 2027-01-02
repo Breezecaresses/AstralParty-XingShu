@@ -80,6 +80,7 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
     private readonly List<HeadSpot> _headSpots = new List<HeadSpot>(4);
     // Parts of the game's own display that are drawn over the plates.
     private readonly List<PlateBox> _headCovers = new List<PlateBox>(16);
+    private readonly List<PanelBox> _chatCovers = new List<PanelBox>(2);
     private readonly PlayerHeadPlacement _headPlacement = new PlayerHeadPlacement();
     private readonly Dictionary<long, PillSlot> _headPills = new Dictionary<long, PillSlot>(4);
     private readonly PlayerPanelStrips _strips = new PlayerPanelStrips(PanelPlace.Strip);
@@ -677,6 +678,19 @@ public sealed class PlayerCombatStatusHud : MonoBehaviour
         AddHeadCover(GRoot.inst?.GetChild(OrderButton.Name), margin);
         AddHeadCover(GRoot.inst?.GetChild(OrderQueueView.Name), margin);
         AddHeadCovers(TeamPickView.Cover, margin);
+        if (GRoot.inst != null)
+        {
+            _chatCovers.Clear();
+            FriendChatRuntime.Occupied(_chatCovers);
+            for (int i = 0; i < _chatCovers.Count; i++)
+            {
+                PanelBox slip = _chatCovers[i];
+                Vector2 a = GRoot.inst.LocalToGlobal(new Vector2(slip.X, slip.Y));
+                Vector2 b = GRoot.inst.LocalToGlobal(new Vector2(slip.Right, slip.Bottom));
+                if (PortMath.Finite(a.x) && PortMath.Finite(a.y) && PortMath.Finite(b.x) && PortMath.Finite(b.y))
+                    _headCovers.Add(new PlateBox(a.x - margin, a.y - margin, b.x - a.x + margin * 2f, b.y - a.y + margin * 2f));
+            }
+        }
     }
 
     private void AddHeadCovers(GComponent parts, float margin)

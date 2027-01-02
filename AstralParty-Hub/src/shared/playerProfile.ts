@@ -97,6 +97,8 @@ function acceptResult(target: ProfileMatch, candidate: ProfileMatch, time = cand
   target.rank = candidate.rank;
   if (candidate.resultAt) target.resultAt = candidate.resultAt;
   else delete target.resultAt;
+  if (candidate.mutators?.length) target.mutators = candidate.mutators;
+  if (candidate.mapDifficultyId && candidate.mapDifficultyId > 0) target.mapDifficultyId = candidate.mapDifficultyId;
 }
 
 function matchTime(record: ProfileMatch, now: number) {
@@ -132,7 +134,12 @@ export function normalizeHistory(records: readonly ProfileMatch[], now = Date.no
     if (!match) {
       match = { time, heroId, mapId, rank: 0 };
       if (id) match.replayId = id;
+      if (record.mutators?.length) match.mutators = record.mutators;
+      if (record.mapDifficultyId && record.mapDifficultyId > 0) match.mapDifficultyId = record.mapDifficultyId;
       unique.set(key, match);
+    } else {
+      if (!match.mutators?.length && record.mutators?.length) match.mutators = record.mutators;
+      if (!match.mapDifficultyId && record.mapDifficultyId && record.mapDifficultyId > 0) match.mapDifficultyId = record.mapDifficultyId;
     }
     if (id) {
       const inherited = replayAliases.get(record);

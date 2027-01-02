@@ -57,6 +57,9 @@ namespace XingShuRuntime.Utilities
             public bool BlacklistedByMe;
             public bool LikedByMe;
             public string TagsText = string.Empty;
+            // Null if the server did not say.
+            public string MyNote;
+            public PickParts Parts;
             public double FetchedAt;
         }
 
@@ -150,7 +153,16 @@ namespace XingShuRuntime.Utilities
         private readonly List<FleetRoomModel> _fleetRooms = new List<FleetRoomModel>(16);
         private readonly List<BlacklistEntryModel> _blacklistEntries = new List<BlacklistEntryModel>(32);
         private readonly List<PendingHttp> _httpInFlight = new List<PendingHttp>(6);
-        private readonly HashSet<string> _kickedInRoom = new HashSet<string>(StringComparer.Ordinal);
+        // Whom the game has been asked to remove by itself, until they are gone.
+        private sealed class Removal
+        {
+            internal string Name, Why;
+            internal int Tries;
+            internal double AskedAt;
+        }
+
+        private const double RemovalRetry = 10.0d;
+        private readonly Dictionary<string, Removal> _removals = new Dictionary<string, Removal>(StringComparer.Ordinal);
         private readonly System.Random _rng = new System.Random();
 
         private bool _enabled = XingShuConfigKeys.CreditGuardEnabledDefault;
@@ -159,6 +171,7 @@ namespace XingShuRuntime.Utilities
         private int _maxGiveUpRate = XingShuConfigKeys.CreditGuardMaxGiveUpRateDefault;
         private bool _blockBlacklisted = XingShuConfigKeys.CreditGuardBlockBlacklistedDefault;
         private bool _autoKick = XingShuConfigKeys.CreditGuardAutoKickDefault;
+        private int _kickBelow = XingShuConfigKeys.CreditGuardKickBelowDefault;
         private bool _autoReady = XingShuConfigKeys.CreditGuardAutoReadyDefault;
         private bool _extendRoomWait = XingShuConfigKeys.CreditGuardExtendRoomWaitDefault;
         private int _roomWaitMinutes = XingShuConfigKeys.CreditGuardRoomWaitMinutesDefault;
@@ -204,6 +217,8 @@ namespace XingShuRuntime.Utilities
         // The room that was told about, and the one the player was in last: whoever leaves it does not want to be back.
         private string _toldFollowRoomId, _toldSquadRoomId, _beenInRoomId;
         private double _lastSquadPollAt;
+        // Whether the server has said which squad the player is in, if any.
+        private bool _squadKnown;
         private int _squadEpoch;
         private bool _squadLeaveInFlight;
         private long _autoReadyDoneRoomId;
@@ -344,6 +359,20 @@ namespace XingShuRuntime.Utilities
             }
         }
 
+        // 0: whoever is red because of the score goes.
+        internal int KickBelow
+        {
+            get => _kickBelow;
+            set
+            {
+                int next = Mathf.Clamp(value, 0, 100);
+                if (_kickBelow == next) return;
+                _kickBelow = next;
+                XingShuConfigService.SetInt(XingShuConfigKeys.CreditGuardKickBelow, next);
+                XingShuConfigService.Save();
+            }
+        }
+
         internal bool AutoReady
         {
             get => _autoReady;
@@ -456,6 +485,7 @@ namespace XingShuRuntime.Utilities
             _maxGiveUpRate = Mathf.Clamp(XingShuConfigService.GetInt(XingShuConfigKeys.CreditGuardMaxGiveUpRate, XingShuConfigKeys.CreditGuardMaxGiveUpRateDefault), 5, 100);
             _blockBlacklisted = XingShuConfigService.GetBool(XingShuConfigKeys.CreditGuardBlockBlacklisted, XingShuConfigKeys.CreditGuardBlockBlacklistedDefault);
             _autoKick = XingShuConfigService.GetBool(XingShuConfigKeys.CreditGuardAutoKick, XingShuConfigKeys.CreditGuardAutoKickDefault);
+            _kickBelow = Mathf.Clamp(XingShuConfigService.GetInt(XingShuConfigKeys.CreditGuardKickBelow, XingShuConfigKeys.CreditGuardKickBelowDefault), 0, 100);
             _autoReady = XingShuConfigService.GetBool(XingShuConfigKeys.CreditGuardAutoReady, XingShuConfigKeys.CreditGuardAutoReadyDefault);
             _extendRoomWait = XingShuConfigService.GetBool(XingShuConfigKeys.CreditGuardExtendRoomWait, XingShuConfigKeys.CreditGuardExtendRoomWaitDefault);
             _roomWaitMinutes = XingShuConfigService.GetInt(XingShuConfigKeys.CreditGuardRoomWaitMinutes, XingShuConfigKeys.CreditGuardRoomWaitMinutesDefault);
@@ -562,6 +592,13 @@ namespace XingShuRuntime.Utilities
             return PlayerPrefs.GetString(PrefTokenFallback, string.Empty);
         }
 
+        // What the server has said is that of one account: whom it has blocked, and its squad.
+        private void ForgetAccount()
+        {
+            _profiles.Clear();
+            _squadKnown = false;
+        }
+
         internal void ClearManualAuthToken()
         {
             CancelDeviceLogin();
@@ -573,6 +610,7 @@ namespace XingShuRuntime.Utilities
             PlayerPrefs.Save();
             _blacklistEntries.Clear();
             _blacklistKnown = false;
+            ForgetAccount();
             _statusMessage = "已退出星枢账号授权";
         }
 
@@ -679,6 +717,7 @@ namespace XingShuRuntime.Utilities
                         }
                         PlayerPrefs.SetString(PrefTokenFallback, tok);
                         PlayerPrefs.Save();
+                        ForgetAccount();
                         _statusMessage = "星枢账号登录成功！点赞、拉黑、反馈与高信誉车队已全部解锁";
                         RefreshBlacklist();
                         RefreshRoomProfilesNow(false);
@@ -812,7 +851,7 @@ namespace XingShuRuntime.Utilities
                 PollFollowHost();
             }
 
-            if (_currentSquad != null && now - _lastSquadPollAt >= FollowPollInterval)
+            if ((_currentSquad != null || !_squadKnown && _autoKick && _isRoomHost && _inWaitRoom && HasAuthToken) && now - _lastSquadPollAt >= FollowPollInterval)
             {
                 _lastSquadPollAt = now;
                 PollSquadState();
@@ -824,7 +863,11 @@ namespace XingShuRuntime.Utilities
             try
             {
                 long nextLocalUid = XingShuRuntimeHost.CurrentLocalPlayerId;
-                if (nextLocalUid > 0) _localUid = nextLocalUid;
+                if (nextLocalUid > 0 && nextLocalUid != _localUid)
+                {
+                    if (_localUid > 0) ForgetAccount();
+                    _localUid = nextLocalUid;
+                }
 
                 if (!SimpleSingletonProvider<GameLogicManager>.hasInstance) return;
                 GameLogicManager logic = SimpleSingletonProvider<GameLogicManager>.inst;
@@ -863,7 +906,7 @@ namespace XingShuRuntime.Utilities
                     _currentRoomServerId = 0;
                     _dismissedHudRoomId = 0;
                     _currentPeers.Clear();
-                    _kickedInRoom.Clear();
+                    _removals.Clear();
                     DisposeCardOverlays();
 
                     if (prevInRoom && prevRoomId > 0)
@@ -890,7 +933,7 @@ namespace XingShuRuntime.Utilities
                 if (_currentRoomId > 0) _beenInRoomId = _currentRoomId.ToString(CultureInfo.InvariantCulture);
                 if (prevRoomId != _currentRoomId)
                 {
-                    _kickedInRoom.Clear();
+                    _removals.Clear();
                     if (_autoReady && _currentRoomId != _autoReadyDoneRoomId && !_isRoomHost && _inWaitRoom &&
                         (_autoFollowActive || _currentSquad != null))
                     {
@@ -952,26 +995,46 @@ namespace XingShuRuntime.Utilities
                     FetchProfiles(neededUids, manual: false);
                 }
 
+                // Only now it is certain. Whoever comes back is looked at again.
+                if (_currentPeers.Count > 0 && _removals.Count > 0)
+                {
+                    foreach (string uid in new List<string>(_removals.Keys))
+                    {
+                        if (_currentPeers.Exists(peer => peer.UidStr == uid)) continue;
+                        TellPlayer("已自动移出 " + _removals[uid].Name + "，" + _removals[uid].Why);
+                        _removals.Remove(uid);
+                    }
+                }
                 if (_isRoomHost && _inWaitRoom && _autoKick && now - _lastKickAt >= 1.5f)
                 {
                     foreach (RoomPeerModel peer in _currentPeers)
                     {
-                        if (peer.IsSelf || _kickedInRoom.Contains(peer.UidStr)) continue;
-                        if (IsPeerRisky(peer.UidStr, out string reason))
-                        {
-                            _kickedInRoom.Add(peer.UidStr);
-                            _lastKickAt = now;
-                            if (KickPeer(peer.Uid, reason) != null) break;
-                            var known = new PickPlayer();
-                            Rate(known, peer.Uid);
-                            List<string> against = PickWords.Against(known);
-                            TellPlayer("已自动移出 " + (peer.PlainNick.Length > 0 ? peer.PlainNick : "一名玩家") + (against.Count > 0 ? "：" + against[0] : ""));
-                            break;
-                        }
+                        if (peer.IsSelf) continue;
+                        if (_removals.TryGetValue(peer.UidStr, out Removal asked) && (asked.Tries >= 3 || now - asked.AskedAt < RemovalRetry)) continue;
+                        // Not because of something that may have changed: the new answer is on its way.
+                        if (!_profiles.TryGetValue(peer.UidStr, out CreditProfileModel fresh) || now - fresh.FetchedAt > ProfileCacheTtl) continue;
+                        var known = new PickPlayer();
+                        Rate(known, peer.Uid);
+                        string reason = PickWords.Removed(known, _kickBelow, IsNear(logic, peer));
+                        if (reason == null) continue;
+                        if (asked == null) _removals[peer.UidStr] = asked = new Removal { Name = peer.PlainNick.Length > 0 ? peer.PlainNick : "一名玩家" };
+                        asked.Why = reason;
+                        asked.Tries++;
+                        asked.AskedAt = _lastKickAt = now;
+                        KickPeer(peer.Uid, reason);
+                        break;
                     }
                 }
             }
             catch { }
+        }
+
+        // A friend, or in the own squad. As long as one of them is not known, it could be one.
+        private bool IsNear(GameLogicManager logic, RoomPeerModel peer)
+        {
+            if (!_squadKnown && HasAuthToken || _currentSquad != null && _currentSquad.Members.Exists(mate => mate.Uid == peer.UidStr)) return true;
+            try { return logic.friend == null || logic.friend.IsFriend(peer.Uid); }
+            catch { return true; }
         }
 
         internal void RefreshRoomProfilesNow(bool manual = true)
@@ -1182,6 +1245,9 @@ namespace XingShuRuntime.Utilities
                     ["targetUid"] = uidStr,
                     ["note"] = note ?? string.Empty
                 };
+                CreditProfileModel before = GetCachedProfile(uidStr);
+                string told = note ?? string.Empty, old = NoteOf(uidStr);
+                bool listed = before != null && before.BlacklistedByMe;
                 SendJsonRequest("POST", "/api/credit/blacklist", body, requireAuth: true, (ok, code, text) =>
                 {
                     if (!ok)
@@ -1191,11 +1257,20 @@ namespace XingShuRuntime.Utilities
                     }
                     UpdateCachedProfileFromResponse(text);
                     _statusMessage = "已拉黑，发布到车队大厅的房间不会放进来";
+                    // The server says what it has written down now. An older one does not.
+                    CreditProfileModel after = GetCachedProfile(uidStr);
+                    bool lost = after?.MyNote != null && after != before && told != old && after.MyNote == old;
+                    BlacklistEntryModel entry = _blacklistEntries.Find(one => one.TargetUid == uidStr);
+                    if (entry == null) _blacklistEntries.Add(entry = new BlacklistEntryModel { TargetUid = uidStr, TargetNick = after?.Nick, Score = after?.Score ?? 0, GiveUpRate = after?.GiveUpRate ?? 0 });
+                    if (!lost) entry.Note = told;
                     RefreshBlacklist();
-                    done?.Invoke(null);
+                    done?.Invoke(!lost ? null : listed ? "原因没有保存下来，请稍后再试" : "已拉黑，但是原因没有保存下来");
                 });
             }
         }
+
+        // Why the player has blocked somebody, in their own words.
+        internal string NoteOf(string uid) => GetCachedProfile(uid)?.MyNote ?? _blacklistEntries.Find(entry => entry.TargetUid == uid)?.Note ?? string.Empty;
 
         internal void RefreshBlacklist()
         {
@@ -1729,7 +1804,13 @@ namespace XingShuRuntime.Utilities
             SendJsonRequest("GET", "/api/credit/squad/me", null, requireAuth: true, (ok, code, text) =>
             {
                 // Squad changed or was left meanwhile.
-                if (!ok || _squadEpoch != epoch || _squadLeaveInFlight) return;
+                if (_squadEpoch != epoch || _squadLeaveInFlight) return;
+                if (!ok)
+                {
+                    // Without an account that is still good there is no squad to wait for.
+                    if (code == 401 || code == 403) _squadKnown = true;
+                    return;
+                }
                 UpdateSquadFromResponse(text);
                 if (_currentSquad != null && !string.IsNullOrEmpty(_currentSquad.ActiveRoomId) && !_inRoom)
                 {
@@ -2000,6 +2081,8 @@ namespace XingShuRuntime.Utilities
             player.QuitRate = p.GiveUpRate;
             player.Matches = p.RecordedMatches;
             player.Observed = p.Observing;
+            player.Parts = p.Parts;
+            player.Note = NoteOf(p.Uid);
             player.Level = p.Observing && p.Score >= 90 ? "观察期" : p.TierLabel;
             player.Blacklisted = p.BlacklistedByMe;
             player.Barred = p.FleetBanned;
@@ -2327,6 +2410,7 @@ namespace XingShuRuntime.Utilities
         {
             var root = BridgeJson.Parse(json) as Dictionary<string, object>;
             if (root == null) return;
+            _squadKnown = true;
             if (!root.TryGetValue("squad", out object sqObj) || !(sqObj is Dictionary<string, object> d))
             {
                 _currentSquad = null;
@@ -2395,9 +2479,22 @@ namespace XingShuRuntime.Utilities
                 BlacklistedByMe = Bool(d, "blacklistedByMe"),
                 LikedByMe = Bool(d, "likedByMe"),
                 TagsText = string.Join(" · ", tags.ToArray()),
+                MyNote = d.ContainsKey("myBlacklistNote") ? Str(d, "myBlacklistNote").Trim() : null,
+                Parts = d.TryGetValue("breakdown", out object parts) ? ParseParts(parts as Dictionary<string, object>) : null,
                 FetchedAt = fetchedAt
             };
         }
+
+        // What a penalty takes away is taken away, whichever sign it comes with.
+        private static PickParts ParseParts(Dictionary<string, object> d) => d == null || !d.ContainsKey("base") ? null : new PickParts
+        {
+            Base = Int(d, "base"),
+            Quits = -Math.Abs(Int(d, "disconnectPenalty")),
+            Finished = Int(d, "completionBonus"),
+            Likes = Int(d, "likesBonus"),
+            Risk = -Math.Abs(Int(d, "communityRiskPenalty")),
+            Staff = Int(d, "adminDelta"),
+        };
 
         internal static string StripRichTags(string raw)
         {

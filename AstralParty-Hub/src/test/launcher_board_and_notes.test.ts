@@ -8,29 +8,51 @@ import { hideSequence, parseNotes, splitLead } from '../xs/launcher/notesText.ts
 // -- 棋盘分页 ------------------------------------------------------------------
 const group = (name: string, count: number) => Array.from({ length: count }, (_, index) => `${name}${index + 1}`);
 
+const sizesOf = (counts: number[], most: number) => intoPages(counts.map((count, index) => group(`第${index + 1}类-`, count)), 8, most).map((page) => page.length);
+
 // 1. 放得下就一页。最后一格留给“浏览工坊”，所以正好摆满时要分页。
-assert.deepEqual(intoPages([], 40), [[]]);
-assert.deepEqual(intoPages([group('甲', 20), group('乙', 19)], 40).length, 1);
-assert.deepEqual(intoPages([group('甲', 20), group('乙', 20)], 40).length, 2);
+assert.deepEqual(intoPages([], 8, 5), [[]]);
+assert.deepEqual(sizesOf([20, 19], 5), [39]);
+assert.deepEqual(sizesOf([20, 20], 5), [39, 1]);
 
-// 2. 剩下的地方放不下一整类时，这一类从下一页开始，不拆成两半。
-const apart = intoPages([group('甲', 20), group('乙', 15), group('丙', 10)], 40);
-assert.deepEqual(apart.map((page) => page.length), [35, 10]);
-assert.ok(apart[1].every((name) => name.startsWith('丙')));
+// 2. 要翻页，前面的页就一定铺满：第一页只差“下一页”那一格，中间的页只差“上一页”“下一页”两格。一类放不下时接着排，不留空格子。
+assert.deepEqual(sizesOf([20, 15, 13], 5), [39, 9]);
+assert.deepEqual(sizesOf([30, 60], 5), [39, 38, 13]);
 
-// 3. 一类多到一页放不下，反正要拆：这一页还空着一半以上就接着放，不留大片空白。
-assert.deepEqual(intoPages([group('甲', 5), group('乙', 60)], 40).map((page) => page.length), [38, 27]);
-assert.deepEqual(intoPages([group('甲', 30), group('乙', 60)], 40).map((page) => page.length), [30, 38, 22]);
+// 3. 窗口放得下更多行，但行数少也是这么多页时，用少的：格子大，最后一页也不会只剩一个。
+assert.deepEqual(sizesOf([20, 15, 13], 6), [39, 9]);
+// 少用一行就要多翻一页的，还是用满。
+assert.deepEqual(sizesOf([80], 6), [47, 33]);
+// 一页就放得下的，不因为想少用几行而分页。
+assert.deepEqual(sizesOf([20, 15, 12], 6), [47]);
 
-// 4. 不管怎么分，一个不少、一个不重、先后不变，每页都给翻页留出两格。
-for (const sizes of [[1], [38], [39], [40], [41], [8, 8, 8, 8, 8], [3, 90, 2], [38, 38, 38], [20, 0, 25, 1]]) {
-  for (const size of [40, 48, 64]) {
+// 4. 不管怎么分，一个不少、一个不重、先后不变；页数最少，除了最后一页都铺满。
+for (const sizes of [[1], [38], [39], [40], [41], [47], [48], [8, 8, 8, 8, 8], [3, 90, 2], [38, 38, 38], [20, 0, 25, 1], [39, 38], [39, 38, 38], [200]]) {
+  for (const most of [5, 6, 7, 8, 12]) {
     const groups = sizes.map((count, index) => group(`第${index + 1}类-`, count));
-    const pages = intoPages(groups, size);
-    assert.deepEqual(pages.flat(), groups.flat(), `${sizes} / ${size}`);
-    if (pages.length > 1) assert.ok(pages.every((page) => page.length > 0 && page.length <= size - 2), `${sizes} / ${size}`);
+    const pages = intoPages(groups, 8, most);
+    const total = groups.flat().length;
+    const told = `${sizes} / ${most}`;
+    assert.deepEqual(pages.flat(), groups.flat(), told);
+    assert.equal(pages.length, total < 8 * most ? 1 : 1 + Math.ceil((total - (8 * most - 1)) / (8 * most - 2)), told);
+    if (pages.length === 1) continue;
+    const size = pages[0].length + 1;
+    assert.ok(size % 8 === 0 && size <= 8 * most, told);
+    pages.forEach((page, index) => {
+      if (index > 0 && index < pages.length - 1) assert.equal(page.length, size - 2, told);
+      assert.ok(page.length > 0 && page.length <= size - (index > 0 ? 2 : 1), told);
+    });
   }
 }
+
+// 5. 防御性保护：异常尺寸（每页 <= 2 格或非正数）不能死循环，也不丢条目。
+for (const [columns, most, least] of [[0, 5, 5], [1, 2, 1], [2, 1, 1], [-1, 5, 1], [NaN, 5, 1]] as const) {
+  const items = group('甲', 5);
+  assert.deepEqual(intoPages([items], columns, most, least), [items], `${columns}/${most}/${least}`);
+}
+// 较小的 least 落入 <= 2 格时跳过，不影响正常分页。
+assert.deepEqual(intoPages([group('甲', 5)], 2, 3, 1).map((page) => page.length), [5]);
+assert.deepEqual(intoPages([group('甲', 10)], 2, 3, 1).map((page) => page.length), [5, 4, 1]);
 
 // -- 更新日志 ------------------------------------------------------------------
 const words = (parts: Array<{ text: string }>) => parts.map((part) => part.text).join('');

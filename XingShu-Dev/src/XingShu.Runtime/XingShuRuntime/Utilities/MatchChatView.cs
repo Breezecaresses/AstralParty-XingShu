@@ -658,9 +658,13 @@ internal sealed class MatchChatView
 
     // ── in every frame ──
 
+    private double _movedAt;
+
     private bool Scroll()
     {
-        float seconds = Time.unscaledDeltaTime;
+        double now = ThinkingClock.RealSeconds();
+        float seconds = (float)Math.Min(.1d, Math.Max(0d, now - _movedAt));
+        _movedAt = now;
         _talk.Tick(seconds);
         int first = MatchFirst(_talk.Glide.At - _lift), last = MatchFirst(_talk.Glide.At - _lift + _plan.Talk.H) + 1;
         bool drawn = _bubbles.Show(first, Math.Min(_pieces.Count, last), _piecesAnew, Draw);
@@ -694,7 +698,7 @@ internal sealed class MatchChatView
     private bool People()
     {
         int over = -1;
-        if (!Stage.touchScreen)
+        if (!Stage.touchScreen && Stage.inst != null)
         {
             Vector2 mouse = _root.GlobalToLocal(Stage.inst.touchPosition);
             for (int i = 0; i < _people.Count && i < _rows.Length; i++)

@@ -38,7 +38,7 @@ public sealed class FriendChatRuntime : MonoBehaviour
     // Open: the menu is there and not on its way out. Going: it is fading.
     private double _goingAt;
     private float _keys;
-    private bool _covered, _open, _going, _stopped = true, _quiet, _still, _visiting;
+    private bool _covered, _open, _going, _stopped = true, _quiet, _still, _savedKeyControl, _visiting;
 
     public static bool IsEnabled
     {
@@ -121,7 +121,7 @@ public sealed class FriendChatRuntime : MonoBehaviour
             _window = SimpleSingletonProvider<UIManager>.hasInstance ? ShownNativeWindows.Find<SettingInBattleWindow>(SimpleSingletonProvider<UIManager>.inst) : null;
             var pane = _window?.contentPane as UISettingInBattleWindow;
             // It takes a third of a second to fade. Opened again before that, it never goes.
-            if (_going && ThinkingClock.RealSeconds() - _goingAt > 1)
+            if (_going && ThinkingClock.RealSeconds() - _goingAt > 1d)
             {
                 _going = false;
                 Restore();
@@ -283,8 +283,14 @@ public sealed class FriendChatRuntime : MonoBehaviour
         bool pressed = Input.anyKey && !Input.GetMouseButton(0) && !Input.GetMouseButton(1) && !Input.GetMouseButton(2);
         bool quiet = _hush.On(ThinkingClock.RealSeconds(), pressed);
         // The game lets go of it by itself whenever it opens something.
-        if (quiet) Stage.inst.onKeyDown.Retain();
-        else if (_quiet) Stage.inst.onKeyDown.Release();
+        if (quiet)
+        {
+            if (Stage.inst != null) Stage.inst.onKeyDown.Retain();
+        }
+        else if (_quiet && !_visiting && Stage.inst != null)
+        {
+            Stage.inst.onKeyDown.Release();
+        }
         if (quiet != _quiet)
         {
             if (quiet) XingShuCentralInputManager.BeginTextEntry(Typist);
@@ -296,8 +302,15 @@ public sealed class FriendChatRuntime : MonoBehaviour
     // W, A, S and D move the view, whatever has the cursor.
     private void Still(bool still)
     {
-        if (still) GameSettings.KeyControl = false;
-        else if (_still) GameSettings.KeyControl = GameSettings.GetKeyControlState();
+        if (still)
+        {
+            if (!_still) _savedKeyControl = GameSettings.KeyControl;
+            GameSettings.KeyControl = false;
+        }
+        else if (_still)
+        {
+            GameSettings.KeyControl = _savedKeyControl;
+        }
         _still = still;
     }
 
@@ -313,10 +326,10 @@ public sealed class FriendChatRuntime : MonoBehaviour
     {
         if (!SimpleSingletonProvider<UIManager>.hasInstance) return;
         UIManager manager = SimpleSingletonProvider<UIManager>.inst;
-        if (_visiting || _window != null || manager.currentPanel is BattleSettlementPanel) return;
+        if (_visiting || _window != null || manager.settingInBattle == null || manager.currentPanel is BattleSettlementPanel) return;
         // It takes some frames. The game does not open a second one on top of it either.
         _visiting = true;
-        Stage.inst.onKeyDown.Retain();
+        if (Stage.inst != null) Stage.inst.onKeyDown.Retain();
         try
         {
             _desk.Lead(id, writing);
@@ -326,7 +339,7 @@ public sealed class FriendChatRuntime : MonoBehaviour
         finally
         {
             _visiting = false;
-            Stage.inst.onKeyDown.Release();
+            if (!_quiet && Stage.inst != null) Stage.inst.onKeyDown.Release();
         }
     }
 
@@ -346,7 +359,7 @@ public sealed class FriendChatRuntime : MonoBehaviour
         if (_quiet)
         {
             _quiet = false;
-            Stage.inst.onKeyDown.Release();
+            if (!_visiting && Stage.inst != null) Stage.inst.onKeyDown.Release();
             XingShuCentralInputManager.EndTextEntry(Typist);
         }
         Still(false);
@@ -363,6 +376,13 @@ public sealed class FriendChatRuntime : MonoBehaviour
         _desk.Forget();
         _source.Forget();
         _match.Forget();
+    }
+
+    private void OnDisable()
+    {
+        if (_instance != this) return;
+        try { Clear(true); }
+        catch (Exception ex) { _guard.Report(ex); }
     }
 
     private void OnDestroy()

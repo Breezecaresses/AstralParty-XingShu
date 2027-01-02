@@ -5,6 +5,7 @@ import { matchModeName } from '../../../../shared/matchRating';
 import { profileReplayPath, type MatchFilters, type ProfileMatch, type ProfilePeriod } from '../../../../shared/playerProfile';
 import { Mark } from '../../../launcher/Glyph';
 import { HeroTile } from '../../figures/Hero';
+import { MutatorStrip } from '../../figures/Mutator';
 import { useHandOver } from '../../focus';
 import { Pick } from '../../Pick';
 import { useZh } from '../../shell';
@@ -22,6 +23,7 @@ const Row = memo(function Row({ row, today, cn, onLeave }: { row: ProfileMatch; 
   const name = characterName(row.heroId);
   const result = resultOf(row, zh);
   const to = cn ? profileReplayPath(row.replayId) : undefined;
+  const mutators = row.mutators && row.mutators.length > 0 ? row.mutators : undefined;
   const inside = (
     <>
       <HeroTile id={row.heroId} name={name} className="xsr-tile" />
@@ -30,13 +32,14 @@ const Row = memo(function Row({ row, today, cn, onLeave }: { row: ProfileMatch; 
       <span className="xsr-mode">{matchModeName(row.mapId, gameCatalog.modes)}</span>
       <time dateTime={new Date(row.time).toISOString()}>{whenOf(row.time, today, zh)}</time>
       <span className="xsr-go">{to && <>{zh ? '查看回放' : 'Replay'}<Mark name="go" /></>}</span>
+      {mutators && <div className="xsr-mutators"><MutatorStrip ids={mutators} compact /></div>}
     </>
   );
   return (
     <li>
       {to
-        ? <Link className="xsr-row" to={to} state={{ fromProfile: true }} data-replay={`list:${row.replayId}`} onClick={(event) => isPlain(event) && onLeave(`list:${row.replayId}`)}>{inside}</Link>
-        : <div className="xsr-row">{inside}</div>}
+        ? <Link className="xsr-row" data-has-mutators={mutators ? '' : undefined} to={to} state={{ fromProfile: true }} data-replay={`list:${row.replayId}`} onClick={(event) => isPlain(event) && onLeave(`list:${row.replayId}`)}>{inside}</Link>
+        : <div className="xsr-row" data-has-mutators={mutators ? '' : undefined}>{inside}</div>}
     </li>
   );
 });

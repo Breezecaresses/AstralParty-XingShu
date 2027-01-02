@@ -16,7 +16,7 @@ import { needsPlugin, pausedState } from './pluginIssue';
  *
  * - 只画“现在的开关”这一套状态，不画方案里记的样子。切换方案时，格子跟着一个一个翻过去。
  * - 每个模组的位置按分类固定，不随启用、停用变，用熟了不用找。
- * - 模组再多，格子也不缩小：一页放不下就换页。右下角那一格翻页，滚轮和 PageUp、PageDown 也行。
+ * - 模组再多，格子也不缩小：一页铺满了就换页。右下角那一格翻页，滚轮和 PageUp、PageDown 也行。
  * - 下面那一行高度固定：指到哪一格，就说那个模组是做什么的；平时说怎么用，或者上一次切换方案的结果。
  *   棋盘上下都不会因为点了什么而移位，连着点不会点错格子。
  */
@@ -44,7 +44,7 @@ export function ModBoard() {
 
   const rowsFit = useSyncExternalStore(onResize, rowsHere);
   const pages = useMemo(
-    () => intoPages(modGroups(zh).map((group) => mods.mine.filter((item) => item.group === group.id)), COLUMNS * rowsFit),
+    () => intoPages(modGroups(zh).map((group) => mods.mine.filter((item) => item.group === group.id)), COLUMNS, rowsFit),
     [mods.mine, rowsFit, zh],
   );
   const [page, setPage] = useState(left);

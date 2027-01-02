@@ -27,6 +27,7 @@ HUB = Path(__file__).resolve().parents[1] / 'AstralParty-Hub'
 CATALOG = HUB / 'public/catalog'
 OUT = HUB / 'src/xs/web/figures'
 NAMES = HUB / 'src/shared/gameCatalog.generated.json'
+TABLES = Path(__file__).resolve().parents[1] / 'XingShu-Dev/build/catalog/tables.json'
 FOES = HUB / 'src/pages/player/replay/replayMonsterPortraits.generated.json'
 
 SIDE = 16
@@ -127,8 +128,69 @@ def foes(folder):
 
 
 def write(name, rows):
-    body = ',\n'.join(f'  {json.dumps(str(key))}: {json.dumps(rows[key])}' for key in sorted(rows))
+    body = ',\n'.join(f'  {json.dumps(str(key))}: {json.dumps(rows[key], ensure_ascii=False)}' for key in sorted(rows))
     return OUT / name, '{\n' + body + '\n}\n'
+
+
+def mutators_manifest(catalog_data):
+    """Compact mutator manifest for Web SPA stats, replays, and match history."""
+    table_infos = {}
+    pool_members = {}
+    if TABLES.is_file():
+        tables = json.loads(TABLES.read_text('utf-8'))
+        for row in tables.get('Mutator', {}).get('Infos', []):
+            table_infos[row['Id']] = row
+        for pool in tables.get('Mutator', {}).get('Pools', []):
+            pid = int(pool['Id'])
+            for item in pool.get('MutatorPoolConfigureItems', []):
+                mid = int(item['MutatorId'])
+                pool_members.setdefault(mid, []).append(pid)
+
+    items = {}
+    for m in sorted(catalog_data.get('mutators', []), key=lambda r: r['id']):
+        mid = int(m['id'])
+        img = m.get('image', '')
+        info = table_infos.get(mid, {})
+        mtypes = [int(x) for x in info.get('MutatorType', [])]
+        tone = next((x for x in mtypes if 2 <= x <= 6), 4)
+        core = any(x >= 8 for x in mtypes)
+        pools = sorted(set(pool_members.get(mid, [])))
+        items[str(mid)] = {
+            'id': mid,
+            'name': m.get('name', ''),
+            'desc': m.get('description', ''),
+            'image': img[len('UT_Mutator_'):] if img.startswith('UT_Mutator_') else img,
+            'tone': tone,
+            'core': core,
+            'pools': pools,
+        }
+
+    level_keys = ['normal', 'hard', 'nightmare', 'crazy', 'extreme']
+    map_pools = {}
+    for mp in catalog_data.get('maps', []):
+        mid = int(mp['id'])
+        by_level = {}
+        for diff in mp.get('difficulties', []):
+            idx = int(diff.get('index', 0))
+            pool_ids = [int(p) for p in diff.get('mutatorPool', []) if int(p) > 0]
+            if pool_ids and 0 <= idx < len(level_keys):
+                by_level[level_keys[idx]] = pool_ids
+        if by_level:
+            map_pools[str(mid)] = by_level
+
+    pool_list = {}
+    for mid, pids in pool_members.items():
+        for pid in pids:
+            pool_list.setdefault(str(pid), []).append(mid)
+    for pid in pool_list:
+        pool_list[pid] = sorted(set(pool_list[pid]))
+
+    payload = {
+        'items': items,
+        'pools': {k: pool_list[k] for k in sorted(pool_list, key=int)},
+        'mapPools': {k: map_pools[k] for k in sorted(map_pools, key=int)},
+    }
+    return OUT / 'mutators.generated.json', json.dumps(payload, ensure_ascii=False, indent=2) + '\n'
 
 
 def number(path):
@@ -146,8 +208,14 @@ def main():
         tail = int(path.stem[len('UT_AccountHeadShot_709'):])
         heroes[tail if tail > 100 else 100 + tail] = head(path)
     maps = {number(path): place(path) for path in CATALOG.glob('UT_MapPreview_*.webp')}
-    chips = {chip['id']: chip['image'][len('UT_Relic_'):] for chip in json.loads(NAMES.read_text('utf-8'))['chips'] if chip['image'].startswith('UT_Relic_')}
-    files = [write('heroes.generated.json', heroes), write('maps.generated.json', maps), write('chips.generated.json', chips)]
+    catalog_data = json.loads(NAMES.read_text('utf-8'))
+    chips = {chip['id']: chip['image'][len('UT_Relic_'):] for chip in catalog_data['chips'] if chip['image'].startswith('UT_Relic_')}
+    files = [
+        write('heroes.generated.json', heroes),
+        write('maps.generated.json', maps),
+        write('chips.generated.json', chips),
+        mutators_manifest(catalog_data),
+    ]
     if args.monsters:
         files.append(write('../../replay/monsters.generated.json', foes(args.monsters)))
     stale = []
@@ -157,7 +225,7 @@ def main():
         stale.append(path.name)
         if not args.check:
             path.write_text(text, 'utf-8', newline='\n')
-    print(f'角色 {len(heroes)} 个，地图 {len(maps)} 张，筹码 {len(chips)} 个；' + ('、'.join(stale) + (' 要重新生成' if args.check else ' 已重新生成') if stale else '都是最新的'))
+    print(f'角色 {len(heroes)} 个，地图 {len(maps)} 张，筹码 {len(chips)} 个，畸变 {len(catalog_data.get("mutators", []))} 个；' + ('、'.join(stale) + (' 要重新生成' if args.check else ' 已重新生成') if stale else '都是最新的'))
     return 1 if args.check and stale else 0
 
 

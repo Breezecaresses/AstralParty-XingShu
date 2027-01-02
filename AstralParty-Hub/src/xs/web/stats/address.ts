@@ -3,9 +3,12 @@
  * 参数的名字和旧页面一样（启动器、导出的图、别人存着的链接都在用），新加的只有 hero、sort、asc。
  */
 
-/** 五格各看什么。meta 是更早的叫法，等于 maps。 */
-export const TABS = ['heroes', 'overview', 'maps', 'slots', 'synergy'] as const;
+/** 六格各看什么。meta 是更早的叫法，等于 maps。 */
+export const TABS = ['heroes', 'extreme', 'overview', 'maps', 'slots', 'synergy'] as const;
 export type Tab = (typeof TABS)[number];
+
+/** 极限魔法学院默认地图。 */
+export const EXTREME_DEFAULT_MAP = 82012;
 
 export const LEVELS = ['extreme', 'crazy', 'nightmare', 'hard', 'normal', 'unknown'] as const;
 export type Level = (typeof LEVELS)[number];
@@ -55,6 +58,8 @@ export interface View {
   level: Level | 'all';
   /** 地图编号，全部是 0。 */
   map: number;
+  /** 地图畸变编号，全部是 0。 */
+  mutator: number;
   /** YYYY-MM，没有选是空的。选了月份就不看 days。 */
   month: string;
   /** 近几天，全部时间是 0。 */
@@ -92,9 +97,11 @@ export function readView(params: Search, thisMonth: string = monthNow()): View {
   const month = word === 'current' || word === 'this' ? thisMonth : /^\d{4}-(?:0[1-9]|1[0-2])$/u.test(word) ? word : '';
   const days = whole(params.get('days'));
   const map = whole(params.get('map'));
+  const mutator = whole(params.get('mutator'));
   const rawMode = params.get('mode');
-  // 只有合作局分难度：写了难度就是合作局；旧链接只带地图号不带模式时保留全部模式，其余默认看合作局。
-  const mode: Mode = level !== 'all'
+  // 只有合作局分难度：写了难度就是合作局；极限页固定为合作极限；旧链接只带地图号不带模式时保留全部模式，其余默认看合作局。
+  const effectiveLevel: Level | 'all' = tab === 'extreme' ? 'extreme' : level;
+  const mode: Mode = effectiveLevel !== 'all'
     ? 'coop'
     : rawMode !== null
       ? oneOf<Mode>(['coop', 'pvp', 'other', 'all'], rawMode, DEFAULT_MODE)
@@ -107,8 +114,9 @@ export function readView(params: Search, thisMonth: string = monthNow()): View {
     tab,
     hero: tab === 'heroes' ? whole(params.get('hero')) : 0,
     mode,
-    level,
-    map,
+    level: effectiveLevel,
+    map: tab === 'extreme' ? (map || EXTREME_DEFAULT_MAP) : map,
+    mutator,
     month,
     days: !month && [7, 30, 90].includes(days) ? days : 0,
     slot: oneOf(SLOTS, params.get('slot'), 'all'),
@@ -119,12 +127,13 @@ export function readView(params: Search, thisMonth: string = monthNow()): View {
 }
 
 /** 哪几个条件对这一格有用。没有用的不放出来，也不发给服务器。 */
-export type Filter = 'mode' | 'level' | 'map' | 'time' | 'slot';
+export type Filter = 'mode' | 'level' | 'map' | 'mutator' | 'time' | 'slot';
 export function filtersOf({ tab, hero }: Pick<View, 'tab' | 'hero'>): readonly Filter[] {
+  if (tab === 'extreme') return ['map', 'mutator', 'time'];
   if (tab === 'overview') return ['map', 'time'];
   if (tab === 'maps') return ['time'];
-  if (tab === 'heroes' && !hero) return ['mode', 'level', 'map', 'time', 'slot'];
-  return ['mode', 'level', 'map', 'time'];
+  if (tab === 'heroes' && !hero) return ['mode', 'level', 'map', 'mutator', 'time', 'slot'];
+  return ['mode', 'level', 'map', 'mutator', 'time'];
 }
 
 /** 这一格不放出来的条件，还原成默认值。从一行、一格点进别处时用：看不见的条件跟着走，数字就和刚才点的对不上了。 */
@@ -134,10 +143,11 @@ export function unseen(view: Pick<View, 'tab' | 'hero'>): Partial<View> {
   if (!use.includes('mode')) change.mode = DEFAULT_MODE;
   if (!use.includes('level')) change.level = 'all';
   if (!use.includes('map')) change.map = 0;
+  if (!use.includes('mutator')) change.mutator = 0;
   return change;
 }
 
-const EVERY: View = { tab: 'heroes', hero: 0, mode: DEFAULT_MODE, level: 'all', map: 0, month: '', days: 0, slot: 'all', sort: 'picks', rank: 'picks', up: false };
+const EVERY: View = { tab: 'heroes', hero: 0, mode: DEFAULT_MODE, level: 'all', map: 0, mutator: 0, month: '', days: 0, slot: 'all', sort: 'picks', rank: 'picks', up: false };
 
 /**
  * 换一个条件、换一格以后的地址（问号后面那一段，开头带问号；什么都没有时是空的）。
@@ -147,21 +157,36 @@ export function toView(now: URLSearchParams, change: Partial<View>, thisMonth?: 
   const old = readView(now, thisMonth);
   const moved = change.tab !== undefined && change.tab !== old.tab;
   const next: View = { ...old, ...(moved && { hero: 0, slot: EVERY.slot, sort: EVERY.sort, rank: EVERY.rank, up: EVERY.up }), ...change };
-  // 只有合作局分难度：选了难度就切回合作局；反过来，切到非合作局或全部模式时清掉难度。
-  if (change.level !== undefined && next.level !== 'all') next.mode = 'coop';
-  else if (change.mode !== undefined && next.mode !== 'coop') next.level = 'all';
-  else if (next.mode !== 'coop') next.level = 'all';
+  // 切进极限页时，默认落在极限魔法学院；从极限页切到别的页且未显式指定难度/地图时，不再锁死在极限。
+  if (next.tab === 'extreme') {
+    next.mode = 'coop';
+    next.level = 'extreme';
+    if (!next.map) next.map = EXTREME_DEFAULT_MAP;
+  } else {
+    if (moved && old.tab === 'extreme') {
+      if (change.level === undefined) next.level = 'all';
+      if (change.map === undefined) next.map = 0;
+      if (change.mutator === undefined) next.mutator = 0;
+    }
+    // 只有合作局分难度：选了难度就切回合作局；反过来，切到非合作局或全部模式时清掉难度。
+    if (change.level !== undefined && next.level !== 'all') next.mode = 'coop';
+    else if (change.mode !== undefined && next.mode !== 'coop') next.level = 'all';
+    else if (next.mode !== 'coop') next.level = 'all';
+    if (next.mode === 'pvp') next.mutator = 0;
+  }
   if (change.month) next.days = 0;
   else if (change.days) next.month = '';
   if ((change.sort ?? change.rank) !== undefined && change.up === undefined) next.up = upOf(next);
   const params = new URLSearchParams(now);
   const put = (name: string, value: string | number, empty: string | number) => (value === empty ? params.delete(name) : params.set(name, String(value)));
-  const modeDefault: Mode = next.level === 'all' && next.map > 0 ? 'all' : DEFAULT_MODE;
+  const isExtreme = next.tab === 'extreme';
+  const modeDefault: Mode = isExtreme ? 'coop' : next.level === 'all' && next.map > 0 ? 'all' : DEFAULT_MODE;
   put('tab', next.tab, 'heroes');
   put('hero', next.tab === 'heroes' ? next.hero : 0, 0);
   put('mode', next.mode, modeDefault);
-  put('difficulty', next.level, 'all');
-  put('map', next.map, 0);
+  put('difficulty', next.level, isExtreme ? 'extreme' : 'all');
+  put('map', next.map, isExtreme ? EXTREME_DEFAULT_MAP : 0);
+  put('mutator', next.mutator, 0);
   put('month', next.month, '');
   put('days', next.month ? 0 : next.days, 0);
   put('slot', next.slot, 'all');
@@ -180,17 +205,21 @@ export interface Wire {
   days: number;
   arenaId: number;
   month: string;
+  mutator?: number;
 }
 
-/** 这一格用不上的条件不带，五格平常共用一份，换格不用再等。 */
+/** 这一格用不上的条件不带，各格平常共用一份，换格不用再等。 */
 export function wireOf(view: View): Wire {
   const use = new Set(filtersOf(view));
-  return {
+  const mutator = use.has('mutator') ? view.mutator : 0;
+  const wire: Wire = {
     slot: use.has('slot') ? view.slot : 'all',
-    mode: use.has('mode') ? view.mode : 'all',
-    difficulty: use.has('level') ? view.level : 'all',
+    mode: view.tab === 'extreme' ? 'coop' : use.has('mode') ? view.mode : 'all',
+    difficulty: view.tab === 'extreme' ? 'extreme' : use.has('level') ? view.level : 'all',
     days: view.days,
     arenaId: use.has('map') ? view.map : 0,
     month: view.month,
   };
+  if (mutator > 0) wire.mutator = mutator;
+  return wire;
 }

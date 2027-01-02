@@ -709,8 +709,8 @@ export function pairSaid(pair: Pair, { average, fight }: { average: number; figh
 /* -- 页尾：这些数字怎么算 ---------------------------------------------------------------- */
 
 /** 每一格说自己用得上的几句。hero 是只看着的那个角色。 */
-export function notesOf(tab: 'heroes' | 'hero' | 'overview' | 'maps' | 'slots' | 'synergy', { overview, maps, synergies }: Pick<Stats, 'overview' | 'maps' | 'synergies'>, wire: Pick<Wire, 'month' | 'mode' | 'arenaId'>, zh: boolean, hero?: Hero): string[] {
-  const { uniqueMatches, earliestMatchAt, latestMatchAt, deepSampleMatches, liveRoomsCount, chipSamplePlayers, recommendedMinMatches, difficultySummary } = overview;
+export function notesOf(tab: 'heroes' | 'hero' | 'extreme' | 'overview' | 'maps' | 'slots' | 'synergy', { overview, maps, synergies }: Pick<Stats, 'overview' | 'maps' | 'synergies'>, wire: Pick<Wire, 'month' | 'mode' | 'arenaId' | 'mutator'>, zh: boolean, hero?: Hero): string[] {
+  const { uniqueMatches, earliestMatchAt, latestMatchAt, deepSampleMatches, liveRoomsCount, chipSamplePlayers, recommendedMinMatches, difficultySummary, mutatorSampleMatches } = overview;
   if (!uniqueMatches) return [];
   const fight = isFight(wire, overview);
   const floor = say(recommendedMinMatches);
@@ -723,6 +723,14 @@ export function notesOf(tab: 'heroes' | 'hero' | 'overview' | 'maps' | 'slots' |
       : 'All modes mixes co-op, player vs player, and other modes (which define winning differently). Switch to Co-op for pure co-op win rates.');
   }
   if (wire.arenaId) notes.push(zh ? '选了地图时，没有记录地图的对局不算在内。' : 'With a map selected, matches with no map recorded are left out.');
+  if (wire.mutator) notes.push(zh ? '选了地图畸变时，只统计已解析到该词条的对局。' : 'With a map mutator selected, only matches where that mutator was recorded are counted.');
+  if (tab === 'extreme') {
+    if (mutatorSampleMatches && mutatorSampleMatches > 0) {
+      notes.push(zh ? `地图畸变数据取自已提取词条的 ${say(mutatorSampleMatches)} 局；每局极限魔法学院固定包含 1 条核心畸变与 3–4 条通用/学院畸变。` : `Map mutator stats come from ${matchesOf(mutatorSampleMatches)} with extracted mutator tags; each Extreme Magic Academy match rolls 1 core mutator plus 3–4 modifier mutators.`);
+    }
+    if (deepSampleMatches) notes.push(zh ? `平均轮数、伤害、治疗、击倒与被击倒，${replays}。` : `Average rounds, damage, healing, knockouts and times downed come from ${replays}.`);
+    if (chipSamplePlayers) notes.push(zh ? `筹码选择率在记录到筹码的 ${say(chipSamplePlayers)} 人次里算。` : `Chip pick rates are out of ${say(chipSamplePlayers)} players with recorded chips.`);
+  }
   if (earliestMatchAt && latestMatchAt) {
     const [from, to] = [dateAt(earliestMatchAt), dateAt(latestMatchAt)].map((date) => longDate(date, zh));
     notes.push(zh ? `最早的一局是 ${from}，最近的一局是 ${to}。${wire.month ? '一个月从北京时间 1 日 0 点算到月底。' : ''}` : `The earliest is from ${from}, the latest from ${to}.${wire.month ? ' Months follow Beijing time.' : ''}`);

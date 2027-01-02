@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using XingShuRuntime.Targeting;
 using XingShuRuntime.Utilities;
 
 // Standalone with the files that say what the display in a fight shows, how it is drawn and where it goes. Lays out every
@@ -26,6 +27,8 @@ internal static class FightHudLayoutTests
         Hints();
         Redrawn();
         Attacking();
+        Course();
+        Steps();
         Screens();
         Larger();
         HeldBack();
@@ -710,6 +713,176 @@ internal static class FightHudLayoutTests
         Check(right > 855f && right < 885f && bottom > -248f && bottom < -234.5f, where + " ends at " + right.ToString("0.0") + ", " + bottom.ToString("0.0"));
     }
 
+    // ── Where the match stands ──
+
+    private static readonly int[] Somebody = Figure(0x3060A0), Another = Figure(0xA06030), Her = Figure(0x705090);
+
+    private static int[] Figure(int color)
+    {
+        var ink = new int[SpawnFigure.Cells * SpawnFigure.Cells];
+        for (int i = 0; i < ink.Length; i++) ink[i] = i % 16 < 2 || i % 16 > 13 || i < 16 ? -1 : i % 16 == 2 || i % 16 == 13 ? 0x101010 : color;
+        return ink;
+    }
+
+    private static SpawnWave Wave(int turns, params int[] kinds)
+    {
+        var wave = new SpawnWave { EventId = 32000 + turns, Turns = turns, Place = kinds.Length > 0 ? SpawnPlace.Known : SpawnPlace.Unknown };
+        for (int i = 0; i < kinds.Length; i++) wave.Faces.Add(new SpawnFace { MonsterId = 1001 + i, Count = kinds[i], Name = "果冻护卫" });
+        return wave;
+    }
+
+    private static FightCourse Way(int now, int limit, bool stays, bool returns, params SpawnWave[] waves) =>
+        FightCourse.Of(now, limit, waves, id => id == 1001 ? Somebody : Another, Her, stays, returns);
+
+    private static FightCourse[] Ways() => new[]
+    {
+        Way(3, 30, false, false),
+        Way(6, 30, false, true, Wave(1, 1), Wave(3, 2)),
+        Way(25, 28, false, true, Wave(1, 2, 3), Wave(2, 1, 1, 1, 1)),
+        Way(12, 30, true, true, Wave(1, 1, 1, 1, 9), Wave(2, 3), Wave(3, 2, 2, 2), Wave(4, 1))
+    };
+
+    private static void Course()
+    {
+        Check(Way(28, 28, false, false) == null && Way(3, 0, false, false) == null && Way(-1, 28, false, false) == null, "nothing is ahead, or nobody knows");
+        FightCourse calm = Way(3, 30, false, true);
+        Check(calm.Steps.Count == FightCourse.Ahead + 1 && calm.Now == 3 && calm.Next.At == 4 && !calm.Harms, "nobody comes");
+        Check(Way(6, 30, false, true, Wave(1, 1)).Harms && !Way(6, 30, false, true, Wave(2, 1)).Harms, "the next one hurts, the one after it does not");
+        Check(!Way(6, 30, true, true, Wave(1, 1)).Harms, "falling changes nothing");
+        FightCourse last = Way(27, 28, false, true, Wave(1, 1));
+        Check(last.Steps.Count == 2 && last.Next.End && last.Harms && !last.Next.Comes, "the match is lost there, and nobody comes any more");
+        Check(Way(6, 30, false, true, Wave(0, 1)).Steps[0].Waves.Count == 0, "who is there already does not come");
+        CourseStep few = Way(6, 30, false, true, Wave(1, 2, 1)).Next, many = Way(6, 30, false, true, Wave(1, 9, 1)).Next, unknown = Way(6, 30, false, true, Wave(1)).Next;
+        Check(few.Figures.Count == 3 && few.More == 0 && ReferenceEquals(few.Figures[1], Somebody) && ReferenceEquals(few.Figures[2], Another), "all three of them");
+        Check(many.Figures.Count == 2 && many.More == 8, "one of each kind, and the number of the others");
+        Check(unknown.Comes && unknown.Figures.Count == 0 && unknown.More == 0, "somebody comes, and nobody knows who");
+        // One that is known, and one that nobody knows anything about.
+        FightCourse mixed = Way(6, 30, false, true, Wave(1, 1), Wave(1));
+        Check(mixed.Next.Others && !unknown.Others && !many.Others && !mixed.Steps[2].Others, "there are others");
+        Check(string.Join(" ", Drawn(new FightPiece { Part = FightPart.Course, Scale = 1f, One = mixed, Look = FightLook.Board, Count = 9 }).Sheets[0].Texts.ConvertAll(text => text.Text)).Contains("等"), "it says so");
+        foreach (CourseStyle style in new[] { CourseStyle.Court, CourseStyle.Blade }) Drawing(mixed, style);
+        FightCourse turned = mixed.In(CourseStyle.Court);
+        Check(mixed.Style == CourseStyle.Blade && !turned.Same(mixed) && turned.In(CourseStyle.Blade).Same(mixed), "only the style is another one");
+        FightCourse[] some = Ways(), again = Ways();
+        for (int i = 0; i < some.Length; i++)
+            for (int k = 0; k < some.Length; k++) Check(some[i].Same(again[k]) == (i == k), "the same again, and not another one");
+        Check(!Way(6, 30, false, true).Same(Way(6, 30, false, false)) && !Way(6, 30, false, true).Same(null), "her state has changed");
+
+        string[] Said(FightCourse course) => Drawn(new FightPiece { Part = FightPart.Course, Scale = 1f, One = course, Look = FightLook.Sentence, Count = 9 }).Sheets[0].Texts.ConvertAll(text => text.Text).ToArray();
+        Check(string.Join(" ", Said(calm)) == "3 倒下 4 5 6 7 起身退 1 轮", "calm: " + string.Join(" ", Said(calm)));
+        Check(string.Join(" ", Said(last)) == "27 倒下 终", "the end: " + string.Join(" ", Said(last)));
+        Check(string.Join(" ", Said(Way(6, 30, true, false, Wave(1)))) == "6 刷怪 8 9 10 倒下不加进度", "it stays");
+        Check(string.Join(" ", Said(Way(6, 30, true, true))) == "6 7 8 9 10 倒下不加进度，起身退 1 轮", "it stays, and goes back after that");
+        foreach (FightCourse course in some) Drawing(course, CourseStyle.Court);
+        foreach (FightCourse course in some) Drawing(course, CourseStyle.Blade);
+        foreach (FightCourse course in new[] { last, calm, Way(6, 30, true, false, Wave(1)), Way(6, 30, true, true), Way(9, 10, false, true) })
+            foreach (CourseStyle style in new[] { CourseStyle.Court, CourseStyle.Blade }) Drawing(course, style);
+        FightCourse one = Way(6, 30, false, true, Wave(1, 1)), two = Way(6, 30, false, true, Wave(1, 1));
+        two.Style = CourseStyle.Blade;
+        Check(!one.Same(two), "another style is a change");
+    }
+
+    private static void Drawing(FightCourse course, CourseStyle style)
+    {
+        course.Style = style;
+        {
+            foreach (float scale in new[] { .5f, 1f, 1.2f })
+                foreach (float pixel in new[] { 1f, 1.5f })
+                {
+                    FightInk middle = Drawn(new FightPiece { Part = FightPart.Course, Scale = scale, One = course, Look = FightLook.Sentence, Count = 9 }, pixel), left = Drawn(new FightPiece { Part = FightPart.Course, Scale = scale, One = course, Look = FightLook.Board, Count = 9 }, pixel);
+                    float wide = FightCourseDraw.Wide(course) * scale;
+                    Check(middle.Bounds.W <= wide + 2f * pixel && middle.Bounds.W > wide * .9f, "it is " + middle.Bounds.W + " wide, and was to be " + wide);
+                    Check(Math.Abs(middle.Bounds.MiddleX) < 8f * scale && Math.Abs(left.Bounds.X) < 2f * pixel, "around its middle, or from its left end");
+                    Check(middle.Bounds.Y >= -FightCourseDraw.Half * scale - 1.1f * pixel && middle.Bounds.Bottom <= FightCourseDraw.Half * scale + 1.1f * pixel, "not higher than it says");
+                    Check(middle.Zones.Count == course.Steps.Count + (course.Stays ? 0 : 1) + (course.Stays || course.Returns && !course.Next.End ? 1 : 0), "every step can be asked about, the fall and what is said about it");
+                    Check(middle.Sheets[0].Mesh.Vertices.Count < 60000, "one mesh is enough: " + middle.Sheets[0].Mesh.Vertices.Count);
+                }
+        }
+    }
+
+    // It has to keep clear of everything else, whatever style that has.
+    private static void Steps()
+    {
+        foreach (CourseStyle style in new[] { CourseStyle.Court, CourseStyle.Blade }) Steps(style);
+    }
+
+    private static void Steps(CourseStyle look)
+    {
+        FightCourse[] ways = Ways();
+        foreach (FightCourse way in ways) way.Style = look;
+        // The player may have moved the board, towards it as well.
+        foreach (Screen screen in All)
+            foreach (float top in new[] { 0f, screen.Phone ? 58f : 48f })
+                for (int much = 0; much < 3; much += 2)
+                    foreach (float size in new[] { 1f, 1.6f })
+                        foreach (float aside in new[] { -900f, -40f, 200f, 900f })
+                            foreach (float down in new[] { -300f, 0f, 60f, 300f })
+                            {
+                                FightRoom room = Room(screen, FightStage.AttackDie, FightSeat.Watcher);
+                                room.Top = top;
+                                FightFacts facts = Facts(much, false);
+                                facts.Course = ways[much + 1];
+                                PanelBox board = default, steps = default;
+                                float from = 0f;
+                                foreach (FightPiece piece in Placed(FightHudStyle.Board, facts, room, new FightMoves { BoardSize = size, ShelfSize = 1f, BoardX = aside, BoardY = down }))
+                                {
+                                    if (piece.Part != FightPart.Board && piece.Part != FightPart.Course) continue;
+                                    PanelBox box = Drawn(piece, screen.Pixel).Bounds;
+                                    float x = piece.X, y = piece.Y;
+                                    FightHudLayout.Keep(room, box, ref x, ref y);
+                                    box = new PanelBox(x + box.X, y + box.Y, box.W, box.H);
+                                    if (piece.Part == FightPart.Course) steps = box;
+                                    else
+                                    {
+                                        board = box;
+                                        from = piece.X;
+                                    }
+                                }
+                                string where = screen.Name + ", " + much + ", size " + size + ", board moved by " + aside + ", " + down + (top > 0f ? ", with a bar" : "");
+                                Check(steps.W > 0f && board.W > 0f && !steps.Meets(board), where + ": the board is over the steps  " + Say(board) + " / " + Say(steps));
+                                // Below it, it stays where it has been put.
+                                if (down == 300f) Check(Math.Abs(from - room.Wide * .5f - aside) < .01f, where + ": it is not where it was put");
+                            }
+        // Without any board piece, Board style still centers the course across the full top edge (even with states icons or a watch bar).
+        foreach (Screen screen in All)
+            foreach (float top in new[] { 0f, screen.Phone ? 58f : 48f })
+                foreach (bool withStates in new[] { false, true })
+                {
+                    FightRoom room = Room(screen, FightStage.AttackDie, FightSeat.Watcher);
+                    room.Top = top;
+                    var facts = new FightFacts { Course = ways[3] };
+                    if (withStates)
+                    {
+                        facts.AttackerStates = Icons(3);
+                        facts.DefenderStates = Icons(3);
+                    }
+                    List<FightPiece> placed = Placed(FightHudStyle.Board, facts, room, Usual());
+                    FightPiece course = One(placed, FightPart.Course);
+                    string where = screen.Name + ", board-without-board" + (withStates ? ", states" : "") + (top > 0f ? ", with a bar" : "");
+                    Check(course.Look == FightLook.Sentence && Math.Abs(course.X - room.Wide * .5f) < .01f, where + ": course should stay centered");
+                    Check(course.Count == ways[3].Steps.Count, where + ": course should keep all steps when centered");
+                    Grid.Begin();
+                    Native(room, screen.Phone);
+                    if (top > 0f) Grid.Box("the bar at the top", room.Wide * .5f - 300f, 0f, 600f, top - 2f);
+                    Look(placed, room, screen.Pixel, 7f, where);
+                    Grid.Check(where);
+                }
+        foreach (Screen screen in All)
+            foreach (FightStage stage in new[] { FightStage.Challenge, FightStage.Cards, FightStage.AttackDie, FightStage.Answer })
+                foreach (FightSeat seat in new[] { FightSeat.Watcher, FightSeat.Defender })
+                    foreach (FightHudStyle style in Styles)
+                        for (int much = 0; much < 3; much++)
+                            foreach (bool detailed in new[] { false, true })
+                                foreach (FightStatesPlace place in new[] { FightStatesPlace.Health, FightStatesPlace.Points, FightStatesPlace.Edge })
+                                {
+                                    if (place != FightStatesPlace.Health && style != FightHudStyle.Beside) continue;
+                                    // The more there is, the longer they are.
+                                    FightCourse course = ways[much + 1];
+                                    Around(screen, stage, seat, style, much, detailed, true, place, 0f, course: course);
+                                    if (seat == FightSeat.Watcher && stage != FightStage.Challenge) Around(screen, stage, seat, style, much, detailed, true, place, screen.Phone ? 58f : 48f, course: course);
+                                }
+    }
+
     private static void Screens()
     {
         foreach (Screen screen in All)
@@ -761,7 +934,7 @@ internal static class FightHudLayoutTests
                     }
     }
 
-    private static void Around(Screen screen, FightStage stage, FightSeat seat, FightHudStyle style, int much, bool detailed, bool named, FightStatesPlace place, float top, float board = 1f, float advice = 1f, float odds = 1f, bool dragging = false, int play = -1)
+    private static void Around(Screen screen, FightStage stage, FightSeat seat, FightHudStyle style, int much, bool detailed, bool named, FightStatesPlace place, float top, float board = 1f, float advice = 1f, float odds = 1f, bool dragging = false, int play = -1, FightCourse course = null)
     {
         FightRoom room = Room(screen, stage, seat);
         room.Top = top;
@@ -769,6 +942,7 @@ internal static class FightHudLayoutTests
         facts.Named = named;
         facts.AdviceSize = advice;
         facts.OddsSize = odds;
+        facts.Course = course;
         if (dragging) facts.Odds = new FightOdds { Percent = 17.6, Before = 3.4 };
         if (stage != FightStage.Cards && stage != FightStage.Challenge)
         {
@@ -790,7 +964,7 @@ internal static class FightHudLayoutTests
             facts.Advice.TooDear = much == 1;
             for (int i = 0; i < play; i++) facts.Advice.Play.Add(Card(10007, 4, 20, "名刀：嘎呜切"));
         }
-        string where = screen.Name + ", " + stage + ", " + seat + ", " + style + ", " + much + (detailed ? ", details" : "") + (named ? "" : ", no names") + (place == FightStatesPlace.Health ? "" : ", icons at " + place) + (top > 0f ? ", with a bar" : "") + (board == 1f ? "" : ", board " + board) + (advice == 1f ? "" : ", advice " + advice) + (dragging ? ", dragging, odds " + odds : "") + (play < 0 ? "" : ", " + play + " to play");
+        string where = screen.Name + ", " + stage + ", " + seat + ", " + style + ", " + much + (detailed ? ", details" : "") + (named ? "" : ", no names") + (place == FightStatesPlace.Health ? "" : ", icons at " + place) + (top > 0f ? ", with a bar" : "") + (board == 1f ? "" : ", board " + board) + (advice == 1f ? "" : ", advice " + advice) + (dragging ? ", dragging, odds " + odds : "") + (play < 0 ? "" : ", " + play + " to play") + (course == null ? "" : ", at " + course.Now);
         // Whoever is choosing his cards is not ready.
         room.AttackerReady = stage == FightStage.Cards && much != 1 && seat != FightSeat.Attacker;
         room.DefenderReady = stage == FightStage.Cards && (much == 2 || dragging) && seat != FightSeat.Defender;

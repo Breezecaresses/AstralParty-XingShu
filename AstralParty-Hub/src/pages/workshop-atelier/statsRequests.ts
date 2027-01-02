@@ -1,6 +1,6 @@
 import { ProfileRateLimit, ProfileRequests, retryAt } from '../../shared/profileRequests.ts';
 
-type Filters = { slot: string; mode: string; difficulty: string; days: number; arenaId: number; month: string };
+type Filters = { slot: string; mode: string; difficulty: string; days: number; arenaId: number; month: string; mutator?: number };
 type StatsPayload = {
   cacheTtlSeconds?: number;
   filters?: object;
@@ -8,14 +8,16 @@ type StatsPayload = {
   mapDifficultyMatrix?: unknown[];
   availableMonths?: unknown[];
   heroes: unknown[]; maps: unknown[]; chips: unknown[]; synergies: unknown[]; dailyTrend: unknown[];
+  mutators?: unknown[];
 };
 
 // Use the actual wire query as the cache and render key. Days are immaterial for a selected month.
-export function statsQuery({ slot, mode, difficulty, days, arenaId, month }: Filters) {
+export function statsQuery({ slot, mode, difficulty, days, arenaId, month, mutator = 0 }: Filters) {
   const params = new URLSearchParams({ slot, mode, difficulty });
   if (month) params.set('month', month);
   else params.set('days', String(days));
   if (arenaId !== 0) params.set('arenaId', String(arenaId));
+  if (mutator > 0) params.set('mutator', String(mutator));
   return params.toString();
 }
 
@@ -31,7 +33,9 @@ function complete(data: StatsPayload) {
   const overview = data?.overview;
   if (!record(overview) || !record(overview.modeBreakdown) || !rows(overview.slotTotals)
       || (overview.difficultySummary != null && !rows(overview.difficultySummary))
-      || (data.availableMonths != null && !rows(data.availableMonths))) return false;
+      || (overview.mapDifficultyVariants != null && !rows(overview.mapDifficultyVariants))
+      || (data.availableMonths != null && !rows(data.availableMonths))
+      || (data.mutators != null && !(rows(data.mutators) && data.mutators.every(m => m.topHeroes == null || rows(m.topHeroes))))) return false;
   const mapRows = (value: unknown) => rows(value) && value.every(m =>
     (m.difficultyDetails == null || rows(m.difficultyDetails)) && rows(m.topHeroes));
   return rows(data.heroes) && data.heroes.every(h => typeof h.name === 'string'
@@ -51,6 +55,7 @@ function matchesQuery(key: string, echo?: object) {
   const sent = new URLSearchParams(key.slice(key.indexOf('?') + 1));
   if (!sent.has('arenaId')) sent.set('arenaId', '0');
   if (!sent.has('month')) sent.set('month', '');
+  if (!sent.has('mutator')) sent.set('mutator', '0');
   for (const [field, expected] of sent) {
     if (echo[field] != null && String(echo[field]) !== expected) return false;
   }

@@ -3,8 +3,9 @@ import { handFocus } from '../focus';
 import { Pick } from '../Pick';
 import { useZh } from '../shell';
 import { SMALL, useMedia } from '../useMedia';
-import { DEFAULT_MODE, filtersOf, LEVELS, type Level, type Mode, type Slot, type View } from './address';
-import { levelName, mapChoices, mapName, monthChoices, monthName, seatName } from './facts';
+import { mapHasMutators, mutatorName, poolMutatorsFor } from '../figures/mutators';
+import { DEFAULT_MODE, EXTREME_DEFAULT_MAP, filtersOf, LEVELS, type Level, type Mode, type Slot, type View } from './address';
+import { levelName, mapChoices, mapName, monthChoices, monthName, say, seatName } from './facts';
 import type { GameMap, Stats } from './types';
 
 /** 先是四个位子，再是前后两个合起来的。 */
@@ -18,14 +19,55 @@ const played = ({ coopMatchCount, pvpMatchCount }: GameMap, mode: Mode) => {
   return (coopMatchCount ?? 0) === 0 && (pvpMatchCount ?? 0) === 0;
 };
 
-/** 地图的下拉框里有哪些：只列有那种对局的。地址里写着、清单里没有的也放进去，不然下拉框选不中。 */
-function mapsFor(known: Stats | undefined, { mode, level, map }: Pick<View, 'mode' | 'level' | 'map'>, zh: boolean) {
-  if (!known) return map ? [{ id: map, name: zh ? '选中的地图' : 'Selected map' }] : [];
+/** 地图的下拉框里有哪些：只列有那种对局的。极限页优先列已收录极限对局的地图（并保留魔法学院）。地址里写着、清单里没有的也放进去，不然下拉框选不中。 */
+function mapsFor(known: Stats | undefined, { tab, mode, level, map }: Pick<View, 'tab' | 'mode' | 'level' | 'map'>, zh: boolean) {
+  if (!known) return map ? [{ id: map, name: map === EXTREME_DEFAULT_MAP ? (zh ? '魔法学院' : 'Magic Academy') : zh ? '选中的地图' : 'Selected map' }] : [];
   const all = known.mapDifficultyMatrix ?? known.maps;
+  if (tab === 'extreme') {
+    const extremeMaps = all
+      .filter((one) => (one.difficultyBreakdown?.extreme ?? 0) > 0 || one.arenaId === EXTREME_DEFAULT_MAP || one.arenaId === map)
+      .sort((a, b) => (b.difficultyBreakdown?.extreme ?? 0) - (a.difficultyBreakdown?.extreme ?? 0) || a.arenaId - b.arenaId)
+      .map(({ arenaId, name }) => ({ id: arenaId, name: mapName(name) }));
+    if (!extremeMaps.some(({ id }) => id === EXTREME_DEFAULT_MAP)) {
+      extremeMaps.unshift({ id: EXTREME_DEFAULT_MAP, name: zh ? '魔法学院' : 'Magic Academy' });
+    }
+    return extremeMaps;
+  }
   const list = mapChoices({ maps: all.filter((one) => played(one, mode)) }, level);
   if (!map || list.some(({ id }) => id === map)) return list;
   const name = all.find(({ arenaId }) => arenaId === map)?.name;
   return [...list, { id: map, name: name ? mapName(name) : zh ? `编号 ${map} 的地图` : `Map ${map}` }];
+}
+
+/** 地图畸变下拉选项：优先展示该地图/难度畸变池与当前有样本的词条。 */
+function mutatorsFor(known: Stats | undefined, { map, level, mutator }: Pick<View, 'map' | 'level' | 'mutator'>, zh: boolean) {
+  const byStat = new Map<number, number>();
+  for (const row of known?.mutators ?? []) {
+    if (row.matches > 0) byStat.set(row.mutatorId, row.matches);
+  }
+  const targetMap = map || (level === 'extreme' ? EXTREME_DEFAULT_MAP : 0);
+  const pool = targetMap ? poolMutatorsFor(targetMap, level === 'all' ? 'all' : level) : [];
+  const ids: number[] = [];
+  const seen = new Set<number>();
+  for (const meta of pool) {
+    seen.add(meta.id);
+    ids.push(meta.id);
+  }
+  for (const id of byStat.keys()) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+    }
+  }
+  if (mutator > 0 && !seen.has(mutator)) ids.push(mutator);
+  return ids.map((id) => {
+    const count = byStat.get(id);
+    const label = mutatorName(id, zh);
+    return {
+      id,
+      name: count ? `${label} (${say(count)})` : label,
+    };
+  });
 }
 
 /**
@@ -37,9 +79,19 @@ export function Scope({ view, known, go, lead, tail }: { view: View; known?: Sta
   const box = useRef<HTMLDivElement>(null);
   const small = useMedia(SMALL);
   const use = new Set(filtersOf(view));
-  const { mode, level, map, month, days, slot } = view;
+  const { tab, mode, level, map, mutator, month, days, slot } = view;
+  const isExtreme = tab === 'extreme';
   const months = monthChoices(known?.availableMonths, month);
-  const narrowed = (use.has('mode') && mode !== DEFAULT_MODE) || (use.has('level') && level !== 'all') || (use.has('map') && map > 0) || Boolean(month || days) || (use.has('slot') && slot !== 'all');
+  const showMutator = use.has('mutator') && mode !== 'pvp' && (
+    mutator > 0 || isExtreme || level === 'extreme' || mapHasMutators(map) || (known?.mutators?.length ?? 0) > 0
+  );
+  const mutatorOptions = showMutator ? mutatorsFor(known, { map, level, mutator }, zh) : [];
+  const narrowed = (use.has('mode') && mode !== DEFAULT_MODE)
+    || (use.has('level') && level !== 'all')
+    || (use.has('map') && (isExtreme ? map !== EXTREME_DEFAULT_MAP : map > 0))
+    || (use.has('mutator') && mutator > 0)
+    || Boolean(month || days)
+    || (use.has('slot') && slot !== 'all');
 
   /** 清完以后按钮就没有了，焦点交给它旁边的下拉框。地址要过一会儿才变，等按钮真的没了再交。 */
   const cleared = useRef(false);
@@ -76,9 +128,15 @@ export function Scope({ view, known, go, lead, tail }: { view: View; known?: Sta
         </Pick>
       )}
       {use.has('map') && (
-        <Pick boxed label={zh ? '地图' : 'Map'} value={map ? String(map) : ''} onChange={(value) => go({ map: Number(value) })}>
-          <option value="">{zh ? '全部地图' : 'All maps'}</option>
-          {mapsFor(known, { map, mode: use.has('mode') ? mode : 'all', level: use.has('level') ? level : 'all' }, zh).map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+        <Pick boxed label={zh ? '地图' : 'Map'} value={map ? String(map) : ''} onChange={(value) => go({ map: Number(value), ...(mutator > 0 && !mapHasMutators(Number(value)) && { mutator: 0 }) })}>
+          {!isExtreme && <option value="">{zh ? '全部地图' : 'All maps'}</option>}
+          {mapsFor(known, { tab, map, mode: use.has('mode') ? mode : 'all', level: use.has('level') ? level : 'all' }, zh).map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+        </Pick>
+      )}
+      {showMutator && mutatorOptions.length > 0 && (
+        <Pick boxed label={zh ? '地图畸变' : 'Mutator'} value={mutator ? String(mutator) : ''} onChange={(value) => go({ mutator: Number(value) })}>
+          <option value="">{zh ? '全部畸变' : 'All mutators'}</option>
+          {mutatorOptions.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </Pick>
       )}
       <Pick boxed label={zh ? '时间' : 'Time'} value={month || String(days)} onChange={setTime}>
@@ -102,7 +160,12 @@ export function Scope({ view, known, go, lead, tail }: { view: View; known?: Sta
           className="xs-btn xs-btn--quiet"
           onClick={() => {
             cleared.current = true;
-            go({ mode: DEFAULT_MODE, level: 'all', map: 0, month: '', days: 0, ...(use.has('slot') && { slot: 'all' }) });
+            go({
+              ...(isExtreme ? { map: EXTREME_DEFAULT_MAP, mutator: 0 } : { mode: DEFAULT_MODE, level: 'all', map: 0, mutator: 0 }),
+              month: '',
+              days: 0,
+              ...(use.has('slot') && { slot: 'all' }),
+            });
           }}
         >
           {zh ? '清除筛选' : 'Clear filters'}

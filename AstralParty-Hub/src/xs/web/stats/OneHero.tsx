@@ -9,6 +9,7 @@ import { Pick } from '../Pick';
 import { useZh } from '../shell';
 import { isPlain } from '../twice';
 import { ChipCard } from './Chips';
+import { ActiveMutatorBanner } from './Mutators';
 import type { Level, Mode, View } from './address';
 import { careerSaid, counted, HARD_FIRST, heroSaid, heroTitle, isFight, levelName, matchesOf, matesOf, mean, MOST_PAIRS, nicknames, notesOf, pct, placeOf, say, SEAT_LINES, seatName, seatPercents, seatsOf, shade, shortName, unitOf, type Fact } from './facts';
 import { Frame, type Now } from './Frame';
@@ -247,6 +248,13 @@ export function OneHero({ now }: { now: Now }) {
         </>
       )}
     >
+      {(wire.mutator ?? 0) > 0 && (
+        <ActiveMutatorBanner
+          mutatorId={wire.mutator!}
+          stat={stats.mutators?.find((m) => m.mutatorId === wire.mutator)}
+          onClear={() => go({ mutator: 0 })}
+        />
+      )}
       {hero && hero.picks > 0 && <Seating hero={hero} fight={fight} />}
     </Frame>
   );

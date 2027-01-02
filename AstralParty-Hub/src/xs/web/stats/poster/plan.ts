@@ -1,5 +1,6 @@
 /** 全部角色的排行图上写哪些字、画哪几列。只有计算，好写测试；怎么画在 paint.ts。 */
 
+import { mutatorName } from '../../figures/mutators.ts';
 import { averageOf, cutSaid, dateAt, heroesTitle, isCount, isFight, levelName, longDate, madeAt, mapName, monthName, notesOf, pct, scaleOf, say, seatName, shortName, sortName, sortNoun, told, valueOf, type Lines, type Placed, type Scale } from '../facts.ts';
 import { type Sort, type Wire } from '../address.ts';
 import type { Hero, Stats } from '../types.ts';
@@ -54,7 +55,7 @@ export interface Poster {
 const MOST = 24;
 
 /** 看的是哪些对局：只写收窄了的条件。 */
-function whereOf({ mode, difficulty, arenaId, month, days, slot }: Wire, maps: Stats['maps'], zh: boolean): string[] {
+function whereOf({ mode, difficulty, arenaId, month, days, slot, mutator }: Wire, maps: Stats['maps'], zh: boolean): string[] {
   const map = arenaId ? maps.find((one) => one.arenaId === arenaId)?.name : '';
   return [
     difficulty !== 'all' ? (zh && difficulty !== 'unknown' ? `${levelName(difficulty, true)}难度` : levelName(difficulty, zh))
@@ -62,6 +63,7 @@ function whereOf({ mode, difficulty, arenaId, month, days, slot }: Wire, maps: S
       : mode === 'pvp' ? (zh ? '玩家对战' : 'Player vs player')
       : mode === 'other' ? (zh ? '其他模式' : 'Other modes') : '',
     arenaId ? (map ? mapName(map) : zh ? `编号 ${arenaId} 的地图` : `Map ${arenaId}`) : '',
+    mutator ? (zh ? `畸变·${mutatorName(mutator, true)}` : `Mutator: ${mutatorName(mutator, false)}`) : '',
     month ? monthName(month, zh) : days ? (zh ? `近 ${days} 天` : `Last ${days} days`) : '',
     slot !== 'all' ? seatName(slot, zh) : '',
   ].filter((bit) => bit !== '');

@@ -88,7 +88,8 @@ public sealed class MatchMenuPage : MonoBehaviour
     internal static void Room(GComponent pane, out float left, out float right)
     {
         GObject bar = pane.GetChild("n62");
-        left = Mathf.Max(0f, (GRoot.inst.width - Screen.safeArea.width / UIContentScaler.scaleFactor) * .5f);
+        float wide = GRoot.inst != null ? GRoot.inst.width : pane.width;
+        left = Mathf.Max(0f, (wide - Screen.safeArea.width / Mathf.Max(.01f, UIContentScaler.scaleFactor)) * .5f);
         right = bar != null && bar.visible ? bar.x : pane.width - left;
     }
 

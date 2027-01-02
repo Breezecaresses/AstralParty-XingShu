@@ -4,6 +4,7 @@ import type { ReplayMoment } from '../../pages/player/replay/replayMoments';
 import { formatDuration, replayOutcome, replayReportPerspective, replayRoundLabel } from '../../pages/player/replay/replayShared';
 import { Choice, Swap } from '../launcher/controls';
 import { Mark } from '../launcher/Glyph';
+import { MutatorStrip } from '../web/figures/Mutator';
 import { CastContext, castOf } from './cast';
 import { Economy } from './Economy';
 import { ChipsView, ExportView } from './Extras';
@@ -112,6 +113,9 @@ export function Match({
             {plain(withNames(replayReportPerspective(report), report.players))}，用时 {formatDuration(meta.durationSec)}，{meta.roomMode}，版本 {meta.version}，对局编号 {report.replayId}。共 {report.steps.length} 步
             {report.battles && report.battles.length > 0 ? `（含 ${report.battles.length} 场战斗）` : ''}、{report.chipEvents.length} 次筹码选择。
           </p>
+          {meta.mutators && meta.mutators.length > 0 && (
+            <MutatorStrip ids={meta.mutators} label="本局畸变" />
+          )}
           <div className="xs-replay-headbar xs-replay-noprint">
             {shareUrl ? <CopyLink key={shareUrl} url={shareUrl} context="本局" label="复制本局链接" /> : <span className="xs-muted xs-small">这一局没有可分享的链接。</span>}
             {entry && (

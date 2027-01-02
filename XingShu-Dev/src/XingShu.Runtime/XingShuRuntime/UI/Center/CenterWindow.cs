@@ -307,7 +307,7 @@ internal sealed partial class CenterWindow
         else if (_casting) EndCasting();
         else if (_cardCasting && _cardWords.Length > 0) _cardWords = "";
         else if (_cardCasting) EndCardCasting();
-        else if (_crediting && _reporting) CancelReport();
+        else if (_crediting && (_reporting || _noted != null)) CancelReport();
         else if (_crediting) EndCrediting();
         else if (TuneOpen) EndTune();
         else if (QuickOpen) QuickOpen = false;

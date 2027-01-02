@@ -4,9 +4,11 @@ import { readStats, statsQuery } from '../pages/workshop-atelier/statsRequests.t
 
 const filters = { slot: 'all', mode: 'coop', difficulty: 'all', days: 7, arenaId: 0, month: '' };
 const a = statsQuery(filters);
-for (const change of [{ slot: '0' }, { mode: 'pvp' }, { difficulty: 'hard' }, { days: 30 }, { month: '2026-10' }, { arenaId: 2 }]) {
+for (const change of [{ slot: '0' }, { mode: 'pvp' }, { difficulty: 'hard' }, { days: 30 }, { month: '2026-10' }, { arenaId: 2 }, { mutator: 60203 }]) {
   assert.notEqual(statsQuery({ ...filters, ...change }), a, '换了条件，不能用原来的那一份');
 }
+assert.equal(statsQuery({ ...filters, mutator: 0 }), a, 'mutator=0 不写入 query，保持旧接口缓存键一致');
+assert.ok(statsQuery({ ...filters, difficulty: 'extreme', arenaId: 82012, mutator: 60203 }).includes('mutator=60203'));
 
 let requests = 0;
 const payload = {
@@ -55,10 +57,25 @@ try {
   await assert.rejects(from({ overview: {} }), /不完整/);
   await assert.rejects(from({ heroes: [{ name: 'hero' }] }), /不完整/);
   await assert.rejects(from({ dailyTrend: [null] }), /不完整/);
-  for (const mismatch of [{ slot: '0' }, { difficulty: 'hard' }, { mode: 'pvp' }, { month: '2026-02' }, { days: 30 }, { arenaId: 1 }]) {
+  for (const mismatch of [{ slot: '0' }, { difficulty: 'hard' }, { mode: 'pvp' }, { month: '2026-02' }, { days: 30 }, { arenaId: 1 }, { mutator: 60201 }]) {
     await assert.rejects(from({ filters: mismatch }), /筛选不符/);
   }
   assert.ok(await from({ filters }), 'invalid replies are not cached');
+  const mutatorKey = '/api/stats/matches?' + statsQuery({ ...filters, difficulty: 'extreme', arenaId: 82012, mutator: 60203 });
+  assert.ok(await read(mutatorKey, false, async () => Response.json({
+    ...payload,
+    overview: { ...payload.overview, mutatorSampleMatches: 10, mapDifficultyVariants: [{ mapDifficultyId: 8201201, matches: 5 }] },
+    mutators: [{ mutatorId: 60203, matches: 4, topHeroes: [{ heroId: 127, name: '邦妮', picks: 2, winRate: 80 }] }],
+    filters: { slot: 'all', mode: 'coop', difficulty: 'extreme', days: 7, arenaId: 82012, mutator: 60203 },
+  })), 'mutator payload validates cleanly');
+  await assert.rejects(read(mutatorKey, true, async () => Response.json({
+    ...payload,
+    filters: { slot: 'all', mode: 'coop', difficulty: 'extreme', days: 7, arenaId: 82012, mutator: 60201 },
+  })), /筛选不符/);
+  await assert.rejects(read(mutatorKey, true, async () => Response.json({
+    ...payload,
+    mutators: [null],
+  })), /不完整/);
   const monthQuery = statsQuery({ ...filters, month: '2026-02' });
   assert.ok(await read(monthQuery, false, async () => Response.json({
     ...payload, filters: { month: '2026-02', days: 28 },

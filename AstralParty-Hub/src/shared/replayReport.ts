@@ -131,7 +131,8 @@ export function checkReplaySummary<T extends ReplaySummaryReport>(r: T, mid?: st
       !record(r.meta) || !round(r.meta.rounds) || !integer(r.meta.modeId) ||
       !text(r.meta.mapName) || !text(r.meta.difficultyName) || !text(r.meta.roomMode) || !text(r.meta.version) ||
       !optionalText(r.meta.modeName) || !optionalFlag(r.meta.win) ||
-      ![r.meta.mapId, r.meta.difficulty, r.meta.durationSec, r.meta.startTime, r.meta.finishTime].every(optionalNumber) ||
+      (r.meta.mutators != null && !list(r.meta.mutators, integer)) ||
+      ![r.meta.mapId, r.meta.difficulty, r.meta.durationSec, r.meta.startTime, r.meta.finishTime, r.meta.mapDifficultyId].every(optionalNumber) ||
       !list(r.players, settlement) || r.players.length === 0 || r.players.length > 64 ||
       new Set(r.players.map(p => p.id)).size !== r.players.length) invalid();
   if (mid !== undefined && (r.replayId !== mid || r.server !== server)) {

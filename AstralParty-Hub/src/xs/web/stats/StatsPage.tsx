@@ -8,6 +8,7 @@ import { tell } from '../tell';
 import { readView, toView, unseen, wireOf, type Tab, type View } from './address';
 import { shortName } from './facts';
 import type { Now } from './Frame';
+import { Extreme } from './Extreme';
 import { Heroes } from './Heroes';
 import { Levels } from './Levels';
 import { Maps } from './Maps';
@@ -21,6 +22,7 @@ import './stats.css';
 
 const TITLES: Record<Tab, readonly [string, string]> = {
   heroes: ['角色统计', 'Characters'],
+  extreme: ['极限魔法学院统计', 'Extreme Magic Academy'],
   overview: ['难度统计', 'Difficulty'],
   maps: ['地图统计', 'Maps'],
   slots: ['号位统计', 'Seats'],
@@ -119,6 +121,7 @@ export function StatsPage() {
         <StatsWay on={view.tab} params={params} />
         {view.tab === 'heroes' && !view.hero && <Heroes now={now} box={box} />}
         {view.tab === 'heroes' && view.hero > 0 && <OneHero now={now} />}
+        {view.tab === 'extreme' && <Extreme now={now} box={box} />}
         {view.tab === 'overview' && <Levels now={now} box={box} />}
         {view.tab === 'maps' && <Maps now={now} box={box} />}
         {view.tab === 'slots' && <Seats now={now} box={box} />}

@@ -14,24 +14,28 @@ namespace XingShuRuntime.Utilities;
 // written here can be read there later on.
 internal sealed class FriendChatSource
 {
-    internal const float Look = .35f;
-    private const float Refresh = 30f;
+    internal const double Look = .35d;
+    private const double Refresh = 30d;
     // How often it asks by itself for the names of the friends.
     private const int Tries = 3;
-    private const float Again = 8f, WordsWithin = 3f;
+    private const double Again = 8d, WordsWithin = 3d;
+
+    private static readonly List<CommunicateExpressionPack> EmptyPacks = new List<CommunicateExpressionPack>();
 
     private readonly Dictionary<long, SessionData> _sessions = new Dictionary<long, SessionData>();
     private readonly List<long> _ids = new List<long>();
     // When a conversation was asked for last, and how long it was at the last look.
     private readonly Dictionary<long, double> _asked = new Dictionary<long, double>();
     private readonly Dictionary<long, int> _long = new Dictionary<long, int>();
-    private double _lookAt, _refreshAt, _namesAt, _sentAt = -10, _wordsAt;
+    // Local send timestamps keep newly messaged friends at the top of "最近" without mutating SessionData.lastTime/readTime.
+    private readonly Dictionary<long, long> _localLast = new Dictionary<long, long>();
+    private double _lookAt, _refreshAt, _namesAt, _sentAt = double.NegativeInfinity, _wordsAt;
     private bool _words, _wordsCame;
     private int _tries;
 
     // Who has written just now, and when.
     internal long Came { get; private set; }
-    internal double CameAt { get; private set; } = -100;
+    internal double CameAt { get; private set; } = double.NegativeInfinity;
 
     internal readonly FriendChatNews News = new FriendChatNews();
 
@@ -55,27 +59,33 @@ internal sealed class FriendChatSource
     // Returns whether there was a look at all. reading: whose messages are on the screen.
     internal bool Tick(long reading, bool now = false)
     {
-        if (!now && ThinkingClock.RealSeconds() < _lookAt) return false;
-        _lookAt = ThinkingClock.RealSeconds() + Look;
+        if (!Possible) return false;
+        double at = ThinkingClock.RealSeconds();
+        if (!now && at < _lookAt) return false;
+        _lookAt = at + Look;
         _sessions.Clear();
-        foreach (SessionData session in Logic.communicate.GetSessionList())
+        List<SessionData> sessions = Logic.communicate.GetSessionList();
+        if (sessions != null)
         {
-            if (session == null) continue;
-            long id = session.targetPlayerId;
-            _sessions[id] = session;
-            int count = session.messages.Count;
-            bool unread = session.isHaveUnReadMsg, here = id == reading, came = !_long.TryGetValue(id, out int before) || count > before;
-            _long[id] = count;
-            if (News.Look(id, count, session.lastTime, unread, here))
+            foreach (SessionData session in sessions)
             {
-                Came = id;
-                CameAt = ThinkingClock.RealSeconds();
+                if (session == null) continue;
+                long id = session.targetPlayerId;
+                _sessions[id] = session;
+                int count = session.messages != null ? session.messages.Count : 0;
+                bool unread = session.isHaveUnReadMsg, here = id == reading, came = !_long.TryGetValue(id, out int before) || count > before;
+                _long[id] = count;
+                if (News.Look(id, count, session.lastTime, unread, here))
+                {
+                    Came = id;
+                    CameAt = at;
+                }
+                if (!here || !unread) continue;
+                // After the connection was lost the game only learns that there is something new, not what.
+                if (came) Logic.communicate.RequestReadChatMsgC2S(id);
+                else Ask(id);
+                News.Read(id);
             }
-            if (!here || !unread) continue;
-            // After the connection was lost the game only learns that there is something new, not what.
-            if (came) Logic.communicate.RequestReadChatMsgC2S(id);
-            else Ask(id);
-            News.Read(id);
         }
         News.Begun();
         _wordsCame |= _words && DFAAlgorithm.IsValid();
@@ -87,13 +97,14 @@ internal sealed class FriendChatSource
     // has come straight into the match, or back into it, would see nobody here.
     private void Names()
     {
-        if (_tries >= Tries || ThinkingClock.RealSeconds() < _namesAt) return;
+        double at = ThinkingClock.RealSeconds();
+        if (_tries >= Tries || at < _namesAt || Logic?.friend?.FriendList == null) return;
         foreach (long id in Logic.friend.FriendList)
         {
             if (Logic.friend.TryGetFriendData(id, out FriendData data) && data != null) continue;
             _tries++;
-            _namesAt = ThinkingClock.RealSeconds() + Again;
-            _refreshAt = 0f;
+            _namesAt = at + Again;
+            _refreshAt = 0d;
             RefreshFriends();
             return;
         }
@@ -103,8 +114,10 @@ internal sealed class FriendChatSource
     // The whole conversation once more. With the answer the game takes it as read.
     private void Ask(long id)
     {
-        if (_asked.TryGetValue(id, out double at) && ThinkingClock.RealSeconds() - at < Again) return;
-        _asked[id] = ThinkingClock.RealSeconds();
+        if (Logic?.communicate == null) return;
+        double now = ThinkingClock.RealSeconds();
+        if (_asked.TryGetValue(id, out double at) && now - at < Again) return;
+        _asked[id] = now;
         Logic.communicate.RequestGetChatMsgC2S(id);
     }
 
@@ -113,11 +126,13 @@ internal sealed class FriendChatSource
     // The conversation with this friend comes onto the screen.
     internal SessionData Open(long id)
     {
-        if (id == 0L) return null;
+        if (id == 0L || Logic?.communicate == null) return null;
         SessionData session = Logic.communicate.TryGetSessionByPlayerId(id);
+        if (session == null) return null;
         _sessions[id] = session;
+        int count = session.messages != null ? session.messages.Count : 0;
         // Whoever has never been written to has nothing to load. Asking would only put them on top of the list.
-        if (session.isHaveUnReadMsg || session.messages.Count == 0 && session.lastTime > 0) Ask(id);
+        if (session.isHaveUnReadMsg || count == 0 && session.lastTime > 0) Ask(id);
         News.Read(id);
         return session;
     }
@@ -144,16 +159,18 @@ internal sealed class FriendChatSource
         return true;
     }
 
-    internal static long Now => MonoSingletonProvider<NetManager>.inst.ServerTime.DateTimeToStampForSeconds();
+    internal static long Now => Today.DateTimeToStampForSeconds();
 
-    internal static DateTime Today => MonoSingletonProvider<NetManager>.inst.ServerTime;
+    internal static DateTime Today => MonoSingletonProvider<NetManager>.hasInstance ? MonoSingletonProvider<NetManager>.inst.ServerTime : DateTime.Now;
 
     internal static string MyHead
     {
         get
         {
+            List<SessionData> sessions = Logic?.communicate?.GetSessionList();
+            if (sessions == null) return "";
             SessionData any = null;
-            foreach (SessionData session in Logic.communicate.GetSessionList())
+            foreach (SessionData session in sessions)
             {
                 any = session;
                 break;
@@ -165,6 +182,7 @@ internal sealed class FriendChatSource
     internal void Everyone(List<ChatFriend> into, string wanted)
     {
         into.Clear();
+        if (Logic?.friend?.FriendList == null) return;
         foreach (long id in Logic.friend.FriendList)
             if (Friend(id, out ChatFriend friend) && FriendChatRules.Matches(friend, wanted)) into.Add(friend);
         FriendChatRules.Sort(into);
@@ -177,7 +195,8 @@ internal sealed class FriendChatSource
         foreach (KeyValuePair<long, SessionData> one in _sessions)
         {
             SessionData session = one.Value;
-            if (session.lastTime > 0 || session.messages.Count > 0 || !string.IsNullOrEmpty(session.draft) || one.Key == desk.With) _ids.Add(one.Key);
+            int count = session.messages != null ? session.messages.Count : 0;
+            if (session.lastTime > 0 || count > 0 || !string.IsNullOrEmpty(session.draft) || one.Key == desk.With) _ids.Add(one.Key);
         }
         _ids.Sort(Later);
         desk.Arrange(_ids);
@@ -190,24 +209,29 @@ internal sealed class FriendChatSource
     {
         SessionData a = _sessions[one], b = _sessions[other];
         if (a.isHaveUnReadMsg != b.isHaveUnReadMsg) return a.isHaveUnReadMsg ? -1 : 1;
-        int order = b.lastTime.CompareTo(a.lastTime);
+        long timeA = Math.Max(a.lastTime, _localLast.TryGetValue(one, out long la) ? la : 0L);
+        long timeB = Math.Max(b.lastTime, _localLast.TryGetValue(other, out long lb) ? lb : 0L);
+        int order = timeB.CompareTo(timeA);
         return order != 0 ? order : one.CompareTo(other);
     }
 
     // The list of the game is as old as the last look at it in the lobby.
     internal void RefreshFriends()
     {
-        if (ThinkingClock.RealSeconds() < _refreshAt) return;
-        _refreshAt = ThinkingClock.RealSeconds() + Refresh;
+        if (Logic?.friend == null) return;
+        double at = ThinkingClock.RealSeconds();
+        if (at < _refreshAt) return;
+        _refreshAt = at + Refresh;
         Logic.friend.RequestFriendListC2S();
     }
 
     internal static void Lines(SessionData session, List<ChatLine> into)
     {
         into.Clear();
-        if (session == null) return;
+        if (session?.messages == null) return;
         foreach (ChatMessage message in session.messages)
         {
+            if (message == null) continue;
             var line = new ChatLine { Mine = message.fromMe, Text = message.msg ?? "", Time = message._FormatTime };
             if (message.Type == MessageType.EXPRESSION && int.TryParse(message.msg, out int id)) line.Expression = id;
             into.Add(line);
@@ -217,11 +241,11 @@ internal sealed class FriendChatSource
     // What came last, in one line.
     internal static string Last(SessionData session, bool theirs = false)
     {
-        if (session == null) return "";
+        if (session?.messages == null) return "";
         for (int i = session.messages.Count - 1; i >= 0; i--)
         {
             ChatMessage message = session.messages[i];
-            if (theirs && message.fromMe) continue;
+            if (message == null || theirs && message.fromMe) continue;
             return message.Type == MessageType.EXPRESSION ? "[表情]" : FriendChatRules.Clean(message.msg, 60);
         }
         return "";
@@ -267,34 +291,41 @@ internal sealed class FriendChatSource
     // False if it has to wait a moment. The game says so itself then.
     internal bool Send(long id, string text)
     {
-        if (id == 0L || !FriendChatRules.CanSend(text)) return false;
-        if (ThinkingClock.RealSeconds() - _sentAt <= FriendChatRules.Between)
+        if (id == 0L || !Possible || !FriendChatRules.CanSend(text) || !Friend(id, out _)) return false;
+        double at = ThinkingClock.RealSeconds();
+        if (at - _sentAt <= FriendChatRules.Between)
         {
-            SimpleSingletonProvider<UIManager>.inst.systemTips.ShowTips(1144);
+            if (SimpleSingletonProvider<UIManager>.hasInstance) SimpleSingletonProvider<UIManager>.inst.systemTips?.ShowTips(1144);
             return false;
         }
-        _sentAt = ThinkingClock.RealSeconds();
+        _sentAt = at;
         SessionData session = Logic.communicate.TryGetSessionByPlayerId(id);
+        if (session == null) return false;
         _sessions[id] = session;
         if (!FriendChatRules.IsExpression(text)) text = text.DealSensitiveWord();
-        session.UpdateChatMsg(Me, id, text, Now);
+        long sent = Now;
+        session.UpdateChatMsg(Me, id, text, sent);
+        _localLast[id] = sent;
         Logic.communicate.RequestFriendSendMsgC2S(id, text);
         return true;
     }
 
-    internal static List<CommunicateExpressionPack> Packs => Logic.communicate.GetSortedPackList();
+    internal static List<CommunicateExpressionPack> Packs => Logic?.communicate?.GetSortedPackList() ?? EmptyPacks;
 
-    internal static bool Starred(int pack) => pack == Logic.communicate.COLLECTED_PACK_ID;
+    internal static bool Starred(int pack) => Logic?.communicate != null && pack == Logic.communicate.COLLECTED_PACK_ID;
 
-    internal static bool Pinned(int pack) => Logic.communicate.IsTop(pack);
+    internal static bool Pinned(int pack) => Logic?.communicate != null && Logic.communicate.IsTop(pack);
 
-    internal static bool Fresh(int pack) => Logic.communicate.IsPackShowRedPoint(pack);
+    internal static bool Fresh(int pack) => Logic?.communicate != null && Logic.communicate.IsPackShowRedPoint(pack);
 
-    internal static void Pin(int pack) => Logic.communicate.ChangeExpressionPackPinState(pack);
+    internal static void Pin(int pack)
+    {
+        if (Logic?.communicate != null) Logic.communicate.ChangeExpressionPackPinState(pack);
+    }
 
     internal static void Seen(int pack)
     {
-        if (Fresh(pack)) Logic.communicate.RemovePackRedPoint(pack);
+        if (Logic?.communicate != null && Fresh(pack)) Logic.communicate.RemovePackRedPoint(pack);
     }
 
     internal static string Title(int pack)
@@ -316,7 +347,7 @@ internal sealed class FriendChatSource
         seat = -1;
         mine = false;
         BattlePlayerData now = Logic?.battle?.GetCurrentPlayer();
-        if (now?.player == null) return false;
+        if (now?.player == null || Logic?.account == null) return false;
         mine = Logic.account.IsSelf(now.player.Id);
         name = ColorNamePolicy.StripRichTags(now.characterType == CharacterType.Hero ? now.player.GetNick() ?? "" : CharacterHandle.GetCharacterName(now.player.characterConfig?.Id ?? 0, now.characterType) ?? "");
         for (int i = 0; i < PlayerPanelRows.All.Length; i++)
@@ -331,8 +362,10 @@ internal sealed class FriendChatSource
         _sessions.Clear();
         _asked.Clear();
         _long.Clear();
+        _localLast.Clear();
         Came = 0L;
-        _lookAt = _refreshAt = _namesAt = 0;
+        CameAt = double.NegativeInfinity;
+        _lookAt = _refreshAt = _namesAt = 0d;
         _tries = 0;
         if (!_words) return;
         _words = _wordsCame = false;

@@ -20,6 +20,8 @@ private static void RoomWatch(string code)
 }
 
 private static readonly int[] RoomLowScores = { 70, 80, 85, 90, 95 };
+// 0: that of the red ones.
+private static readonly int[] RoomKickScores = { 0, 80, 70, 60, 50 };
 private static readonly int[] RoomQuitRates = { 10, 15, 20, 30 };
 // 0 is without a limit.
 private static readonly int[] RoomWaitLimits = { 15, 30, 60, 180, 0 };
@@ -36,6 +38,8 @@ private static void BindRoom(CenterStore s)
     s.Press("credit-guard/people", () => XingShuUICenter.OpenCredit(0)).SaysNow(RoomPeopleSays);
     s.Press("credit-guard/teams", () => XingShuUICenter.OpenCredit(1));
     RoomCreditChoice(s, "credit-guard/quit", RoomQuitRates, c => c.MaxGiveUpRate, (c, v) => c.MaxGiveUpRate = v, XingShuConfigKeys.CreditGuardMaxGiveUpRateDefault);
+    RoomCreditChoice(s, "credit-guard/kickat", RoomKickScores, c => c.KickBelow, (c, v) => c.KickBelow = v, XingShuConfigKeys.CreditGuardKickBelowDefault)
+        .ShownIf(() => CreditGuardRuntime.Instance?.AutoKick == true);
     RoomCreditSwitch(s, "credit-guard/stay", c => c.ExtendRoomWait, (c, on) => c.ExtendRoomWait = on, XingShuConfigKeys.CreditGuardExtendRoomWaitDefault);
     RoomCreditChoice(s, "credit-guard/wait", RoomWaitLimits, c => Math.Max(0, c.RoomWaitMinutes), (c, v) => c.RoomWaitMinutes = v, XingShuConfigKeys.CreditGuardRoomWaitMinutesDefault);
     RoomCreditSwitch(s, "credit-guard/block", c => c.BlockBlacklisted, (c, on) => c.BlockBlacklisted = on, XingShuConfigKeys.CreditGuardBlockBlacklistedDefault);
@@ -97,9 +101,9 @@ private static void RoomCreditSwitch(CenterStore s, string key, Func<CreditGuard
         normal);
 }
 
-private static void RoomCreditChoice(CenterStore s, string key, int[] values, Func<CreditGuardRuntime, int> read, Action<CreditGuardRuntime, int> write, int normal)
+private static CenterBinding RoomCreditChoice(CenterStore s, string key, int[] values, Func<CreditGuardRuntime, int> read, Action<CreditGuardRuntime, int> write, int normal)
 {
-    s.Choice(key,
+    return s.Choice(key,
         () =>
         {
             CreditGuardRuntime credit = CreditGuardRuntime.Instance;

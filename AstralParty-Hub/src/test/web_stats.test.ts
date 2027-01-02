@@ -8,7 +8,7 @@ import type { Day, GameMap, Hero, LevelRow, Pair } from '../xs/web/stats/types.t
 const NOW = '2026-12';
 const at = (search: string) => readView(new URLSearchParams(search), NOW);
 const go = (search: string, change: Parameters<typeof toView>[1]) => toView(new URLSearchParams(search), change, NOW);
-const plain = { tab: 'heroes', hero: 0, mode: 'coop', level: 'all', map: 0, month: '', days: 0, slot: 'all', sort: 'picks', rank: 'picks', up: false };
+const plain = { tab: 'heroes', hero: 0, mode: 'coop', level: 'all', map: 0, mutator: 0, month: '', days: 0, slot: 'all', sort: 'picks', rank: 'picks', up: false };
 
 /* -- 月份按北京时间分 -- */
 assert.equal(monthNow(new Date('2026-12-31T15:59:59Z')), '2026-12');
@@ -16,7 +16,7 @@ assert.equal(monthNow(new Date('2026-12-31T16:00:00Z')), '2027-01', '北京时�
 
 /* -- 旧页面的每一种写法都认得 -- */
 assert.deepEqual(at(''), plain);
-for (const [tab, want] of [['heroes', 'heroes'], ['overview', 'overview'], ['maps', 'maps'], ['meta', 'maps'], ['META', 'maps'], ['slots', 'slots'], ['synergy', 'synergy'], ['nope', 'heroes']]) assert.equal(at(`tab=${tab}`).tab, want, tab);
+for (const [tab, want] of [['heroes', 'heroes'], ['extreme', 'extreme'], ['overview', 'overview'], ['maps', 'maps'], ['meta', 'maps'], ['META', 'maps'], ['slots', 'slots'], ['synergy', 'synergy'], ['nope', 'heroes']]) assert.equal(at(`tab=${tab}`).tab, want, tab);
 for (const level of ['extreme', 'crazy', 'nightmare', 'hard', 'normal', 'unknown', 'all']) assert.equal(at(`difficulty=${level}`).level, level);
 assert.equal(at('difficulty=Crazy').level, 'crazy');
 assert.equal(at('difficulty=5').level, 'all', '不认识的当全部');
@@ -89,23 +89,33 @@ assert.equal(navTo('difficulty=crazy&map=82016', 'maps'), '?tab=maps', '进地�
 assert.equal(navTo('tab=overview&difficulty=crazy', 'heroes'), '', '从难度页回角色页不再偷偷复活疯狂难度');
 
 /* 写出来的再读一遍，还是同一个样子 */
-for (const search of ['', 'mode=all', 'mode=other', 'tab=overview&days=30', 'tab=synergy&mode=pvp', 'difficulty=nightmare&map=4&month=2025-01&slot=3&sort=avgDeaths&asc=0', 'hero=308&mode=coop', 'map=81004', 'sort=avgGold', 'sort=avgMaxHit']) {
+for (const search of ['', 'mode=all', 'mode=other', 'tab=extreme', 'tab=extreme&mutator=60203', 'tab=extreme&map=82007&month=2026-12', 'tab=overview&days=30', 'tab=synergy&mode=pvp', 'difficulty=nightmare&map=4&month=2025-01&slot=3&sort=avgDeaths&asc=0', 'hero=308&mode=coop', 'map=81004', 'map=82012&difficulty=extreme&mutator=60201', 'sort=avgGold', 'sort=avgMaxHit']) {
   assert.deepEqual(readView(new URLSearchParams(go(search, {})), NOW), at(search), search);
   assert.equal(go(go(search, {}), {}), go(search, {}), search);
 }
+
+/* 极限页与地图畸变参数 */
+assert.deepEqual([at('tab=extreme').mode, at('tab=extreme').level, at('tab=extreme').map, at('tab=extreme').mutator], ['coop', 'extreme', 82012, 0]);
+assert.equal(go('', { tab: 'extreme' }), '?tab=extreme', '极限页默认即极限魔法学院，不冗余写 difficulty/map');
+assert.equal(go('tab=extreme', { mutator: 60203 }), '?tab=extreme&mutator=60203');
+assert.equal(go('tab=extreme&mutator=60203', { tab: 'heroes' }), '', '从极限页切回角色页不残留锁死的极限与畸变');
+assert.equal(go('tab=extreme&mutator=60203', { tab: 'heroes', level: 'extreme', map: 82012, mutator: 60203 }), '?mutator=60203&difficulty=extreme&map=82012', '显式钻取时保留极限与畸变');
+assert.equal(go('difficulty=extreme&map=82012&mutator=60201', { mode: 'pvp' }), '?map=82012&mode=pvp', '玩家对战清掉地图畸变');
 
 /* -- 问服务器要哪一份 -- */
 const wire = (search: string) => wireOf(at(search));
 const whole = { slot: 'all', mode: 'all', difficulty: 'all', days: 0, arenaId: 0, month: '' };
 const coopWhole = { ...whole, mode: 'coop' };
 for (const tab of ['heroes', 'slots', 'synergy']) assert.deepEqual(wire(`tab=${tab}`), coopWhole, `${tab}：默认看合作局`);
+assert.deepEqual(wire('tab=extreme'), { slot: 'all', mode: 'coop', difficulty: 'extreme', days: 0, arenaId: 82012, month: '' }, 'extreme：默认请求极限魔法学院');
+assert.deepEqual(wire('tab=extreme&mutator=60203'), { slot: 'all', mode: 'coop', difficulty: 'extreme', days: 0, arenaId: 82012, month: '', mutator: 60203 });
 for (const tab of ['overview', 'maps']) assert.deepEqual(wire(`tab=${tab}`), whole, `${tab}：难度与地图格看全模式`);
 assert.deepEqual(wire('slot=front&difficulty=crazy&map=4&days=7'), { slot: 'front', mode: 'coop', difficulty: 'crazy', days: 7, arenaId: 4, month: '' });
 assert.deepEqual(wire('mode=other&days=7'), { slot: 'all', mode: 'other', difficulty: 'all', days: 7, arenaId: 0, month: '' });
 assert.deepEqual(wire('tab=overview&slot=front&difficulty=crazy&map=4&days=7'), { ...whole, days: 7, arenaId: 4 }, '难度这一格要看全部难度');
 assert.deepEqual(wire('tab=maps&difficulty=crazy&map=4&mode=pvp&month=2026-10'), { ...whole, month: '2026-10' }, '地图这一格要看全部地图');
 assert.equal(wire('hero=129&slot=front').slot, 'all', '一个角色的那一页要看四个号位');
-for (const tab of ['heroes', 'overview', 'maps', 'slots', 'synergy'] as const) assert.ok(filtersOf({ tab, hero: 0 }).includes('time'), `${tab} 都能换时间`);
+for (const tab of ['heroes', 'extreme', 'overview', 'maps', 'slots', 'synergy'] as const) assert.ok(filtersOf({ tab, hero: 0 }).includes('time'), `${tab} 都能换时间`);
 
 /* ---- 数字、排法和说法 ---- */
 const hero = (heroId: number, name: string, picks: number, more: Partial<Hero> = {}): Hero => ({

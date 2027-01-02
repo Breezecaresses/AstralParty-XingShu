@@ -14,7 +14,7 @@ namespace XingShuRuntime.Utilities;
 internal sealed class FriendChatPage
 {
     // How long it says that it is loading before it says that there is nothing.
-    private const float Loading = 4f;
+    private const double Loading = 4d;
 
     private sealed class PersonRow
     {
@@ -70,9 +70,12 @@ internal sealed class FriendChatPage
     private ChatSize _size;
     private ChatPlan _plan;
     private MatchPlan _here;
+    private double _openedAt, _lastScrollAt;
     private float _pixel;
-    private double _openedAt;
     private string _saidPlate = "", _saidPeople = "", _saidTalk = "", _saidPack = "", _myHead = "";
+    private List<CommunicateExpressionPack> _drawPacks = EmptyPacks;
+    private List<int> _drawExpressions = Nothing;
+    private static readonly List<CommunicateExpressionPack> EmptyPacks = new List<CommunicateExpressionPack>();
     private ChatFriend _with;
     private long _shown;
     private int _pack, _hoverRow = -1, _hoverCell = -1;
@@ -144,6 +147,7 @@ internal sealed class FriendChatPage
 
     private void Key(EventContext context)
     {
+        if (context?.inputEvent == null) return;
         KeyCode key = context.inputEvent.keyCode;
         if (key != KeyCode.Escape && key != KeyCode.Tab) return;
         context.StopPropagation();
@@ -175,7 +179,7 @@ internal sealed class FriendChatPage
     internal void Open(bool phone, bool writing)
     {
         _phone = phone;
-        _openedAt = ThinkingClock.RealSeconds();
+        _openedAt = _lastScrollAt = ThinkingClock.RealSeconds();
         _shown = -1L;
         _anew = true;
         // The keyboard of a phone covers half of the screen, so only whoever was writing gets it at once.
@@ -251,7 +255,7 @@ internal sealed class FriendChatPage
     {
         if (input.isDisposed) return;
         input.displayObject.DispatchEvent("onFocusOut", null);
-        if (Stage.inst.focus == input.displayObject) Stage.inst.focus = null;
+        if (Stage.inst != null && Stage.inst.focus == input.displayObject) Stage.inst.focus = null;
     }
 
     // What one may do on the page of the match.
@@ -266,9 +270,9 @@ internal sealed class FriendChatPage
 
     private int Limit => _desk.Match ? MatchLine.Limit : FriendChatSource.Limit;
 
-    internal bool Typing => Writes || Stage.inst.focus == _find.displayObject;
+    internal bool Typing => Writes || Stage.inst != null && Stage.inst.focus == _find.displayObject;
 
-    private bool Writes => Stage.inst.focus == _box.displayObject;
+    private bool Writes => Stage.inst != null && Stage.inst.focus == _box.displayObject;
 
     // Whose messages are on the screen, 0 as long as there are none.
     internal long Reading => _desk.Match ? 0L : Math.Max(0L, _shown);
@@ -377,7 +381,7 @@ internal sealed class FriendChatPage
 
     private static void Fit(GTextInput input, PanelBox box, float before, int size)
     {
-        if (box.W <= 0f && Stage.inst.focus == input.displayObject) Rest(input);
+        if (box.W <= 0f && Stage.inst != null && Stage.inst.focus == input.displayObject) Rest(input);
         PanelParts.Show(input, box.W > 0f);
         if (box.W <= 0f) return;
         TextFormat format = input.textFormat;
@@ -395,7 +399,7 @@ internal sealed class FriendChatPage
     {
         bool turn = FriendChatSource.Turn(out string whose, out int seat, out bool mine), watching = FriendChatSource.Watching;
         int unread = _source.News.All, here = _desk.Match ? 0 : _said.Unread;
-        bool typing = Typing, looking = Stage.inst.focus == _find.displayObject, match = _desk.Match, sends = match ? _said.CanType : _desk.With != 0L, secret = match && _said.To != 0L;
+        bool typing = Typing, looking = Stage.inst != null && Stage.inst.focus == _find.displayObject, match = _desk.Match, sends = match ? _said.CanType : _desk.With != 0L, secret = match && _said.To != 0L;
         _say.Clear();
         _say.Append(whose).Append(seat).Append(mine).Append(turn).Append(watching).Append(unread).Append(typing).Append(looking).Append(match).Append(here)
             .Append(_desk.All).Append(secret).Append(sends).Append(_pack).Append(_plan.HasPack && FriendChatSource.Pinned(_pack));
@@ -458,7 +462,7 @@ internal sealed class FriendChatPage
         right -= wide + (wide > 0f ? 24f : 0f);
         float room = right - at.X - 26f;
         string said = !turn ? "" : mine && !watching ? "现在是你的回合" : "现在是 " + whose + " 的回合";
-        int color = seat >= 0 ? StatsInk.Seat[seat] : PanelInk.Soft;
+        int color = seat >= 0 && seat < StatsInk.Seat.Length ? StatsInk.Seat[seat] : PanelInk.Soft;
         if (room < 110f || said.Length == 0)
         {
             _turn.Hide();
@@ -495,7 +499,7 @@ internal sealed class FriendChatPage
     {
         PanelBox find = _plan.Find;
         if (find.W <= 0f) return;
-        Framed(mesh, find, 13f, Stage.inst.focus == _find.displayObject ? 3f : 0f, ChatInk.Blue);
+        Framed(mesh, find, 13f, Stage.inst != null && Stage.inst.focus == _find.displayObject ? 3f : 0f, ChatInk.Blue);
         float radius = _size.Words * .3f, x = find.X + _size.Words * .85f, y = find.MiddleY - radius * .3f;
         mesh.Ring(x, y, radius - 1.6f, radius + 1.6f, 0f, 360f, ChatInk.Hint);
         mesh.Stroke(x + radius * .8f, y + radius * .8f, x + radius * 1.7f, y + radius * 1.7f, 1.9f, ChatInk.Hint);
@@ -536,6 +540,7 @@ internal sealed class FriendChatPage
 
     private void Search()
     {
+        if (!FriendChatSource.Possible) return;
         _desk.Wanted = _find.text ?? "";
         _people.Glide.To(0f);
         _saidPeople = "";
@@ -807,33 +812,36 @@ internal sealed class FriendChatPage
         return cell;
     }
 
-    private List<int> Expressions
+    private List<int> ExpressionsOf(List<CommunicateExpressionPack> packs)
     {
-        get
+        if (packs == null) return Nothing;
+        for (int i = 0; i < packs.Count; i++)
         {
-            foreach (CommunicateExpressionPack pack in FriendChatSource.Packs)
-                if (pack.PackId == _pack) return pack.GetExpressionList();
-            return Nothing;
+            CommunicateExpressionPack pack = packs[i];
+            if (pack != null && pack.PackId == _pack) return pack.GetExpressionList() ?? Nothing;
         }
+        return Nothing;
     }
 
     private static readonly List<int> Nothing = new List<int>();
 
     private void DrawCell(Cell cell, int index)
     {
+        if (index < 0 || index >= _drawExpressions.Count) return;
         float side = _plan.Cell;
         cell.Face.SetXY(index % _plan.Columns * side, index / _plan.Columns * side);
         cell.Plate.Mesh.Clear(_pixel);
         var at = new PanelBox(2f, 2f, side - 4f, side - 4f);
         if (index == _hoverCell) cell.Plate.Mesh.RoundRect(at, 14f, 0xECE7F5);
         cell.Plate.Paint(at);
-        cell.Picture.Show(FriendChatSource.Icon(Expressions[index]), at.Grow(-3f));
+        cell.Picture.Show(FriendChatSource.Icon(_drawExpressions[index]), at.Grow(-3f));
         PanelParts.Show(cell.Face, true);
     }
 
     private void DrawPack(Cell cell, int index)
     {
-        CommunicateExpressionPack pack = FriendChatSource.Packs[index];
+        if (index < 0 || index >= _drawPacks.Count) return;
+        CommunicateExpressionPack pack = _drawPacks[index];
         float side = _size.Strip;
         var at = new PanelBox(0f, 0f, side, side);
         cell.Face.SetXY(index * (side + 9f), 0f);
@@ -860,6 +868,7 @@ internal sealed class FriendChatPage
 
     private void Turn(Vector2 at)
     {
+        if (!FriendChatSource.Possible) return;
         int index = Mathf.FloorToInt(at.x / (_size.Strip + 9f));
         List<CommunicateExpressionPack> packs = FriendChatSource.Packs;
         if (index < 0 || index >= packs.Count) return;
@@ -873,6 +882,7 @@ internal sealed class FriendChatPage
 
     private void Pin()
     {
+        if (!FriendChatSource.Possible) return;
         FriendChatSource.Pin(_pack);
         _saidPack = "";
         _anew = true;
@@ -880,14 +890,16 @@ internal sealed class FriendChatPage
 
     private void Express(Vector2 at)
     {
+        if (!FriendChatSource.Possible) return;
         int column = Mathf.FloorToInt(at.x / _plan.Cell), index = column + Mathf.FloorToInt(at.y / _plan.Cell) * _plan.Columns;
-        List<int> expressions = Expressions;
+        List<int> expressions = ExpressionsOf(FriendChatSource.Packs);
         if (column < 0 || column >= _plan.Columns || index < 0 || index >= expressions.Count) return;
         if (_source.Send(_desk.With, FriendChatRules.Expression(expressions[index]))) Sent();
     }
 
     private void Send()
     {
+        if (!FriendChatSource.Possible) return;
         string text = FriendChatRules.Clean(_box.text, Limit);
         if (_desk.Match)
         {
@@ -918,6 +930,7 @@ internal sealed class FriendChatPage
 
     private void Typed()
     {
+        if (!FriendChatSource.Possible) return;
         string typed = _box.text ?? "", clean = FriendChatRules.Clean(typed, Limit);
         if (clean != typed)
         {
@@ -931,7 +944,9 @@ internal sealed class FriendChatPage
     // Moves the lists, and draws what comes into sight.
     private bool Scroll()
     {
-        float passed = Time.unscaledDeltaTime;
+        double now = ThinkingClock.RealSeconds();
+        float passed = _lastScrollAt > 0d ? (float)Math.Min(.1d, Math.Max(0d, now - _lastScrollAt)) : 0f;
+        _lastScrollAt = now;
         _people.Tick(passed);
         _talk.Tick(passed);
         bool drawn = false;
@@ -957,11 +972,13 @@ internal sealed class FriendChatPage
         hover = mouse.y < 0f || mouse.x < 0f ? -1 : Mathf.Min(_plan.Columns - 1, Mathf.FloorToInt(mouse.x / _plan.Cell)) + Mathf.FloorToInt(mouse.y / _plan.Cell) * _plan.Columns;
         bool cells = _cellsAnew || hover != _hoverCell;
         _hoverCell = hover;
-        int count = Expressions.Count;
+        _drawPacks = FriendChatSource.Packs;
+        _drawExpressions = ExpressionsOf(_drawPacks);
+        int count = _drawExpressions.Count;
         from = Mathf.Min(count, Mathf.FloorToInt(_grid.Glide.At / _plan.Cell) * _plan.Columns);
         to = Mathf.Min(count, Mathf.CeilToInt((_grid.Glide.At + _plan.PackGrid.H) / _plan.Cell) * _plan.Columns);
         drawn |= _cells.Show(from, to, cells, DrawCell);
-        count = FriendChatSource.Packs.Count;
+        count = _drawPacks.Count;
         float step = _size.Strip + 9f;
         from = Mathf.Clamp(Mathf.FloorToInt(_strip.Glide.At / step), 0, count);
         to = Mathf.Min(count, Mathf.CeilToInt((_strip.Glide.At + _plan.PackStrip.W) / step));

@@ -832,6 +832,9 @@ internal static class XingShuConfigKeys
 	internal const bool CreditGuardBlockBlacklistedDefault = true;
 	internal const string CreditGuardAutoKick = "XINGSHU_CREDIT_AUTO_KICK";
 	internal const bool CreditGuardAutoKickDefault = false;
+	// 自动移出单独的分数线；0 表示和标红用同一条
+	internal const string CreditGuardKickBelow = "XINGSHU_CREDIT_KICK_SCORE";
+	internal const int CreditGuardKickBelowDefault = 0;
 	internal const string CreditGuardAutoReady = "XINGSHU_CREDIT_AUTO_READY";
 	internal const bool CreditGuardAutoReadyDefault = true;
 	internal const string CreditGuardExtendRoomWait = "XINGSHU_CREDIT_EXTEND_ROOM_WAIT";
@@ -1256,6 +1259,12 @@ internal static class XingShuConfigKeys
 	// 角色专属模块（hero-tools）里的艾玛发牌隐藏：选牌弹窗右下角小眼睛收起查看棋盘
 	internal const string EmmaCardPeekEnabled = "XINGSHU_EMMA_CARD_PEEK_ENABLED";
 	internal const bool EmmaCardPeekEnabledDefault = true;
+
+	// 角色专属模块（hero-tools）里的希罗战斗中看进度：倒下会推进到哪里、接下来谁来
+	internal const string HiroCourseEnabled = "XINGSHU_HIRO_COURSE_ENABLED";
+	internal const bool HiroCourseEnabledDefault = true;
+	internal const string HiroCourseStyle = "XINGSHU_HIRO_COURSE_STYLE";
+	internal const string HiroCourseSize = "XINGSHU_HIRO_COURSE_SIZE";
 
 	// 局内聊天独立模块（friend-chat：对局菜单里和这局的人、好友聊天）
 	internal const string FriendChatEnabled = "XINGSHU_FRIEND_CHAT_ENABLED";

@@ -597,10 +597,22 @@ li + li > .xsr-row::before {
   background: var(--xs-line);
 }
 
-.xsr-row > :not(.xsr-tile, .xsr-go) {
+.xsr-row[data-has-mutators] {
+  height: auto;
+  min-height: 60px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.xsr-row > :not(.xsr-tile, .xsr-go, .xsr-mutators) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.xsr-mutators {
+  grid-column: 2 / -1;
+  padding-top: 6px;
 }
 
 .xsr-row > strong {
