@@ -9,7 +9,8 @@ namespace XingShuRuntime.Utilities;
 
 /// <summary>
 /// Shows a new medal over the lobby, once, and takes itself away. BallParade says where everything is. Nothing of it can be
-/// clicked: a click goes where it would have gone, and ends this early.
+/// clicked: a click goes where it would have gone, and ends this early. Most medals only hop out of the ball, which is BallHop;
+/// that is in nobody's way, so a click does not end it.
 /// </summary>
 internal sealed class MedalParadeView : MonoBehaviour
 {
@@ -17,14 +18,18 @@ internal sealed class MedalParadeView : MonoBehaviour
     private const int Order = 30995;
     private const float High = 1080f;
     // In milliseconds, and in seconds how often it is looked whether something has come up.
-    private const double Beat = 50, LookAgain = .1;
+    private const double Beat = 50, LookAgain = .1, Still = .5;
     // Before that there is nothing of it but a little shade, so it can be gone at once.
     private const double Nothing = 300;
-    private const int Ink = 0x0E0B15, Panel = 0x221E2E, Yellow = 0xFFC83D, Pink = 0xA3154F;
+    private const int Ink = 0x0E0B15, Panel = 0x221E2E, Yellow = 0xFFC83D, Pink = 0xA3154F, Rim = 0x4A4262;
     // The lines along the bar, from its edge, and how long one dash and the gap after it are.
     private const float Line = 6f, Stripe = 18f, Dash = 24f, DashLong = 120f;
     // How far the dashes run in a millisecond.
     private const double DashRuns = .5;
+
+    // For the units of a computer and of a phone. The pictures of them are kept.
+    private static readonly CenterPlate[] Plates = { PlateOf(BallHop.UnitOf(false)), PlateOf(BallHop.UnitOf(true)) };
+    private static readonly Outline[] NoEdges = new Outline[0];
 
     private readonly BallParade _parade = new BallParade();
     private readonly BallSheet _face = new BallSheet(), _light = new BallSheet();
@@ -39,12 +44,19 @@ internal sealed class MedalParadeView : MonoBehaviour
     private BallMedal _what;
     private BallCoin _coin;
     private bool _mobile, _leaves;
-    private double _from = -1, _beat = -1, _looked;
+    private double _from = -1, _beat = -1, _looked, _drawn;
     // What was drawn last.
     private double _spin = double.NaN, _sheen;
 
-    /// <summary>line: what stands below the name. Null if it could not be made.</summary>
-    internal static MedalParadeView Begin(BallMedal medal, string line)
+    // Only for the small one, or null.
+    private BallHop _hop;
+    private BallHop.Room _room;
+    private RectTransform _clip;
+    private Image _plate;
+    private double _hopLeaves = BallHop.Leaves;
+
+    /// <summary>line: what stands below the name. small: it only hops out of the ball. Null if it could not be made.</summary>
+    internal static MedalParadeView Begin(BallMedal medal, string line, bool small)
     {
         GameObject go = null;
         try
@@ -52,7 +64,7 @@ internal sealed class MedalParadeView : MonoBehaviour
             go = new GameObject("XINGSHU_MedalParade", typeof(RectTransform));
             DontDestroyOnLoad(go);
             MedalParadeView view = go.AddComponent<MedalParadeView>();
-            view.Build(medal, line);
+            view.Build(medal, line, small);
             return view;
         }
         catch (Exception error)
@@ -63,7 +75,7 @@ internal sealed class MedalParadeView : MonoBehaviour
         }
     }
 
-    private void Build(BallMedal medal, string line)
+    private void Build(BallMedal medal, string line, bool small)
     {
         _what = medal;
         _coin = BallCoin.Of(medal.Art, medal.Tier);
@@ -72,6 +84,11 @@ internal sealed class MedalParadeView : MonoBehaviour
         _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         _canvas.sortingOrder = Order;
         _canvas.scaleFactor = Screen.height / High;
+        if (small)
+        {
+            BuildHop(line);
+            return;
+        }
 
         _shade = Box(gameObject, "shade", 0x000000);
         Fill(_shade.rectTransform, 0f, 0f);
@@ -104,11 +121,39 @@ internal sealed class MedalParadeView : MonoBehaviour
         }
         _flash = Box(gameObject, "flash", 0xFFFFFF);
         Fill(_flash.rectTransform, 0f, 0f);
-        _name = Words("name", medal.Name, out _nameEdges);
+        _name = Words(gameObject, "name", medal.Name);
+        _nameEdges = Edges(_name);
         _name.rectTransform.localRotation = Quaternion.Euler(0f, 0f, BallParade.NameTilt);
-        _line = Words("line", line, out _lineEdges);
+        _line = Words(gameObject, "line", line);
+        _lineEdges = Edges(_line);
         Draw(0);
     }
+
+    private void BuildHop(string line)
+    {
+        _hop = new BallHop(_mobile);
+        // The plate goes on behind the medal and ends in its middle.
+        _clip = Cornered(XingShuUIFactory.CreateUIObject("words", gameObject));
+        _clip.gameObject.AddComponent<RectMask2D>();
+        _plate = Box(_clip.gameObject, "plate", 0xFFFFFF);
+        _plate.sprite = CenterPaint.Plate(Plates[_mobile ? 1 : 0]);
+        _plate.type = Image.Type.Sliced;
+        Cornered(_plate.gameObject);
+        _name = Words(_clip.gameObject, "name", _what.Name);
+        _line = Words(_clip.gameObject, "line", line);
+        foreach (Text text in new[] { _name, _line })
+        {
+            text.alignment = TextAnchor.MiddleLeft;
+            text.rectTransform.pivot = new Vector2(0f, .5f);
+        }
+        _medal = Picture(gameObject, "medal");
+        _medalAt = At(_medal.gameObject);
+        Measure();
+        DrawHop(0);
+    }
+
+    private static CenterPlate PlateOf(float unit) =>
+        new CenterPlate(Panel, BallHop.Round * unit, 2f * BallHop.Edge * unit, CenterPlate.All, Ink, BallHop.Edge * unit, Rim, BallHop.Edge * unit);
 
     // ── Parts ──
 
@@ -147,6 +192,14 @@ internal sealed class MedalParadeView : MonoBehaviour
         return at;
     }
 
+    // The same, but by its upper left corner.
+    private static RectTransform Cornered(GameObject thing)
+    {
+        RectTransform at = At(thing);
+        at.pivot = new Vector2(0f, 1f);
+        return at;
+    }
+
     private RawImage Dashes(string name, float end)
     {
         RawImage image = Picture(_bar.gameObject, name);
@@ -160,9 +213,9 @@ internal sealed class MedalParadeView : MonoBehaviour
         return image;
     }
 
-    private Text Words(string name, string says, out Outline[] edges)
+    private static Text Words(GameObject parent, string name, string says)
     {
-        GameObject go = XingShuUIFactory.CreateUIObject(name, gameObject);
+        GameObject go = XingShuUIFactory.CreateUIObject(name, parent);
         At(go);
         Text text = go.AddComponent<Text>();
         text.raycastTarget = false;
@@ -172,10 +225,15 @@ internal sealed class MedalParadeView : MonoBehaviour
         text.verticalOverflow = VerticalWrapMode.Overflow;
         text.font = CenterType.FontOf(says, false);
         text.text = says;
-        // One of them only goes to the corners. Two fill what is between.
-        edges = new[] { go.AddComponent<Outline>(), go.AddComponent<Outline>() };
-        foreach (Outline edge in edges) edge.effectColor = Of(Ink, 1f);
         return text;
+    }
+
+    private static Outline[] Edges(Text text)
+    {
+        // One of them only goes to the corners. Two fill what is between.
+        Outline[] edges = { text.gameObject.AddComponent<Outline>(), text.gameObject.AddComponent<Outline>() };
+        foreach (Outline edge in edges) edge.effectColor = Of(Ink, 1f);
+        return edges;
     }
 
     private static void Say(Text text, Outline[] edges, int color, float x, float y, float size, float scale, float alpha)
@@ -198,8 +256,16 @@ internal sealed class MedalParadeView : MonoBehaviour
         {
             double now = ThinkingClock.RealSeconds();
             // Whatever it took to make it does not count.
-            if (_from < 0) _from = _looked = now;
+            if (_from < 0) _from = _looked = _drawn = now;
+            // The game was in the background or stood still: it goes on from there.
+            if (now - _drawn > Still) _from += now - _drawn;
+            _drawn = now;
             double t = (now - _from) * 1000.0;
+            if (_hop != null)
+            {
+                GoOn(t, now);
+                return;
+            }
             if (!_leaves && (t < 0 || Ends(now)))
             {
                 _leaves = true;
@@ -225,11 +291,28 @@ internal sealed class MedalParadeView : MonoBehaviour
         }
     }
 
+    private void GoOn(double t, double now)
+    {
+        if (!_leaves && (t < 0 || AssistBallGUI.BallCarried || Covered(now)))
+        {
+            _leaves = true;
+            if (t < BallHop.Named) AssistBallGUI.ParadeCut();
+            _hopLeaves = Math.Min(t, BallHop.Leaves);
+        }
+        if (t < 0 || t >= _hopLeaves + BallHop.Going) End();
+        else DrawHop(t);
+    }
+
     private bool Ends(double now)
     {
         if (Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1)) return true;
         for (int i = 0; i < Input.touchCount; i++)
             if (Input.GetTouch(i).phase == TouchPhase.Began) return true;
+        return Covered(now);
+    }
+
+    private bool Covered(double now)
+    {
         if (now - _looked < LookAgain) return false;
         _looked = now;
         return !AssistBallGUI.ParadeMayStay;
@@ -275,21 +358,8 @@ internal sealed class MedalParadeView : MonoBehaviour
         if (_medal.enabled != medal) _medal.enabled = medal;
         if (medal)
         {
-            double beat = Math.Floor(t / Beat);
-            if (beat != _beat && (_parade.Spin != _spin || _parade.Sheen != _sheen))
-            {
-                _beat = beat;
-                _spin = _parade.Spin;
-                _sheen = _parade.Sheen;
-                _coin.Paint(_spin, _sheen);
-                _face.Paint(_coin.Ink, _coin.Side, _coin.Side);
-            }
-            // As large as it is once it has come down. Another picture for each size on the way would take too long.
-            _face.Soft(_medal, BallParade.Cell(_mobile) * scale);
-            _medalAt.anchoredPosition = new Vector2(_parade.MedalX, -_parade.MedalY);
-            _medalAt.sizeDelta = new Vector2(_parade.MedalSide, _parade.MedalSide);
-            _medalAt.localScale = new Vector3(_parade.MedalWide, _parade.MedalHigh, 1f);
-            _medalAt.localRotation = Quaternion.Euler(0f, 0f, -_parade.MedalRoll);
+            Turn(t, _parade.Spin, _parade.Sheen, BallParade.Cell(_mobile) * scale);
+            Stand(_parade.MedalX, _parade.MedalY, _parade.MedalSide, _parade.MedalWide, _parade.MedalHigh, _parade.MedalRoll);
         }
 
         for (int i = 0; i < _sparks.Length; i++)
@@ -306,6 +376,83 @@ internal sealed class MedalParadeView : MonoBehaviour
 
         Say(_name, _nameEdges, BallCoin.Color(_what.Tier), _parade.NameX, _parade.NameY, _parade.NameSize, _parade.NameScale, _parade.NameAlpha);
         Say(_line, _lineEdges, 0xFFFFFF, _parade.NameX, _parade.LineY, _parade.LineSize, 1f, _parade.LineAlpha);
+    }
+
+    private void Turn(double t, double spin, double sheen, float cell)
+    {
+        double beat = Math.Floor(t / Beat);
+        if (beat != _beat && (spin != _spin || sheen != _sheen))
+        {
+            _beat = beat;
+            _spin = spin;
+            _sheen = sheen;
+            _coin.Paint(_spin, _sheen);
+            _face.Paint(_coin.Ink, _coin.Side, _coin.Side);
+        }
+        // As large as it is once it has come down. Another picture for each size on the way would take too long.
+        _face.Soft(_medal, cell);
+    }
+
+    private void Stand(float x, float y, float side, float wide, float high, float roll)
+    {
+        _medalAt.anchoredPosition = new Vector2(x, -y);
+        _medalAt.sizeDelta = new Vector2(side, side);
+        _medalAt.localScale = new Vector3(wide, high, 1f);
+        _medalAt.localRotation = Quaternion.Euler(0f, 0f, -roll);
+    }
+
+    // The characters are rounded to whole pixels, so this is not the same on every screen.
+    private void Measure()
+    {
+        _name.fontSize = CenterType.SizeOf(_hop.NameSize);
+        _line.fontSize = CenterType.SizeOf(_hop.LineSize);
+        _hop.Words = Mathf.Max(_name.preferredWidth, _line.preferredWidth);
+    }
+
+    private void DrawHop(double t)
+    {
+        float scale = Mathf.Max(.1f, Screen.height / High);
+        if (_canvas.scaleFactor != scale)
+        {
+            _canvas.scaleFactor = scale;
+            Measure();
+        }
+        _room.Width = Screen.width / scale;
+        _room.Pixel = 1f / scale;
+        Rect safe = XingShuMobileUIHelper.SafeGUIRect(scale), ball = AssistBallGUI.BallShare;
+        _room.Left = safe.xMin;
+        _room.Top = safe.yMin;
+        _room.Right = safe.xMax;
+        _room.Bottom = safe.yMax;
+        // It goes back to where the ball was if that is gone.
+        if (ball.width > 0f)
+        {
+            _room.BallX = ball.center.x * _room.Width;
+            _room.BallY = ball.center.y * High;
+            _room.BallR = ball.height * High * .5f;
+        }
+        _hop.Step(t, _hopLeaves, _room);
+
+        bool plate = _hop.PlateW > 0f;
+        if (_clip.gameObject.activeSelf != plate) _clip.gameObject.SetActive(plate);
+        if (plate)
+        {
+            // Of what goes on behind the medal nothing is seen, so that is as long as it is high.
+            float around = BallHop.Around * _hop.Unit, high = BallHop.High * _hop.Unit, reach = CenterRaster.Reach(Plates[_mobile ? 1 : 0]), behind = high;
+            float left = _hop.Mirrored ? _hop.PlateX : _hop.PlateX - _hop.PlateW - around, top = _hop.PlateY - high * .5f - around;
+            _clip.anchoredPosition = new Vector2(left, -top);
+            _clip.sizeDelta = new Vector2(_hop.PlateW + around, high + 2f * around);
+            _plate.rectTransform.anchoredPosition = new Vector2((_hop.Mirrored ? -behind : around) - reach, reach - around);
+            _plate.rectTransform.sizeDelta = new Vector2(_hop.PlateW + behind + 2f * reach, high + 2f * reach);
+            Say(_name, NoEdges, BallCoin.Color(_what.Tier), _hop.NameX - left, _hop.NameY - top, _hop.NameSize, 1f, _hop.Alpha);
+            Say(_line, NoEdges, 0xFFFFFF, _hop.NameX - left, _hop.LineY - top, _hop.LineSize, 1f, _hop.Alpha);
+        }
+
+        bool medal = _hop.MedalSide > 1f;
+        if (_medal.enabled != medal) _medal.enabled = medal;
+        if (!medal) return;
+        Turn(t, _hop.Spin, _hop.Sheen, BallHop.Cell(_mobile) * scale);
+        Stand(_hop.MedalX, _hop.MedalY, _hop.MedalSide, _hop.MedalWide, _hop.MedalHigh, _hop.MedalRoll);
     }
 
     private static void Shade(Image image, int color, float alpha)

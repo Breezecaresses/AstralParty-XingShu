@@ -35,7 +35,7 @@ internal sealed partial class AssistBallGUI
 
 	private int _greetClicks, _greetDay, _birthdayDay, _today, _showDay;
 
-	private bool _greetRead, _greetOn, _won;
+	private bool _greetRead, _greetOn, _medalOn, _won;
 	private int _treat = -1, _treatsLeft;
 	private readonly BallOnlookers _onlookers = new BallOnlookers();
 	private Vector3 _mouseWas;
@@ -63,7 +63,7 @@ internal sealed partial class AssistBallGUI
 			{
 				if (_lobbySince < 0) _lobbySince = now;
 				DateTime today = DateTime.Now;
-				if (BallDays.NewYear(today) && today.Day == 7 && now >= WinsStand && WinsAreOld(now)) AskWins(now);
+				if (_greetOn && BallDays.NewYear(today) && today.Day == 7 && now >= WinsStand && WinsAreOld(now)) AskWins(now);
 			}
 		}
 		if (!ReferenceEquals(_parade, null))
@@ -106,6 +106,8 @@ internal sealed partial class AssistBallGUI
 			// Not between the clicks of somebody who wants to see it again. The small things wait for this as well.
 			if (now - _lobbySince < LobbyCalm || Math.Abs(now - _greetClickAt) <= ClickAgain) return;
 			if (TellsMedal(now)) return;
+			// Then only a medal could have been waited for.
+			if (!_greetOn) return;
 			show = Due(day, now);
 			// The game may have opened a window since it was last looked at.
 			if (show != null)
@@ -261,10 +263,12 @@ internal sealed partial class AssistBallGUI
 			_greetOn = XingShuConfigService.GetBool(XingShuConfigKeys.AssistGreeting, XingShuConfigKeys.AssistGreetingDefault);
 			_greetDay = XingShuConfigService.GetInt(XingShuConfigKeys.AssistGreetingDay, 0);
 			_birthdayDay = XingShuConfigService.GetInt(XingShuConfigKeys.AssistBirthdayDay, 0);
+			_medalOn = MedalsShow;
 			_greetRead = true;
+			if (!_medalOn && Case.Untold) KeepCase();
 		}
 		// A medal can come from a match that went on until the holiday was over.
-		return _greetOn && (BallDays.Any(DateTime.Now) || !ReferenceEquals(_parade, null) || Case.Untold) && LobbyIsFree();
+		return (_greetOn && BallDays.Any(DateTime.Now) || _medalOn && (!ReferenceEquals(_parade, null) || Case.Untold)) && LobbyIsFree();
 	}
 
 	private static bool LobbyIsFree()
@@ -332,8 +336,12 @@ internal sealed partial class AssistBallGUI
 		}
 	}
 
+	private static bool MedalsShow => XingShuConfigService.GetBool(XingShuConfigKeys.AssistMedalShow, XingShuConfigKeys.AssistMedalShowDefault);
+
 	private static void KeepCase()
 	{
+		// Whoever does not want to see them is not told later either. In the collection they are still new.
+		if (_case.Untold && !MedalsShow) _case.Tell(out _);
 		XingShuConfigService.SetString(XingShuConfigKeys.AssistGreetingMedals, _case.ToString());
 		XingShuConfigService.Save();
 	}
@@ -353,15 +361,18 @@ internal sealed partial class AssistBallGUI
 	/// <summary>Nothing has come up that the new medal would be in the way of.</summary>
 	internal static bool ParadeMayStay => Instance != null && Instance._ballRootObj != null && Instance._ballRootObj.activeInHierarchy && !Instance.BallOpen && LobbyIsFree();
 
-	// However many there are, it is one parade. True if it has begun.
+	/// <summary>The ball is on its way to another place.</summary>
+	internal static bool BallCarried => Instance != null && Instance._isDragging && Instance._hasMoved;
+
+	// However many there are, it is one parade, and a small one unless the best of them is a great one. True if it has begun.
 	private bool TellsMedal(double now)
 	{
 		if (now < _tellsAfter && _tellsAfter - now <= TellsAgain || !Case.Untold || !_onlookers.InFront) return false;
-		if (!CanGreet()) return false;
+		if (!CanGreet() || !_medalOn) return false;
 		BallMedal medal = Case.Tell(out int others);
 		// Before it is shown, so that it does not come again and again if something goes wrong.
 		KeepCase();
-		_parade = MedalParadeView.Begin(medal, medal.TierName + (others > 0 ? " · 另有 " + others + " 枚" : " · 第 " + Case.Total + " 枚"));
+		_parade = MedalParadeView.Begin(medal, medal.TierName + (others > 0 ? " · 另有 " + others + " 枚" : " · 第 " + Case.Total + " 枚"), medal.Tier < BallMedal.Legend);
 		return !ReferenceEquals(_parade, null);
 	}
 
@@ -388,7 +399,7 @@ internal sealed partial class AssistBallGUI
 		// Those who go on clicking do not end it, nor begin it again.
 		if (quick && (show is BallBirthday || show is BallLion || show is BallPlaylet)) return true;
 		if (_greetClicks < ClicksToGreet) return false;
-		if (_lobbySince < 0) return false;
+		if (!_greetOn || _lobbySince < 0) return false;
 		DateTime day = DateTime.Now;
 		if (!BallDays.Any(day)) return false;
 		show = ReferenceEquals(_parade, null) ? Wanted(day, now, true) : null;
