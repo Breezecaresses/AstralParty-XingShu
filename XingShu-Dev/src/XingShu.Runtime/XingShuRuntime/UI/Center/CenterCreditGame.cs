@@ -60,6 +60,7 @@ internal sealed class CenterCreditGame : CenterCreditSource
         who.Quits = known.GiveUpCount;
         who.Likes = known.LikesCount;
         who.Blocks = known.BlacklistCount;
+        who.Note = who.Credit.Note;
         who.Tags = known.TagsText.Replace(" · ", "，");
     }
 
@@ -105,7 +106,7 @@ internal sealed class CenterCreditGame : CenterCreditSource
     // ── What can be done ──
 
     internal override void Like(CenterPerson who, Action<string> done) => Guard.LikePlayer(Number(who.Id), done);
-    internal override void Block(CenterPerson who, bool block, Action<string> done) => Guard.SetBlacklisted(Number(who.Id), block, who.Note ?? "", done);
+    internal override void Block(CenterPerson who, bool block, string note, Action<string> done) => Guard.SetBlacklisted(Number(who.Id), block, note ?? "", done);
     internal override void Report(CenterPerson who, string reason, string words, Action<string> done) => Guard.SubmitFeedback(Number(who.Id), who.Name, reason, words, done);
     internal override void Remove(CenterPerson who, Action<string> done) => done(Guard.KickPeer(Number(who.Id)));
     internal override bool HasReplay(CenterPerson who) => Guard.HasReplayWith(Number(who.Id));
@@ -228,7 +229,8 @@ internal sealed class CenterCreditGame : CenterCreditSource
             foreach (CreditGuardRuntime.BlacklistEntryModel entry in entries)
             {
                 CenterPerson who = Of(entry.TargetUid, entry.TargetNick);
-                who.Note = entry.Note;
+                who.Note = who.Credit.Note = entry.Note;
+                who.Credit.Blacklisted = true;
                 all.Add(who);
             }
             return all;

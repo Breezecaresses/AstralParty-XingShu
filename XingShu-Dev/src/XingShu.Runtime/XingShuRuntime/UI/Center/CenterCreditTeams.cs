@@ -294,11 +294,16 @@ internal sealed partial class CenterWindow
         float x = Border + 28f, w = PageWidth - 2f * Border - 56f, y = low + 18f;
         List<CenterPerson> all = credit.Blocked;
         window.Words(!SignedIn(credit) || all == null || all.Count == 0 ? "黑名单" : "你拉黑了 " + all.Count + " 个人", x, y, 420f, 44f, 24f, CenterInk.White);
-        DrawCreditNews(window, x + 440f, y + 2f, w - 440f);
+        if (_noted == null) DrawCreditNews(window, x + 440f, y + 2f, w - 440f);
         y += 46f;
         Line(window, "遇到这些人时，选人界面和房间里会标红。", x, y, w, 30f, 17f, CenterInk.Soft);
         y += 44f;
         if (NeedsAccount(window, credit, x, y, w, "查看黑名单")) return;
+        if (_noted != null)
+        {
+            DrawNote(window, credit, x, y + 10f, Math.Min(w, 900f), true);
+            return;
+        }
         if (all == null || all.Count == 0)
         {
             Nothing(window, x, y, w, bottom - y - 28f, all != null ? "没有拉黑任何人" : credit.BlockedTrouble != null ? "没有查到" : "正在查询", all == null ? credit.BlockedTrouble != null ? credit.BlockedTrouble + "，稍后会自动再试。" : "稍等一下，马上就好。" : "在“房间里的人”里选一名玩家，点“拉黑”就会加进来。");
@@ -314,18 +319,25 @@ internal sealed partial class CenterWindow
             CenterNode row = scroll.Group(i % 2 * (cell + 12f), i / 2 * (High + Gap), cell, High, who.Id);
             row.Plate = CenterPlate.PickOff;
             row.Solid = true;
-            float room = cell - button - 56f;
+            string change = NoteLabel(who);
+            float note = ButtonWidth(change), room = cell - button - note - 66f;
             row.Words(Cut(who.Name, 21f, room), 20f, 9f, room, 36f, 21f, CenterInk.White);
             string about = "信誉 " + who.Credit.Score + "，拔线率 " + Utilities.PickWords.Percent(who.Credit.QuitRate) + (string.IsNullOrEmpty(who.Note) ? "" : "，" + who.Note);
             Line(row, Cut(about, 17f, room), 20f, 44f, room, 30f, 17f, CenterInk.Soft);
+            ButtonAt(row, change, cell - button - note - 26f, 16f, note, 52f, false, () => BeginNote(who));
             ButtonAt(row, "解除拉黑", cell - button - 16f, 16f, button, 52f, false, () => Unblock(credit, who));
         }
     }
 
     // Also told, and to be undone, when the list is not looked at any more.
-    private void Unblock(CenterCreditSource credit, CenterPerson who) => Try("解除拉黑", done => credit.Block(who, false, wrong =>
+    private void Unblock(CenterCreditSource credit, CenterPerson who)
     {
-        done(wrong);
-        if (wrong == null) Say("已解除拉黑 " + who.Name, () => credit.Block(who, true, again => Say(again ?? "已重新拉黑 " + who.Name)));
-    }), null);
+        // The list forgets it together with the player.
+        string note = who.Note;
+        Try("解除拉黑", done => credit.Block(who, false, null, wrong =>
+        {
+            done(wrong);
+            if (wrong == null) Say("已解除拉黑 " + who.Name, () => credit.Block(who, true, note, again => Say(again ?? "已重新拉黑 " + who.Name)));
+        }), null);
+    }
 }

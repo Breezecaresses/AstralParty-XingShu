@@ -31,6 +31,11 @@ internal sealed partial class CenterWindow
     private bool _reporting;
     private int _reportReason = -1;
     private string _reportWords = "";
+    // Another form: why this one is blocked. Somebody from the room, or from the blacklist.
+    private CenterPerson _noted;
+    private string _noteWords = "";
+    private static readonly string[] NoteNames = { "挂机摆烂", "故意坑队友", "经常拔线", "疑似作弊", "玩不到一起" };
+    private const int NoteLength = 40;
     // What is being done, and what came of the last thing. It goes with whom it was about.
     private string _creditBusy, _creditWhat, _creditNews;
     private bool _creditWell;
@@ -87,7 +92,8 @@ internal sealed partial class CenterWindow
     {
         _reporting = false;
         _reportReason = -1;
-        _reportWords = "";
+        _reportWords = _noteWords = "";
+        _noted = null;
         Stale = true;
     }
 
@@ -152,6 +158,8 @@ internal sealed partial class CenterWindow
     private void DrawCrediting(CenterNode root)
     {
         CenterCreditSource credit = _world.Credit;
+        // It would be that of somebody else after the next sign-in.
+        if (_noted != null && !SignedIn(credit)) CloseReport();
         CenterNode shade = root.Group(0f, 0f, _width, _height, "shade");
         shade.Plate = Shade;
         shade.Alpha = .62f;
@@ -379,15 +387,21 @@ internal sealed partial class CenterWindow
         DrawScore(window, known, x + w - Score, y, Score, Head, 58f, 18f);
         y += Head + 20f;
 
-        y = DrawAgainst(window, known, x, y, w) + 16f;
+        // Everything fits below one another when all speaks against somebody and the host may remove them as well.
+        y = DrawAgainst(window, credit, who, x, y, w) + 14f;
         if (_reporting && !known.Me)
         {
             DrawReport(window, credit, who, x, y, w);
             return;
         }
+        if (_noted != null && !known.Me)
+        {
+            DrawNote(window, credit, x, y, w, false);
+            return;
+        }
         if (!known.Asking)
         {
-            const float Gap = 10f, High = 96f;
+            const float Gap = 10f, High = 88f;
             string[] numbers = { known.Matches.ToString(), PickWords.Percent(known.QuitRate), who.Likes.ToString(), who.Blocks.ToString() };
             string[] names = { "记录的对局", "拔线率，拔过 " + who.Quits + " 局", "收到的赞", "被拉黑的次数" };
             float cell = (w - 3f * Gap) / 4f;
@@ -395,18 +409,46 @@ internal sealed partial class CenterWindow
             {
                 CenterNode fact = window.Group(x + i * (cell + Gap), y, cell, High);
                 fact.Plate = CenterPlate.PickOff;
-                fact.Words(numbers[i], 0f, 13f, cell, 42f, 32f, i == 1 && known.TooMany && !known.Me ? CenterInk.AlarmSoft : CenterInk.White, CenterAlign.Middle);
-                Line(fact, names[i], 0f, 57f, cell, 26f, 16f, CenterInk.Soft, CenterAlign.Middle);
+                fact.Words(numbers[i], 0f, 9f, cell, 42f, 32f, i == 1 && known.TooMany && !known.Me ? CenterInk.AlarmSoft : CenterInk.White, CenterAlign.Middle);
+                Line(fact, names[i], 0f, 52f, cell, 26f, 16f, CenterInk.Soft, CenterAlign.Middle);
             }
-            y += High + 24f;
+            y += High + Gap;
+            if (known.Parts != null) y += DrawParts(window, known.Parts, x, y, w) + Gap;
+            y += 8f;
         }
         if (known.Me) return;
         DrawDeeds(window, credit, who, left, x, y, w);
     }
 
-    // What speaks against somebody, compared with what the player has set.
-    private float DrawAgainst(CenterNode window, PickPlayer known, float x, float y, float w)
+    // How the score comes about, from left to right.
+    private float DrawParts(CenterNode window, PickParts parts, float x, float y, float w)
     {
+        const float High = 42f;
+        string[] names = { "起始", "拔线", "打完对局", "点赞", "社区风险", "管理员" };
+        int[] numbers = { parts.Base, parts.Quits, parts.Finished, parts.Likes, parts.Risk, parts.Staff };
+        CenterNode tray = window.Group(x, y, w, High);
+        tray.Plate = CenterPlate.Tray;
+        // As much air around each of them as around the others, so that a long one does not touch the next one.
+        var wide = new float[names.Length];
+        float left = w - 24f;
+        for (int i = 0; i < names.Length; i++) left -= wide[i] = Wide(names[i], 16f, true) + 8f + Wide(PartWords(i, numbers[i]), 18f) + 2f;
+        float air = left / (names.Length - 1), at = 12f;
+        for (int i = 0; i < names.Length; i++)
+        {
+            float name = Wide(names[i], 16f, true) + 2f, number = wide[i] - name - 6f;
+            Line(tray, names[i], at, 0f, name, High, 16f, CenterInk.Soft);
+            tray.Words(PartWords(i, numbers[i]), at + name + 6f, 0f, number, High, 18f, i == 0 ? CenterInk.White : numbers[i] < 0 ? CenterInk.AlarmSoft : numbers[i] > 0 ? CenterInk.Yellow : CenterInk.Faint);
+            at += wide[i] + air;
+        }
+        return High;
+    }
+
+    private static string PartWords(int at, int number) => at == 0 ? PickWords.Number(number) : PickWords.Signed(number);
+
+    // What speaks against somebody, compared with what the player has set.
+    private float DrawAgainst(CenterNode window, CenterCreditSource credit, CenterPerson who, float x, float y, float w)
+    {
+        PickPlayer known = who.Credit;
         const float LineHigh = 30f;
         List<string> lines = PickWords.Against(known);
         bool risky = known.Reason != PickReason.None;
@@ -422,8 +464,17 @@ internal sealed partial class CenterWindow
             tag.Plate = CenterPlate.Picked;
             tag.Words(PickWords.Label(known.Reason), 0f, 0f, label - 14f, 34f, 19f, CenterInk.OnYellow, CenterAlign.Middle);
         }
+        float room = w - 40f - label;
+        // Beside the first line, which says that they are blocked.
+        if (known.Blacklisted && !known.Me && !known.Asking && SignedIn(credit) && _noted == null && !_reporting)
+        {
+            string change = NoteLabel(who);
+            float link = Wide(change, 17f) + 2f;
+            Link(window, change, x + w - 20f - link, y + 8f, 44f, 17f, () => BeginNote(who));
+            room -= link + 16f;
+        }
         for (int i = 0; i < lines.Count; i++)
-            Line(window, lines[i], x + 20f + label, y + 12f + i * LineHigh, w - 40f - label, LineHigh + 6f, 18f, risky ? CenterInk.White : CenterInk.Soft);
+            Line(window, Cut(lines[i], 18f, room), x + 20f + label, y + 12f + i * LineHigh, room, LineHigh + 6f, 18f, risky ? CenterInk.White : CenterInk.Soft);
         return y + h;
     }
 
@@ -441,7 +492,10 @@ internal sealed partial class CenterWindow
             Deed(window, x, y, cell, High, who.Liked ? "已点赞" : "点赞", who.Liked ? "感谢你的评价" : "觉得合作愉快", who.Liked, () =>
                 Try("点赞", done => credit.Like(who, done), "已给 " + who.Name + " 点赞"));
             Deed(window, x + cell + Gap, y, cell, High, blocked ? "解除拉黑" : "拉黑", blocked ? "现在在你的黑名单里" : "以后遇到会标红", blocked, () =>
-                Try(blocked ? "解除拉黑" : "拉黑", done => credit.Block(who, !blocked, done), blocked ? "已把 " + who.Name + " 移出黑名单" : "已拉黑 " + who.Name + "，以后遇到会标红"));
+            {
+                if (!blocked) BeginNote(who);
+                else Try("解除拉黑", done => credit.Block(who, false, null, done), "已把 " + who.Name + " 移出黑名单");
+            });
             Deed(window, x + 2f * (cell + Gap), y, cell, High, "反馈", "告诉星枢管理员", false, () =>
             {
                 if (_creditBusy != null) return;
@@ -501,6 +555,64 @@ internal sealed partial class CenterWindow
         }
         credit.StopFollowing();
         ForgetNews();
+    }
+
+    // ── Why somebody is blocked ──
+
+    private static string NoteLabel(CenterPerson who) => string.IsNullOrEmpty(who.Note) ? "写原因" : "改原因";
+
+    private void BeginNote(CenterPerson who)
+    {
+        if (_creditBusy != null) return;
+        ForgetNews();
+        _noted = who;
+        _noteWords = who.Credit.Blacklisted ? who.Note ?? "" : "";
+    }
+
+    // One of the usual ones is written down with one press, which is all one wants to do on a phone.
+    private void DrawNote(CenterNode window, CenterCreditSource credit, float x, float y, float w, bool named)
+    {
+        const float Gap = 10f, High = 44f;
+        CenterPerson who = _noted;
+        bool blocked = who.Credit.Blacklisted;
+        window.Words(named ? Cut("为什么拉黑 " + who.Name + "？", 22f, w - 110f) : "为什么拉黑？", x, y, w - 100f, 34f, 22f, CenterInk.White);
+        Line(window, "可以不写", x + w - 90f, y + 2f, 90f, 32f, 17f, CenterInk.Soft, CenterAlign.Right);
+        y += 44f;
+        float cell = (w - 2f * Gap) / 3f;
+        for (int i = 0; i < NoteNames.Length; i++)
+        {
+            string name = NoteNames[i];
+            bool on = _noteWords.Trim() == name;
+            Pick(window, x + i % 3 * (cell + Gap), y + i / 3 * (High + Gap), cell, name, on, false, () =>
+            {
+                _noteWords = on ? "" : name;
+                _creditNews = null;
+                Stale = true;
+            });
+        }
+        y += 2f * High + Gap + 16f;
+        window.Box(CenterPlate.Well, x, y, w, 52f);
+        window.Add(new CenterNode(CenterShape.Input, x + 16f, y + 5f, w - 32f, 42f, "note")
+        {
+            Text = _noteWords, Hint = "也可以自己写，最多 " + NoteLength + " 个字", Size = 18f, Context = "credit_note", Says = "拉黑的原因",
+            Typed = words => _noteWords = words ?? "",
+        });
+        y += 60f;
+        Line(window, "会记在你的黑名单里，以后遇到这名玩家时一起显示。", x + 2f, y, w, 30f, 17f, CenterInk.Soft);
+        y += 46f;
+        const float Send = 200f, Cancel = 130f;
+        ButtonAt(window, blocked ? "保存" : "确认拉黑", x + w - Send, y, Send, 56f, true, () =>
+        {
+            string words = _noteWords.Trim();
+            if (words.Length > NoteLength) words = words.Substring(0, NoteLength);
+            Try(blocked ? "保存" : "拉黑", done => credit.Block(who, true, words, wrong =>
+            {
+                if (wrong == null) who.Note = words;
+                done(wrong);
+            }), blocked ? "已保存" : "已拉黑 " + who.Name + "，以后遇到会标红", CloseReport);
+        }, 21f);
+        ButtonAt(window, "取消", x + w - Send - 12f - Cancel, y, Cancel, 56f, false, CancelReport);
+        DrawCreditNews(window, x + 4f, y + 8f, w - Send - Cancel - 40f);
     }
 
     // ── The form ──
