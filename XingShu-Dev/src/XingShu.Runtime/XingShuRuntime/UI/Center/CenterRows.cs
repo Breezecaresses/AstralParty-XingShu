@@ -556,6 +556,7 @@ internal sealed partial class CenterWindow
         y = LookSlider(into, BallSolid, x, y, w, _world.IsMobile ? "长按或点击展开时会完全显示。画面顶部的提示也一起变" : "鼠标碰到时会完全显示。画面顶部的提示也一起变");
         y = LookSwitch(into, "ball-hide", "ball", "贴边自动隐藏", "悬浮球会吸到屏幕左边或右边，不用时只探出半个", x, y, w);
         y = LookSwitch(into, "ball-greeting", "greeting", "节日彩蛋", "新年、春节和角色生日，当天第一次进大厅时出现。过节时对局里也偶尔会动", x, y, w);
+        y = DrawEggLine(into, x, y, w);
         if (!_world.IsMobile) y = DrawKeyLine(into, "显示或隐藏悬浮球", "AssistVisibility", x, y, w);
         y = DrawQuickPicks(into, x, y, w);
         Action report = _world.Report;

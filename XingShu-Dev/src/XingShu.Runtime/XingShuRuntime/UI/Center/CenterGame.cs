@@ -329,6 +329,16 @@ internal sealed class CenterGame : CenterWorld
 
     internal override float BallStep => AssistBallGUI.SizeStep;
 
+    internal override long EggSeen(string id) => AssistBallGUI.Album.First(id);
+
+    internal override int Today => AssistBallGUI.DayNumber(DateTime.Now);
+
+    internal override BallCase Medals => AssistBallGUI.Case;
+
+    internal override void EggPlayed(string id) => AssistBallGUI.EggPlayed(id);
+
+    internal override void MedalsLookedAt() => AssistBallGUI.MedalsLookedAt();
+
     internal override List<CenterPortrait> Portraits => CenterCast.All;
 
     internal override string PortraitsNote => CenterCast.Note;

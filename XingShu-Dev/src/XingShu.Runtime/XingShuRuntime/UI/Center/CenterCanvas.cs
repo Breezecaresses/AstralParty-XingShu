@@ -46,6 +46,9 @@ internal sealed class CenterCanvas
         internal CenterMeshView Mesh;
         internal CenterHeadView Head;
         internal CenterBallView Ball;
+        internal CenterShowView Show;
+        internal CenterMedalView Medal;
+        internal CenterMergeView Merge;
         internal CenterArtView Art;
         internal ScrollRect Scroll;
         internal Scrollbar Bar;
@@ -132,6 +135,18 @@ internal sealed class CenterCanvas
             else if (part.Ball != null)
             {
                 part.Ball.Tick();
+            }
+            else if (part.Show != null)
+            {
+                part.Show.Tick();
+            }
+            else if (part.Medal != null)
+            {
+                part.Medal.Tick();
+            }
+            else if (part.Merge != null)
+            {
+                part.Merge.Tick();
             }
         }
     }
@@ -230,6 +245,18 @@ internal sealed class CenterCanvas
                 part.Ball = part.Object.AddComponent<CenterBallView>();
                 _live.Add(part);
                 break;
+            case (int)CenterShape.Show:
+                part.Show = part.Object.AddComponent<CenterShowView>();
+                _live.Add(part);
+                break;
+            case (int)CenterShape.Medal:
+                part.Medal = part.Object.AddComponent<CenterMedalView>();
+                _live.Add(part);
+                break;
+            case (int)CenterShape.Merge:
+                part.Merge = part.Object.AddComponent<CenterMergeView>();
+                _live.Add(part);
+                break;
             case (int)CenterShape.Art:
                 part.Art = part.Object.AddComponent<CenterArtView>();
                 part.Room = Corner(part.Art.Begin().gameObject);
@@ -292,11 +319,20 @@ internal sealed class CenterCanvas
                 Tint(part.Mesh, 0xFFFFFF, node.Alpha);
                 return;
             case (int)CenterShape.Head:
-                part.Head.Show((int)node.Value);
+                part.Head.Show((int)node.Value, node.Hidden ? node.Color : -1);
                 Tint(part.Head, 0xFFFFFF, node.Alpha);
                 return;
             case (int)CenterShape.Ball:
                 part.Ball.Show(node);
+                return;
+            case (int)CenterShape.Show:
+                part.Show.Show(node);
+                return;
+            case (int)CenterShape.Medal:
+                part.Medal.Show(node);
+                return;
+            case (int)CenterShape.Merge:
+                part.Merge.Show(node);
                 return;
             case (int)CenterShape.Art:
                 part.Art.Show(node);
@@ -775,11 +811,14 @@ internal sealed class CenterHeadView : MaskableGraphic
 
     private int _id;
     private int[] _ink;
+    private int _flat = -1;
 
-    internal void Show(int id)
+    /// <summary>flat: all of it in this one colour, or -1.</summary>
+    internal void Show(int id, int flat = -1)
     {
-        if (_id == id && _ink != null) return;
+        if (_id == id && _flat == flat && _ink != null) return;
         _id = id;
+        _flat = flat;
         _ink = Find(id);
         SetVerticesDirty();
     }
@@ -822,6 +861,7 @@ internal sealed class CenterHeadView : MaskableGraphic
                 int ink = _ink[row * Cells + from];
                 for (to = from + 1; to < Cells && _ink[row * Cells + to] == ink; to++) { }
                 if (ink < 0) continue;
+                if (_flat >= 0) ink = _flat;
                 float left = rect.xMin + from * cell, right = rect.xMin + to * cell, top = rect.yMax - row * cell, bottom = top - cell;
                 Color32 tint = CenterPaint.Of(ink, color.a);
                 int first = vh.currentVertCount;

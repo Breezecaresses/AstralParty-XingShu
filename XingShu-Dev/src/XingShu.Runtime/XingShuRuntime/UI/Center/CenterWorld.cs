@@ -159,6 +159,14 @@ internal abstract class CenterWorld
     // How much larger the ball has to be set for it to grow. It is made of cells of whole pixels.
     internal abstract float BallStep { get; }
 
+    // When this show of the ball was seen first, or 0. The name is as in BallAlbum, the moment as in BallMoment. And which day it is (20270101).
+    internal virtual long EggSeen(string id) => 0;
+    internal virtual int Today => 0;
+    // The medals for them, or null where there are none. And what has to be told: a show was played here, and the medals were looked at.
+    internal virtual BallCase Medals => null;
+    internal virtual void EggPlayed(string id) { }
+    internal virtual void MedalsLookedAt() { }
+
     // The characters that come in two versions or in older editions. What was chosen for them is in Store "portrait-choice/who", one of Each for
     // every one of these, which has one of its own Each for every skin in Both: 0 follows the switch of the game, 1 is the
     // angel version, 2 the usual one, and with an older edition it is the Choice of that. It is below 0 for a character whose

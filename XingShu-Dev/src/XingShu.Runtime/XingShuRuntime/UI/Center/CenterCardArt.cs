@@ -77,7 +77,7 @@ internal sealed partial class CenterWindow
     private void BeginCardCasting(string imageKey = "")
     {
         _cardCasting = _cardSeek = true;
-        _casting = _picking = false;
+        _egging = _casting = _picking = false;
         if (!string.IsNullOrEmpty(imageKey)) _cardNowKey = imageKey;
         _world.RefreshCardFiles();
         Stale = true;

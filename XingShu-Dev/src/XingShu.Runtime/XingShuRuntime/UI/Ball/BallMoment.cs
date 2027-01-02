@@ -12,14 +12,25 @@ internal static class BallMoment
 
     internal static long Of(DateTime at) => (at.Year * 10000L + at.Month * 100 + at.Day) * Times + at.Hour * 100 + at.Minute;
 
+    /// <summary>Whatever is before this is not a time that Read takes.</summary>
+    internal const long Earliest = 20260101L * Times;
+
     /// <summary>What Text gave, or 0 if it is none.</summary>
     internal static long Read(string text)
     {
         if (!long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out long when)) return 0;
         if (when <= 99991231) when = when * Times + NoTime;
-        return when >= 20260101L * Times && when <= 99991231L * Times + NoTime ? when : 0;
+        return when >= Earliest && when <= 99991231L * Times + NoTime ? when : 0;
     }
 
     /// <summary>As it is kept on the disk.</summary>
     internal static string Text(long when) => (when % Times == NoTime ? when / Times : when).ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>As the player reads it.</summary>
+    internal static string Words(long when)
+    {
+        int day = (int)(when / Times), time = (int)(when % Times);
+        string words = day / 10000 + " 年 " + day / 100 % 100 + " 月 " + day % 100 + " 日";
+        return time == NoTime ? words : words + " " + (time / 100).ToString("00", CultureInfo.InvariantCulture) + ":" + (time % 100).ToString("00", CultureInfo.InvariantCulture);
+    }
 }

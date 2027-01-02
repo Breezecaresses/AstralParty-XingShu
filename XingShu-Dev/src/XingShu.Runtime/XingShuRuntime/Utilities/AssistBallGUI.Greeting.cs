@@ -39,8 +39,15 @@ internal sealed partial class AssistBallGUI
 	private int _treat = -1, _treatsLeft;
 	private readonly BallOnlookers _onlookers = new BallOnlookers();
 	private Vector3 _mouseWas;
-	private BallAlbum _album;
+	private static BallAlbum _album;
 	private BallShow _noted;
+	private static BallCase _case;
+	private MedalParadeView _parade;
+	// How often a parade was cut short, and when it may come again.
+	private const int MostCut = 3;
+	private const double TellsAgain = 20;
+	private int _paradesCut;
+	private double _tellsAfter;
 
 	private void TickGreeting()
 	{
@@ -58,6 +65,14 @@ internal sealed partial class AssistBallGUI
 				DateTime today = DateTime.Now;
 				if (BallDays.NewYear(today) && today.Day == 7 && now >= WinsStand && WinsAreOld(now)) AskWins(now);
 			}
+		}
+		if (!ReferenceEquals(_parade, null))
+		{
+			// It takes itself away. Nothing else begins before that.
+			if (_parade != null) return;
+			_parade = null;
+			_treatFrom = now;
+			if (_lobbySince >= 0) _lobbySince = now;
 		}
 		BallShow show = _ballView.Greeting;
 		bool calm = !BallOpen && !(_isDragging && _hasMoved);
@@ -90,6 +105,7 @@ internal sealed partial class AssistBallGUI
 			}
 			// Not between the clicks of somebody who wants to see it again. The small things wait for this as well.
 			if (now - _lobbySince < LobbyCalm || Math.Abs(now - _greetClickAt) <= ClickAgain) return;
+			if (TellsMedal(now)) return;
 			show = Due(day, now);
 			// The game may have opened a window since it was last looked at.
 			if (show != null)
@@ -203,6 +219,9 @@ internal sealed partial class AssistBallGUI
 		}
 	}
 
+	/// <summary>For the last day when it is seen again. Nobody waits for them then.</summary>
+	internal static int WinsKnown => Math.Max(0, Wins(out _));
+
 	private static BallShow Birthday(DateTime day, double now)
 	{
 		int who = BallDays.Birthday(day);
@@ -233,7 +252,7 @@ internal sealed partial class AssistBallGUI
 		_ballView.Greeting = rare ? BallTreat.GetRare(now * 1000.0, _treat) : BallTreat.Get(now * 1000.0, _treat, seed);
 	}
 
-	private static int DayNumber(DateTime day) => day.Year * 10000 + day.Month * 100 + day.Day;
+	internal static int DayNumber(DateTime day) => day.Year * 10000 + day.Month * 100 + day.Day;
 
 	private bool CanGreet()
 	{
@@ -244,7 +263,13 @@ internal sealed partial class AssistBallGUI
 			_birthdayDay = XingShuConfigService.GetInt(XingShuConfigKeys.AssistBirthdayDay, 0);
 			_greetRead = true;
 		}
-		if (!_greetOn || !BallDays.Any(DateTime.Now) || AndroidCoreUpdatePrompt.IsShowing || !AndroidCoreUpdatePrompt.IsLobbyPanelActive()) return false;
+		// A medal can come from a match that went on until the holiday was over.
+		return _greetOn && (BallDays.Any(DateTime.Now) || !ReferenceEquals(_parade, null) || Case.Untold) && LobbyIsFree();
+	}
+
+	private static bool LobbyIsFree()
+	{
+		if (AndroidCoreUpdatePrompt.IsShowing || !AndroidCoreUpdatePrompt.IsLobbyPanelActive()) return false;
 		return BallGreetingGame.LobbyQuiet();
 	}
 
@@ -275,14 +300,77 @@ internal sealed partial class AssistBallGUI
 		XingShuConfigService.Save();
 	}
 
-	private BallAlbum Album => _album ??= new BallAlbum(XingShuConfigService.GetString(XingShuConfigKeys.AssistGreetingSeen, ""));
+	/// <summary>What the player has seen of all this.</summary>
+	internal static BallAlbum Album => _album ??= new BallAlbum(XingShuConfigService.GetString(XingShuConfigKeys.AssistGreetingSeen, ""));
 
 	private void SeenOnce(BallShow show)
 	{
 		_noted = show;
-		if (!Album.Note(show, BallMoment.Of(DateTime.Now))) return;
-		XingShuConfigService.SetString(XingShuConfigKeys.AssistGreetingSeen, Album.ToString());
+		long when = BallMoment.Of(DateTime.Now);
+		if (Album.Note(show, when))
+		{
+			XingShuConfigService.SetString(XingShuConfigKeys.AssistGreetingSeen, Album.ToString());
+			XingShuConfigService.Save();
+		}
+		// A rare one begins like the ordinary one, so that counts as well.
+		string id = BallAlbum.IdOf(show);
+		if (Case.Saw(id, when) | Case.Saw(BallAlbum.PlainOf(id), when)) KeepCase();
+	}
+
+	// ── Medals ──
+
+	/// <summary>The medals for all this.</summary>
+	internal static BallCase Case
+	{
+		get
+		{
+			if (_case != null) return _case;
+			_case = new BallCase(XingShuConfigService.GetString(XingShuConfigKeys.AssistGreetingMedals, ""), id => Album.First(id));
+			// There are some for what was seen before there were medals.
+			if (_case.Give(BallMoment.Of(DateTime.Now))) KeepCase();
+			return _case;
+		}
+	}
+
+	private static void KeepCase()
+	{
+		XingShuConfigService.SetString(XingShuConfigKeys.AssistGreetingMedals, _case.ToString());
 		XingShuConfigService.Save();
+	}
+
+	/// <summary>The player has played this one in the collection. The name is as in BallAlbum.</summary>
+	internal static void EggPlayed(string id)
+	{
+		if (Case.Played(id, Case.Seen(id) > 0, BallMoment.Of(DateTime.Now))) KeepCase();
+	}
+
+	/// <summary>The player has looked at the medals, so none of them is new any more.</summary>
+	internal static void MedalsLookedAt()
+	{
+		if (Case.LookedAt()) KeepCase();
+	}
+
+	/// <summary>Nothing has come up that the new medal would be in the way of.</summary>
+	internal static bool ParadeMayStay => Instance != null && Instance._ballRootObj != null && Instance._ballRootObj.activeInHierarchy && !Instance.BallOpen && LobbyIsFree();
+
+	// However many there are, it is one parade. True if it has begun.
+	private bool TellsMedal(double now)
+	{
+		if (now < _tellsAfter && _tellsAfter - now <= TellsAgain || !Case.Untold || !_onlookers.InFront) return false;
+		if (!CanGreet()) return false;
+		BallMedal medal = Case.Tell(out int others);
+		// Before it is shown, so that it does not come again and again if something goes wrong.
+		KeepCase();
+		_parade = MedalParadeView.Begin(medal, medal.TierName + (others > 0 ? " · 另有 " + others + " 枚" : " · 第 " + Case.Total + " 枚"));
+		return !ReferenceEquals(_parade, null);
+	}
+
+	/// <summary>Somebody clicked, or a window opened, before the medal could be seen. It comes again a little later, but not without end.</summary>
+	internal static void ParadeCut()
+	{
+		if (Instance == null || ++Instance._paradesCut > MostCut || !Case.Untell()) return;
+		Instance._tellsAfter = ThinkingClock.RealSeconds() + TellsAgain;
+		KeepCase();
 	}
 
 	/// <summary>The ball was clicked. Answers whether this click was one for the show, and opens nothing.</summary>
@@ -294,6 +382,8 @@ internal sealed partial class AssistBallGUI
 		_greetClickAt = now;
 		_greetClicks = quick ? _greetClicks + 1 : 1;
 		BallShow show = _ballView.Greeting;
+		// The small ones do nothing when they are clicked, but it counts all the same.
+		if (show != null && Case.Poked(BallMoment.Of(DateTime.Now))) KeepCase();
 		if (show != null && show.Click(show.At(now * 1000.0))) return true;
 		// Those who go on clicking do not end it, nor begin it again.
 		if (quick && (show is BallBirthday || show is BallLion || show is BallPlaylet)) return true;
@@ -301,9 +391,9 @@ internal sealed partial class AssistBallGUI
 		if (_lobbySince < 0) return false;
 		DateTime day = DateTime.Now;
 		if (!BallDays.Any(day)) return false;
-		show = Wanted(day, now, true);
+		show = ReferenceEquals(_parade, null) ? Wanted(day, now, true) : null;
 		if (show != null) Greet(show);
-		// The game loads the figures only when they are asked for. It begins as soon as they are there.
+		// The game loads the figures only when they are asked for. It begins as soon as they are there, and no medal is shown.
 		else _wantedAt = now;
 		return true;
 	}

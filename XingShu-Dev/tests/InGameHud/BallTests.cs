@@ -480,6 +480,7 @@ internal static class BallTests
         Check(BallDays.Birthday(new DateTime(2030, 1, 1)) == 127 && BallDays.Birthday(new DateTime(2027, 6, 6)) == 129 && BallDays.Birthday(new DateTime(2027, 6, 7)) == 0, "whose it is");
 
         Fireworks();
+        Collection();
         for (int day = 1; day <= 7; day++) Playlet(day);
 
         // The candles wait for a click, or go out after a while.
@@ -571,9 +572,9 @@ internal static class BallTests
         Check(!album.Note(sparkler, 202701020000) && album.First("sparkler") == 202701012115, "the first time stays");
         Check(album.Note(new BallBirthday(0, 127), 202701010005) && album.First("birthday-127") == 202701010005 && album.First("birthday-118") == 0, "each birthday by itself");
         Check(new BallAlbum(album.ToString()).ToString() == album.ToString() && album.ToString() == "birthday-127=202701010005;phoenix=202701012115;sparkler=202701012115", "read again");
-        Check(BallMoment.Of(new DateTime(2027, 1, 1, 21, 5, 59)) == 202701012105, "to the minute");
+        Check(BallMoment.Of(new DateTime(2027, 1, 1, 21, 5, 59)) == 202701012105 && BallMoment.Words(202701012105) == "2027 年 1 月 1 日 21:05" && BallMoment.Words(202712310000) == "2027 年 12 月 31 日 00:00", "to the minute");
         var older = new BallAlbum("dud=20270101;lion=202701012359");
-        Check(older.First("dud") > older.First("lion") && older.First("dud") < 202701020000, "only the day is known");
+        Check(BallMoment.Words(older.First("dud")) == "2027 年 1 月 1 日" && older.First("dud") > older.First("lion") && older.First("dud") < 202701020000, "only the day is known");
         Check(older.ToString() == "dud=20270101;lion=202701012359", "and no time is made up for it");
         Check(new BallAlbum(";=;a;b=;c=x;d=5;e=-20270101;g=202701011;h=9999123124001;f=20270101;=20270101").ToString() == "f=20270101", "only what makes sense");
         for (int kind = 0; kind < BallTreat.Kinds; kind++)
@@ -609,6 +610,65 @@ internal static class BallTests
                 int x = small.Left + i % small.Wide - large.Left, y = small.Top + i / small.Wide - large.Top;
                 if (y >= 0 && y < large.High) Check(small.Ink[i] == large.Ink[y * large.Wide + x], "it begins like the ordinary one");
             }
+        }
+    }
+
+    // The collection has each show once, with the names that are kept on the disk, and something to be seen at the moment it stands at.
+    private static void Collection()
+    {
+        BallFigure someone = Someone();
+        Func<int, BallFigure> who = id => someone;
+        var names = new HashSet<string>();
+        var eggs = new List<BallEgg>(BallEggs.Days);
+        eggs.AddRange(BallEggs.Treats);
+        foreach (BallEgg egg in eggs)
+        {
+            string id = egg.Id == BallEggs.Cake ? BallEggs.CakeOf(127) : egg.Id;
+            Check(names.Add(id) && BallAlbum.IdOf(BallReplay.Begin(id, someone, who, 1, 0)) == id, id + " is the one that is played");
+            Stands(id, egg.Still, who);
+            if (egg.Rare == null) continue;
+            Check(names.Add(egg.Rare) && BallAlbum.PlainOf(egg.Rare) == id && BallAlbum.IdOf(BallReplay.Begin(egg.Rare, someone, who, 1, 0)) == egg.Rare, egg.Rare + " comes from " + id);
+            Stands(egg.Rare, egg.RareStill, who);
+        }
+        Check(BallEggs.Treats.Length == BallTreat.Kinds && names.Count == 10 + 2 * BallTreat.Kinds, "none is left out");
+        foreach (int born in BallDays.Born) Check(BallEggs.WhoseCake(BallEggs.CakeOf(born)) == born && BallAlbum.IdOf(new BallBirthday(0, born)) == BallEggs.CakeOf(born), "the cake of " + born);
+        Check(BallDays.Born.Length == 28 && BallEggs.WhoseCake("birthday-") == 0 && BallEggs.WhoseCake("lion") == 0 && BallEggs.WhoseCake(null) == 0, "no other cakes");
+        Check(BallReplay.Begin("nothing", someone, who, 1, 0) == null && BallReplay.Begin(null, someone, who, 1, 0) == null && BallReplay.Begin("dice", null, who, 1, 0) == null, "nothing to play");
+
+        BallEgg first = BallEggs.Days[0], lion = BallEggs.Days[7], cake = BallEggs.Days[8];
+        Check(!first.Over(20270107) && first.Over(20270108) && !lion.Over(20270211) && lion.Over(20270212) && !cake.Over(20990101), "when they are over");
+        for (var day = new DateTime(2027, 1, 1); day.Year < 2029; day = day.AddDays(1))
+        {
+            int number = day.Year * 10000 + day.Month * 100 + day.Day;
+            Check(BallDays.NewYear(day) == (number <= BallDays.NewYearLast) && (!BallDays.Spring(day) || number <= BallDays.SpringLast), "nothing comes after the last day: " + number);
+        }
+        Check(BallDays.Spring(new DateTime(2027, 2, 11)), "it is the last one");
+    }
+
+    private static void Stands(string id, double share, Func<int, BallFigure> who)
+    {
+        foreach (BallLook look in BallLook.All)
+        {
+            var replay = new BallReplay(BallReplay.Begin(id, Someone(), who, 5, 7616), look, 129);
+            double at = replay.Show.Length * share;
+            replay.Step(at);
+            replay.Paint(at);
+            replay.Bounds(false, out int left, out int top, out int right, out int bottom);
+            Check(share > 0 && share < 1 && right - left > BallLook.Parts + 3, id + " shows something");
+            replay.Bounds(true, out int farLeft, out int farTop, out int farRight, out int farBottom);
+            Check(farLeft <= left && farTop <= top && farRight >= right && farBottom >= bottom, id + " has room for all of it");
+            Check(replay.Look == look && replay.Figure != 0, id + " keeps the look");
+        }
+        // From the beginning to the end at any pace, and the room stays the same all the time.
+        var whole = new BallReplay(BallReplay.Begin(id, Someone(), who, 9, 0), BallLook.All[0], 129);
+        int wide = -1, high = -1;
+        for (double t = 0; t < whole.Show.Length; t += 47)
+        {
+            whole.Step(t);
+            whole.Paint(t);
+            whole.Bounds(true, out int left, out int top, out int right, out int bottom);
+            if (wide < 0) { wide = right - left; high = bottom - top; }
+            Check(right - left == wide && bottom - top == high, id + " jumps at " + t);
         }
     }
 

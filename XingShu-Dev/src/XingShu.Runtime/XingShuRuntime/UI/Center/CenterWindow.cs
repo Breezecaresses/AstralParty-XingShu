@@ -142,7 +142,7 @@ internal sealed partial class CenterWindow
     internal void Choose(string id)
     {
         _page = null;
-        _picking = _casting = _cardCasting = false;
+        _egging = _picking = _casting = _cardCasting = false;
         if (_crediting) LeaveCredit();
         if (_world.IsMobile && id == KeysPage) id = LookPage;
         if (id != LookPage && id != KeysPage && Find(id) == null) return;
@@ -304,6 +304,7 @@ internal sealed partial class CenterWindow
         else if (_page != null) ClosePage();
         else if (_picking && _pickWords.Length > 0) _pickWords = "";
         else if (_picking) EndPicking();
+        else if (_egging) EndEggs();
         else if (_casting) EndCasting();
         else if (_cardCasting && _cardWords.Length > 0) _cardWords = "";
         else if (_cardCasting) EndCardCasting();
@@ -320,7 +321,7 @@ internal sealed partial class CenterWindow
     internal void ShowPage(string name)
     {
         _page = name;
-        _picking = _casting = _cardCasting = false;
+        _egging = _picking = _casting = _cardCasting = false;
         if (_crediting) LeaveCredit();
         Stale = true;
     }
@@ -335,7 +336,7 @@ internal sealed partial class CenterWindow
     internal void Leave()
     {
         ClosePage();
-        _picking = _casting = _cardCasting = false;
+        _egging = _picking = _casting = _cardCasting = false;
         if (_crediting) LeaveCredit();
         _drafts.Clear();
         if (Query.Length > 0) Search("");
@@ -438,6 +439,7 @@ internal sealed partial class CenterWindow
         {
             if (_page != null) DrawPage(root);
             else if (_picking) DrawPicker(root);
+            else if (_egging) DrawEggs(root);
             else if (_casting) DrawCasting(root);
             else if (_cardCasting) DrawCardCasting(root);
             else if (_crediting && _world.Credit != null) DrawCrediting(root);
